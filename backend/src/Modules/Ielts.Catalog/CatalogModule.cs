@@ -27,7 +27,8 @@ public static class CatalogModule
         await using var scope = services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<CatalogDbContext>();
         await dbContext.Database.MigrateAsync(cancellationToken);
-        await CatalogSeedData.SeedAsync(dbContext, cancellationToken);
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        await CatalogSeedData.SeedAsync(dbContext, configuration, cancellationToken);
     }
 
     public static IEndpointRouteBuilder MapCatalogModule(this IEndpointRouteBuilder endpoints)

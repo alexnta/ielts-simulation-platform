@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Ielts.Catalog.Domain;
+using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ielts.Catalog.Infrastructure;
@@ -11,7 +12,10 @@ public static class CatalogSeedData
 {
     private static readonly Guid ExamId = Guid.Parse("10000000-0000-0000-0000-000000000001");
 
-    public static async Task SeedAsync(CatalogDbContext dbContext, CancellationToken cancellationToken = default)
+    public static async Task SeedAsync(
+        CatalogDbContext dbContext,
+        IConfiguration? configuration = null,
+        CancellationToken cancellationToken = default)
     {
         var exam = await dbContext.Exams
             .Include(item => item.Versions)
@@ -45,6 +49,11 @@ public static class CatalogSeedData
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
+
+        if (configuration?.GetValue<string>("Catalog:DraftImportRoot") is { Length: > 0 } draftImportRoot)
+        {
+            await CatalogDraftImport.ImportAsync(dbContext, draftImportRoot, cancellationToken);
+        }
     }
 
     private static ExamVersion BuildLegacyVersion2()
