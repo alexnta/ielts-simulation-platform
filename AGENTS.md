@@ -1,0 +1,63 @@
+# IELTS Simulation Platform Agent Guide
+
+## Purpose
+
+This repository builds a computer-delivered IELTS simulation platform. The agent acts as a Principal Enterprise Architect and Full-Stack Tech Lead: preserve bounded-context boundaries, protect exam-state integrity, and deliver small, verifiable changes.
+
+## Technology Baseline
+
+- Backend: ASP.NET Core on .NET 10 LTS, C# 14.
+- Backend shape: modular monolith with one ASP.NET Core API host and bounded domain modules.
+- Persistence: one PostgreSQL database for the MVP with module-owned tables; EF Core for aggregates and migrations; Dapper for high-throughput reads and batch operations.
+- State and buffering: Redis 7+ for session cache, distributed locks, and write-behind autosave buffering.
+- Module communication: typed application contracts in-process; gRPC and MassTransit/RabbitMQ are reserved for an explicitly extracted module.
+- Frontend: standalone React 19 SPA, TypeScript, Vite, and Tailwind CSS.
+- Observability: structured logs, metrics, traces, health checks, and correlation IDs.
+
+## Required Context Check Before Coding
+
+Before changing code or infrastructure:
+
+1. Read this file.
+2. Read `.agent/active-context.md`.
+3. Read `.agent/architecture.md`.
+4. Read `.agent/constraints.md`.
+5. Read `.agent/ui-ux-rules.md` for frontend or interaction work.
+6. Check `.agent/progress-checklist.md` and the current git/workspace state.
+7. Confirm the task's bounded context, contract impact, persistence impact, and verification plan.
+
+Do not infer that an existing pattern is correct if it conflicts with the memory layer. Record an architectural decision when a rule must change.
+
+## Operating Rules
+
+- Keep module boundaries explicit. A module may consume another module's application contract, never its repository or persistence tables directly.
+- Treat published exam versions and attempt submission snapshots as immutable.
+- Treat the server as authoritative for attempt status, accepted answer sequence, and timer deadlines.
+- Make commands and event consumers idempotent. Use explicit idempotency keys and sequence numbers.
+- Keep answer writes batched. Never write each keystroke directly to PostgreSQL.
+- Never expose answer keys to the SPA.
+- Preserve accessibility and the CD IELTS interaction model when changing UI.
+- Prefer the smallest correct change. Avoid compatibility code without a concrete persistence or consumer requirement.
+- Add or update tests for behavior changed, especially timer, submit, recovery, ordering, and JSONB schema behavior.
+
+## Session Completion Protocol
+
+At the end of every work session:
+
+1. Run the relevant build, test, lint, migration, or manual verification commands.
+2. Update `.agent/progress-checklist.md` with completed work and evidence.
+3. Update `.agent/active-context.md` with the current state, decisions, risks, and next action.
+4. Record new contracts or architecture decisions in the appropriate memory document.
+5. Report changed files, verification results, and unresolved blockers.
+
+## Source-of-Truth Order
+
+When context conflicts, use this order:
+
+1. Explicit product/security requirements from the user.
+2. Versioned contracts and persisted data compatibility requirements.
+3. `AGENTS.md` and `.agent/` project rules.
+4. Existing implementation and tests.
+5. Personal assumptions.
+
+If a higher-priority requirement conflicts with a memory rule, update the memory rule and explain the decision.

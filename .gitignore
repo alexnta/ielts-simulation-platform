@@ -1,0 +1,23 @@
+# .NET build and IDE artifacts
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+*.rsuser
+
+# Node and frontend build artifacts
+node_modules/
+dist/
+.vite/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+
+# Test and tooling artifacts
+TestResults/
+coverage/
+*.trx

@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ielts.BuildingBlocks.Contracts</AssemblyName>
+    <RootNamespace>Ielts.BuildingBlocks.Contracts</RootNamespace>
+  </PropertyGroup>
+</Project>

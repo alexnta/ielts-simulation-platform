@@ -1,0 +1,84 @@
+# Progress Checklist
+
+Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
+
+## Phase 1 - Solution Setup and Infrastructure
+
+- [x] `PLAT-001` `DONE` Initialize solution and repository layout.
+- [x] `PLAT-002` `DONE` Create shared contract building block; observability/error blocks remain pending.
+- [x] `PLAT-003` `DONE` Create API host and module route configuration.
+- [x] `PLAT-004` `DONE` Create Catalog, Attempt, Scoring, and Report module skeletons.
+- [x] `PLAT-005` `DONE` Add Docker Compose for PostgreSQL, Redis, and RabbitMQ.
+- [x] `PLAT-006` `DONE` Add liveness/readiness health checks.
+- [x] `PLAT-007` `DONE` Add CI build and frontend lint/build checks; container checks remain pending.
+- [x] `PLAT-008` `DONE` Enable nullable reference types, analyzers, warnings-as-errors, and preview language features.
+- [ ] `PLAT-009` `TODO` Configure JWT validation and JWKS rotation handling in the API host.
+- [x] `PLAT-010` `DONE` Add API-host fixed-window rate limiting baseline; policy hardening remains pending.
+- [ ] `PLAT-011` `TODO` Propagate correlation and trusted user context.
+- [ ] `PLAT-012` `TODO` Configure OpenTelemetry logs, metrics, and traces.
+- [ ] `PLAT-013` `TODO` Configure MassTransit with RabbitMQ if a module extraction or durable async workflow requires it.
+- [ ] `PLAT-014` `TODO` Add transactional outbox foundation.
+- [ ] `PLAT-015` `TODO` Add versioned Protobuf contracts and compatibility tests.
+- [ ] `PLAT-016` `TODO` Add Testcontainers integration-test baseline.
+
+## Phase 2 - Catalog and UI Shell
+
+- [x] `REQ-001` `DONE` Document and approve the English MVP software requirements baseline in `docs/requirements/`.
+
+- [ ] `CAT-001` `TODO` Implement Exam and ExamVersion lifecycle.
+- [ ] `CAT-002` `TODO` Implement Section, Part, QuestionGroup, and Question models.
+- [ ] `CAT-003` `TODO` Add JSONB schema validation and publish validation.
+- [ ] `CAT-004` `TODO` Add Catalog migrations and read endpoints.
+- [ ] `CAT-005` `TODO` Add immutable exam snapshot application contract; use gRPC only if Attempt is later extracted.
+- [ ] `WEB-001` `TODO` Initialize React SPA shell.
+- [ ] `WEB-002` `TODO` Implement split-pane workspace and independent scrolling.
+- [ ] `WEB-003` `TODO` Implement top bar, timer display, and connection status.
+- [ ] `WEB-004` `TODO` Implement font scaling and four high-contrast themes.
+- [ ] `WEB-005` `TODO` Implement question palette, review flags, and part switcher.
+- [ ] `WEB-006` `TODO` Add keyboard and accessibility baseline.
+
+## Phase 3 - Attempt, Autosave, Reading, Listening
+
+- [ ] `ATT-001` `TODO` Implement attempt state machine.
+- [ ] `ATT-002` `TODO` Implement start/resume and server-authoritative timer.
+- [ ] `ATT-003` `TODO` Implement answer mutation schema and idempotency.
+- [ ] `ATT-004` `TODO` Implement Redis latest-state and mutation buffering.
+- [ ] `ATT-005` `TODO` Implement PostgreSQL batch flush worker and upserts.
+- [ ] `ATT-006` `TODO` Implement per-attempt lock and submit serialization.
+- [ ] `ATT-007` `TODO` Implement IndexedDB recovery and reconnect replay.
+- [ ] `WEB-007` `TODO` Implement highlight and note engine.
+- [ ] `WEB-008` `TODO` Implement matching drag/drop with unassign and keyboard path.
+- [ ] `WEB-009` `TODO` Implement inline gap-fill renderer.
+- [ ] `WEB-010` `TODO` Implement Listening audio controller.
+
+## Phase 4 - Writing, Scoring, Reporting
+
+- [ ] `WEB-011` `TODO` Implement Writing editor with spellcheck/autocorrect disabled.
+- [ ] `WEB-012` `TODO` Implement tested IELTS word counter.
+- [ ] `SCORE-001` `TODO` Consume AttemptSubmittedEvent idempotently.
+- [ ] `SCORE-002` `TODO` Implement objective evaluators and normalization rules.
+- [ ] `SCORE-003` `TODO` Implement versioned raw-to-band conversion.
+- [ ] `SCORE-004` `TODO` Publish AttemptGradedEvent.
+- [ ] `REPORT-001` `TODO` Build report read model and JSON endpoint.
+- [ ] `REPORT-002` `TODO` Add asynchronous PDF generation and status endpoint.
+
+## Phase 5 - Resilience and Production Hardening
+
+- [ ] `REL-001` `TODO` Test submit/deadline/answer race conditions.
+- [ ] `REL-002` `TODO` Test duplicate commands and duplicate events.
+- [ ] `REL-003` `TODO` Load test high-concurrency autosave.
+- [ ] `REL-004` `TODO` Test network drops, refresh, reconnect, and timer drift.
+- [ ] `REL-005` `TODO` Test broker, Redis, and PostgreSQL failure recovery.
+- [ ] `REL-006` `TODO` Complete security and HTML sanitization review.
+- [ ] `REL-007` `TODO` Complete observability dashboards, alerts, and runbooks.
+- [ ] `REL-008` `TODO` Complete staging UAT and release checklist.
+
+## Verification Evidence
+
+- Application code is still a skeleton; no domain implementation exists yet.
+- Backend solution: `backend/backend.slnx` contains the API host, four bounded modules, and shared contracts.
+- Backend verification: `dotnet restore backend/backend.slnx` and `dotnet build backend/backend.slnx --configuration Release --no-restore`.
+- Frontend verification: `npm install`, `npm run lint`, and `npm run build` in `frontend/ielts-web`.
+- Docker Compose is defined but not run because Docker is unavailable in this WSL environment.
+- No automated tests or migrations exist yet.
+- Requirements verification: `docs/requirements/` contains the approved MVP scope, glossary, journeys, functional and non-functional requirements, business rules, acceptance criteria, and out-of-scope decisions.

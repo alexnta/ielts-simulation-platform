@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ielts.Catalog</AssemblyName>
+    <RootNamespace>Ielts.Catalog</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../BuildingBlocks/Ielts.BuildingBlocks.Contracts/Ielts.BuildingBlocks.Contracts.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>Ielts.Api</AssemblyName>
+    <RootNamespace>Ielts.Api</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../BuildingBlocks/Ielts.BuildingBlocks.Contracts/Ielts.BuildingBlocks.Contracts.csproj" />
+    <ProjectReference Include="../../Modules/Ielts.Catalog/Ielts.Catalog.csproj" />
+    <ProjectReference Include="../../Modules/Ielts.Attempt/Ielts.Attempt.csproj" />
+    <ProjectReference Include="../../Modules/Ielts.Scoring/Ielts.Scoring.csproj" />
+    <ProjectReference Include="../../Modules/Ielts.Report/Ielts.Report.csproj" />
+  </ItemGroup>
+</Project>
