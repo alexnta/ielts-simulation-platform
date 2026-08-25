@@ -5,8 +5,8 @@
 - Memory layer: initialized.
 - Application source: Catalog and first Attempt start/resume vertical slice initialized.
 - Workspace baseline: Git repository, `backend/backend.slnx` solution, one .NET API host with bounded modules, React SPA, local dependency compose stack, and CI workflow exist.
-- Current phase: Phase 4 - Writing, Scoring, and Reporting.
-- Current sprint: Sprint 2 - Writing workspace vertical slice.
+- Current phase: Phase 3 - Attempt, Autosave, Reading, and Listening.
+- Current sprint: Sprint 3 - Reading-first candidate flow.
 - Last updated: 2026-08-25.
 
 ## Confirmed Baseline
@@ -47,16 +47,23 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 - `Ielts.Api.Tests` provides the first automated test project with two production-environment API smoke tests; PostgreSQL Testcontainers coverage is still pending.
 - Catalog content schema V1 and publication validation are implemented. Published version 3 has structured Reading blocks, stable options/blanks, Listening practice media policy, Writing tasks, canonical hashing, and server-only answer keys.
 - Attempt mutation contract V1 is implemented and the Writing SPA uses it. Local migration `20260825210000_AddMutationAndSubmissionIntegrity` is applied; runtime accepted/duplicate/stale and submitted/duplicate/conflict paths passed.
+- Candidate Catalog listing now returns only the latest published version per exam plus section duration/part/question metadata; historical published versions remain available by immutable version ID for existing attempts.
+- The SPA launcher presents Listening, Reading, Writing, and Speaking skill tabs with Reading selected by default. Reading and Writing are active, Listening indicates its workspace is pending, and Speaking remains outside the current MVP.
+- Reading V1 renders structured passage blocks and True/False/Not Given, multiple choice, gap fill, and matching-headings options in an independently scrolling split pane. Question palette, review flags, debounced autosave, refresh restore, and idempotent submit are connected to Attempt V1.
+- The Reading desktop navigator is now a passage-grouped right sidebar with timer, save/recovery status, review guidance, submit, and direct question navigation. Mobile opens the same navigator in an explicit panel.
+- Frontend mutation batches are durably queued in IndexedDB before API transmission. Resume/reconnect replays higher sequences in order; accepted/duplicate batches clear locally, while conflicts remain for visible recovery.
+- Catalog draft import supports three deterministic Academic Reading sources from `/mnt/d/ielts-project-ref/ielts-ai-dataset` when Local `Catalog:DraftImportRoot` is configured. It creates separate Draft exam roots, excludes source answer fields from candidate JSON, retains answer keys server-side, and records CC BY 4.0 attribution in `docs/content-attribution.md`.
+- Source table-completion records have incomplete answers. They remain unpublished Draft review records until editorial correction and matching/table renderer coverage are complete; no migration or public API change was required.
 
 ## Last Session Summary
 
-Stabilized execution/verification, completed Catalog schema V1, and implemented Attempt mutation/submit integrity. Version 3 reimplements useful `ieltstrek` content concepts; Attempt now protects answer ordering, review state, deadlines, and immutable submission on the server.
+Implemented the Reading-first candidate flow and opt-in draft content import. The Catalog list hides technical revision history, the launcher organizes one exam by skill, Reading exercises answer/review persistence and submit through the server-authoritative Attempt contract, and three CC BY Academic Reading sources can be loaded as unpublished drafts for editorial review.
 
 The Catalog migration `20260825040421_InitialCatalog` is applied to the local Windows PostgreSQL `ielts_db` database, and the seeded exam endpoints were manually verified.
 
 ## Next Session Startup
 
-1. Build Reading renderers, question palette/review controls, part navigation, and accessible split-pane behavior against Catalog/Attempt V1.
-2. Add PostgreSQL Testcontainers race/persistence coverage for mutation and submit serialization.
-3. Implement IndexedDB replay, then Redis buffering and PostgreSQL flush worker (`ATT-004`, `ATT-005`, `ATT-007`).
-4. Add the Listening practice audio asset/controller after the Reading candidate flow.
+1. Add PostgreSQL Testcontainers race/persistence coverage for mutation replay, submit, and deadline behavior.
+2. Implement objective Reading scoring and the basic submitted result view.
+3. Review the three imported draft Reading exams, fill missing table-completion answers, complete matching/table renderers, then publish each as a new immutable version; do not mutate version 3.
+4. Add the Listening practice audio asset/controller and activate its launcher tab.

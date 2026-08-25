@@ -64,6 +64,29 @@ Builds read models from grading events, stores history and skill analysis, and g
 - Publication validates section/part/group completeness, ordering uniqueness, section-specific group content, question-type requirements, and answer-key shape before changing a draft to Published.
 - The immutable content hash is SHA-256 over stable aggregate identities, ordering, candidate content, and server-only answer keys. JSON object properties are canonicalized before hashing.
 - Published seed version 3 demonstrates the schema without changing version 2. JSONB columns are reused, so this schema version introduces no relational migration.
+- `GET /api/catalog/exams` is a candidate launcher projection: it returns only the highest published version per exam with section duration, part count, and question count. Immutable older versions remain addressable by ID and are not deleted or changed.
+
+### Draft External Content Import
+
+- Local/Development may opt into `Catalog:DraftImportRoot` to import three deterministic, unpublished Academic Reading graphs from the reviewed CC BY 4.0 AI-generated dataset.
+- The importer creates separate exam roots, preserves source passages/options/matching metadata, removes source answer fields from candidate definitions, and stores normalized answers only in `Question.AnswerKeyJson`.
+- Draft imports are not published or exposed by candidate Catalog routes. Incomplete source answer keys remain review records and must pass `CatalogPublication.Validate` after editorial correction before publication.
+- Production does not run the seed/import initializer; production content loading remains an explicit deployment operation.
+
+### Candidate Skill Launcher
+
+- One Academic exam is presented through Listening, Reading, Writing, and Speaking tabs instead of exposing technical Catalog revisions as separate cards.
+- Reading is the default skill during the Reading-first phase. Reading and Writing can create section-scoped attempts; Listening stays visible but disabled until its audio workspace is complete; Speaking remains outside the current MVP.
+- The launcher projection is metadata only. Attempt creation still binds the selected published exam version and section to an immutable candidate-safe snapshot.
+
+### Reading Candidate Workspace V1
+
+- Desktop uses fixed-viewport passage and question panes with independent vertical scrolling. Mobile exposes equivalent Passage and Questions tabs without changing question semantics or answer state.
+- Structured passage blocks render as React text elements; raw HTML is not injected. Current question renderers cover True/False/Not Given, multiple choice, gap fill, and matching-heading option assignment.
+- Palette states expose current, answered, and review-flagged semantics through accessible labels and non-color indicators. Answer and review changes share Attempt mutation sequence ordering.
+- Submit first saves pending state, then uses one stable browser-stored idempotency key per attempt. A submitted attempt disables inputs and cannot issue another submit command from the UI.
+- Desktop Reading replaces the duplicate bottom palette with a dark, passage-grouped right sidebar containing the timer, connection/save state, submit action, recovery action, and accessible question buttons. Mobile uses an explicit navigator panel so the passage/questions panes retain usable width.
+- Browser pending mutation batches are persisted in IndexedDB before transmission. Resume and browser reconnect load server state first, then replay this browser instance's higher sequences in ascending order. Accepted/duplicate batches are removed; a rejected/conflicting batch remains visible for recovery and is never silently applied. Submitted and expired attempts never replay local batches.
 
 ### Listening Practice Policy
 

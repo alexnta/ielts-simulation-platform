@@ -34,7 +34,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [x] `WEB-002` `DONE` Implement split-pane workspace and independent scrolling.
 - [x] `WEB-003` `DONE` Implement top bar, timer display, and connection status.
 - [x] `WEB-004` `DONE` Implement font scaling and four high-contrast themes.
-- [ ] `WEB-005` `TODO` Implement question palette, review flags, and part switcher.
+- [x] `WEB-005` `DONE` Implement Reading question palette, persisted review flags, and part switcher baseline.
 - [ ] `WEB-006` `TODO` Add keyboard and accessibility baseline.
 
 ## Phase 3 - Attempt, Autosave, Reading, Listening
@@ -45,11 +45,13 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [ ] `ATT-004` `TODO` Implement Redis latest-state and mutation buffering.
 - [ ] `ATT-005` `TODO` Implement PostgreSQL batch flush worker and upserts.
 - [x] `ATT-006` `DONE` Implement PostgreSQL row-lock submit serialization, immutable submission snapshot, idempotency key, and transactional outbox baseline.
-- [ ] `ATT-007` `TODO` Implement IndexedDB recovery and reconnect replay.
+- [x] `ATT-007` `DONE` Implement IndexedDB recovery and reconnect replay.
 - [ ] `WEB-007` `TODO` Implement highlight and note engine.
 - [ ] `WEB-008` `TODO` Implement matching drag/drop with unassign and keyboard path.
 - [ ] `WEB-009` `TODO` Implement inline gap-fill renderer.
 - [ ] `WEB-010` `TODO` Implement Listening audio controller.
+- [x] `WEB-013` `DONE` Implement Reading split-pane passage and question renderers for Catalog schema V1.
+- [x] `WEB-014` `DONE` Implement skill-tab launcher with Reading default and latest published exam projection.
 
 ## Phase 4 - Writing, Scoring, Reporting
 
@@ -101,3 +103,9 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Attempt runtime verification: a version 3 Reading attempt returned `Accepted`, `Duplicate`, and `Stale` mutation outcomes; restored the answer and review flag; then returned `Submitted`, idempotent `Duplicate`, and conflicting-key `Conflict`. Submission and one outbox message committed together.
 - Attempt HTTP verification: invalid mutation shapes return 400, stale/late mutations return 409, and conflicting/late submit returns 409. Release build passed with 0 warnings/errors and all 8 tests passed.
 - Writing SPA contract verification: the existing editor now persists a stable browser client-instance ID and sends schema V1 answer mutation batches; frontend lint/build passed.
+- Candidate Catalog contract verification: `GET /api/catalog/exams` on Local API `http://localhost:55567` returned one latest exam (version 3) with Listening/Reading/Writing duration, part count, and question count metadata. Older immutable versions remain in PostgreSQL and the version detail route is unchanged. No migration was required.
+- Reading browser verification: Vite at `http://localhost:5177` proxied the verified API. Playwright confirmed one launcher exam, no visible Version 1/2/3 labels, four skill tabs, a 60-minute Reading attempt, answer/review autosave and restore after reload, and successful submit with all inputs disabled afterward.
+- Reading layout verification: at 1440x900 the exam shell remained 900px high and the question pane independently scrolled 1,244px of content in a 706px pane. At 390x844 the shell matched the viewport, had no horizontal overflow, and exposed one Reading pane at a time.
+- Latest verification: Windows .NET SDK Release build passed with 0 warnings/errors and all 9 backend tests passed. Frontend `npm run lint` and `npm run build` passed.
+- Recovery/sidebar verification: frontend persists answer/review batches to IndexedDB before transmission, removes only Accepted/Duplicate batches, replays later local sequences after server resume/reconnect, and blocks submit if local replay cannot finish. Desktop Reading now uses a dynamic passage-grouped sidebar; mobile exposes the same navigator as an explicit panel. `npm run lint`, `npm run build`, `git diff --check`, Release backend build, and all 9 backend tests passed.
+- Draft external content import: Local `Catalog:DraftImportRoot` can load three CC BY 4.0 AI-generated Academic Reading source files as independent, unpublished Catalog Draft graphs. Candidate definitions exclude source `answer` and `is_correct` fields; normalized keys are server-only. `Ielts.Catalog` Release build passed with 0 warnings/errors and `Ielts.Api.Tests` passed 10 tests. Full API/solution rebuild was blocked only because two existing `Ielts.Api` processes held the Release `Ielts.Catalog.dll` lock.
