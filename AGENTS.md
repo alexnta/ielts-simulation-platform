@@ -40,6 +40,16 @@ Do not infer that an existing pattern is correct if it conflicts with the memory
 - Prefer the smallest correct change. Avoid compatibility code without a concrete persistence or consumer requirement.
 - Add or update tests for behavior changed, especially timer, submit, recovery, ordering, and JSONB schema behavior.
 
+## Required Collaboration and Change Communication
+
+- Before changing code or infrastructure, identify and tell the user the exact bounded context, project, configuration files, API contracts/routes, persistence/migration impact, and verification plan.
+- Before substantial edits, explicitly identify the application entry point and the files that control local execution, including the active solution/project, `Directory.Build.props`, `appsettings*.json`, `launchSettings.json`, frontend `package.json`, and frontend API proxy/environment configuration when applicable.
+- Do not assume the user knows which project is authoritative. If legacy, scaffold, or duplicate projects exist, state which one must be built/run and which ones must not be used.
+- After every substantial change, immediately explain the changed files, why each file changed, the API/configuration behavior affected, and the exact command or endpoint used to verify it. Do not leave completed edits unexplained until the end of the session.
+- Do not implement a frontend against an unverified backend contract. First expose and verify the backend route, request shape, response shape, port, and required dependencies; then connect the frontend.
+- When a build or runtime error occurs, request or capture the exact error code, project, file, and line before making speculative fixes. After fixing it, report the root cause and the verification result.
+- At the end of each work unit, summarize: changed files, important configuration, public API changes, database/migration changes, verification status, and remaining work.
+
 ## Session Completion Protocol
 
 At the end of every work session:

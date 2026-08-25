@@ -1,10 +1,66 @@
 using Ielts.Catalog.Domain;
+using Ielts.BuildingBlocks.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ielts.Catalog.Infrastructure;
 
-public sealed class CatalogReadService(CatalogDbContext dbContext)
+public sealed class CatalogReadService(CatalogDbContext dbContext) : ICatalogExamSnapshotProvider
 {
+    public async Task<PublishedExamSnapshot?> GetPublishedExamSnapshotAsync(
+        Guid examId,
+        Guid examVersionId,
+        CancellationToken cancellationToken)
+    {
+        return await dbContext.ExamVersions
+            .AsNoTracking()
+            .Where(version =>
+                version.Id == examVersionId &&
+                version.ExamId == examId &&
+                version.Status == ExamVersionStatus.Published)
+            .Select(version => new PublishedExamSnapshot(
+                CatalogContractVersions.ExamSnapshotV1,
+                version.Exam.Id,
+                version.Exam.Code,
+                version.Exam.Name,
+                version.Id,
+                version.VersionNumber,
+                version.ContentHash,
+                version.Sections
+                    .OrderBy(section => section.DisplayOrder)
+                    .Select(section => new ExamSectionSnapshot(
+                        section.Id,
+                        section.Type.ToString(),
+                        section.DurationSeconds,
+                        section.DisplayOrder,
+                        section.Parts
+                            .OrderBy(part => part.DisplayOrder)
+                            .Select(part => new ExamPartSnapshot(
+                                part.Id,
+                                part.Number,
+                                part.Title,
+                                part.DisplayOrder,
+                                part.QuestionGroups
+                                    .OrderBy(group => group.Id)
+                                    .Select(group => new ExamQuestionGroupSnapshot(
+                                        group.Id,
+                                        group.Title,
+                                        group.Instructions,
+                                        group.ContentJson,
+                                        group.Questions
+                                            .OrderBy(question => question.DisplayOrder)
+                                            .Select(question => new ExamQuestionSnapshot(
+                                                question.Id,
+                                                question.Number,
+                                                question.Type.ToString(),
+                                                question.DefinitionJson,
+                                                question.DisplayOrder))
+                                            .ToList()))
+                                    .ToList()))
+                            .ToList()))
+                    .ToList()))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<ExamSummary>> GetPublishedExamsAsync(CancellationToken cancellationToken)
     {
         return await dbContext.ExamVersions

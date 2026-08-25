@@ -1,9 +1,11 @@
 @import "tailwindcss";
 
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  color: #f8fafc;
-  background: #020617;
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #1f2928;
+  background: #e9e5dc;
+  font-synthesis: none;
 }
 
 body { margin: 0; }
+button, input, textarea { font: inherit; }

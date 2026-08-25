@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
+using Ielts.BuildingBlocks.Contracts;
 using Ielts.Catalog.Infrastructure;
 
 namespace Ielts.Catalog;
@@ -17,6 +18,7 @@ public static class CatalogModule
 
         services.AddDbContext<CatalogDbContext>(options => options.UseNpgsql(connectionString));
         services.AddScoped<CatalogReadService>();
+        services.AddScoped<ICatalogExamSnapshotProvider>(services => services.GetRequiredService<CatalogReadService>());
         return services;
     }
 

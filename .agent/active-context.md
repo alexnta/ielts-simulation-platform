@@ -3,7 +3,7 @@
 ## Current State
 
 - Memory layer: initialized.
-- Application source: Catalog code-first persistence vertical slice initialized.
+- Application source: Catalog and first Attempt start/resume vertical slice initialized.
 - Workspace baseline: Git repository, `backend/backend.slnx` solution, one .NET API host with bounded modules, React SPA, local dependency compose stack, and CI workflow exist.
 - Current phase: Phase 2 - MVP Requirements and Catalog.
 - Current sprint: Sprint 1 - Requirements baseline.
@@ -34,10 +34,12 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 
 ## Known Risks and Blockers
 
-- Attempt, Scoring, and Report contracts and schemas still need to be materialized in code.
+- Attempt submit, Scoring, and Report contracts and schemas still need to be materialized in code; create/start/resume binds an immutable Catalog snapshot and server deadline, and the SPA now debounces answers to the Attempt batch endpoint with monotonic sequences.
 - Official-system visual/content copying requires product and legal approval.
 - Browser extensions cannot be fully prevented by SPA code alone.
 - Band conversion tables and Writing grading policy require domain approval.
+- Backend build verification passed with Windows .NET SDK 10.0.400 via `dotnet.exe`; the original compile failures were an `Attempt` namespace/entity name collision and an analyzer error in `FirstOrDefault()` over the snapshot list.
+- The current frontend `node_modules` is missing native optional bindings for `oxlint` and `rolldown`; reinstall dependencies on Windows before running frontend checks again.
 
 ## Last Session Summary
 
@@ -47,7 +49,7 @@ The Catalog migration `20260825040421_InitialCatalog` is applied to the local Wi
 
 ## Next Session Startup
 
-1. Implement the first versioned Catalog-to-Attempt snapshot contract.
-2. Add Catalog persistence tests against PostgreSQL when Docker or a local PostgreSQL instance is available.
-3. Implement Attempt state machine, start/resume, and server-authoritative timer.
-4. Update this file and `.agent/progress-checklist.md` with evidence.
+1. Add idempotent submit and immutable accepted-answer snapshot (`ATT-006`).
+2. Add a Catalog/Attempt test project and persistence tests against PostgreSQL when Docker or a local PostgreSQL instance is available.
+3. Complete Catalog JSONB schema and publish validation (`CAT-003`).
+4. Add objective scoring and a basic JSON result (`SCORE-001`, `REPORT-001`).

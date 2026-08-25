@@ -8,6 +8,9 @@ using Microsoft.AspNetCore.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddCatalogModule(builder.Configuration);
+builder.Services.AddAttemptModule(builder.Configuration);
+builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+    policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddHealthChecks();
 builder.Services.AddRateLimiter(options =>
 {
@@ -26,8 +29,10 @@ var app = builder.Build();
 if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Local"))
 {
     await app.Services.InitializeCatalogAsync();
+    await app.Services.InitializeAttemptAsync();
 }
 
+app.UseCors();
 app.UseRateLimiter();
 app.MapHealthChecks("/health/live");
 app.MapHealthChecks("/health/ready");

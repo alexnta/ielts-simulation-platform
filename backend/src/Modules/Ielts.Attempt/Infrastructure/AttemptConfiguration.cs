@@ -1,0 +1,22 @@
+using Ielts.Attempt.Domain;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using AttemptEntity = Ielts.Attempt.Domain.Attempt;
+
+namespace Ielts.Attempt.Infrastructure;
+
+internal sealed class AttemptConfiguration : IEntityTypeConfiguration<AttemptEntity>
+{
+    public void Configure(EntityTypeBuilder<AttemptEntity> builder)
+    {
+        builder.ToTable("attempts", table => table.HasCheckConstraint("ck_attempts_status", "\"Status\" IN ('Created', 'InProgress', 'Submitted', 'Expired')"));
+        builder.HasKey(attempt => attempt.Id);
+        builder.Property(attempt => attempt.CandidateName).HasMaxLength(200);
+        builder.Property(attempt => attempt.ContentHash).HasMaxLength(128).IsRequired();
+        builder.Property(attempt => attempt.SnapshotJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(attempt => attempt.AnswersJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(attempt => attempt.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(attempt => attempt.CreatedAt).IsRequired();
+        builder.HasIndex(attempt => attempt.Status);
+    }
+}

@@ -29,7 +29,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [x] `CAT-002` `DONE` Implement Section, Part, QuestionGroup, and Question models.
 - [ ] `CAT-003` `IN_PROGRESS` Add JSONB schema validation and publish validation.
 - [x] `CAT-004` `DONE` Add Catalog EF Core code-first migration, deterministic seed, and candidate-safe read endpoints.
-- [ ] `CAT-005` `TODO` Add immutable exam snapshot application contract; use gRPC only if Attempt is later extracted.
+- [x] `CAT-005` `DONE` Add versioned immutable exam snapshot application contract; use gRPC only if Attempt is later extracted.
 - [ ] `WEB-001` `TODO` Initialize React SPA shell.
 - [ ] `WEB-002` `TODO` Implement split-pane workspace and independent scrolling.
 - [ ] `WEB-003` `TODO` Implement top bar, timer display, and connection status.
@@ -39,8 +39,8 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 ## Phase 3 - Attempt, Autosave, Reading, Listening
 
-- [ ] `ATT-001` `TODO` Implement attempt state machine.
-- [ ] `ATT-002` `TODO` Implement start/resume and server-authoritative timer.
+- [x] `ATT-001` `DONE` Implement prototype attempt state machine.
+- [x] `ATT-002` `DONE` Implement prototype start/resume and server-authoritative timer.
 - [ ] `ATT-003` `TODO` Implement answer mutation schema and idempotency.
 - [ ] `ATT-004` `TODO` Implement Redis latest-state and mutation buffering.
 - [ ] `ATT-005` `TODO` Implement PostgreSQL batch flush worker and upserts.
@@ -82,3 +82,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Docker Compose is defined but not run because Docker is unavailable in this WSL environment.
 - No automated tests exist yet. Catalog migration `20260825040421_InitialCatalog` was applied to the local Windows PostgreSQL `ielts_db` database; seeded list and detail endpoints were manually verified without answer keys in the response.
 - Requirements verification: `docs/requirements/` contains the approved MVP scope, glossary, journeys, functional and non-functional requirements, business rules, acceptance criteria, and out-of-scope decisions.
+- Snapshot contract verification: `ICatalogExamSnapshotProvider` is exposed through shared contracts; Catalog projects only published versions into `PublishedExamSnapshot` and excludes `AnswerKeyJson`. Automated tests remain pending because no test project exists yet.
+- Prototype verification: the SPA selects the seeded exam, creates/starts/resumes an attempt, renders the candidate-safe snapshot, and displays the server deadline. Frontend lint/build passed previously; the latest run is blocked by missing native optional dependencies in the existing `node_modules` for `oxlint` and `rolldown`.
+- Answer prototype verification: the SPA debounces answer changes into `/api/attempts/{id}/answers/batch`, the server applies monotonic sequence acceptance, and resume returns the persisted candidate answer map.
+- Backend build verification: `"C:\Program Files\dotnet\dotnet.exe" build backend/backend.slnx --configuration Release` passed with 0 warnings and 0 errors.
