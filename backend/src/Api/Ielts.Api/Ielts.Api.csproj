@@ -9,5 +9,9 @@
     <ProjectReference Include="../../Modules/Ielts.Attempt/Ielts.Attempt.csproj" />
     <ProjectReference Include="../../Modules/Ielts.Scoring/Ielts.Scoring.csproj" />
     <ProjectReference Include="../../Modules/Ielts.Report/Ielts.Report.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.0">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
 </Project>

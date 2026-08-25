@@ -25,10 +25,10 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 - [x] `REQ-001` `DONE` Document and approve the English MVP software requirements baseline in `docs/requirements/`.
 
-- [ ] `CAT-001` `TODO` Implement Exam and ExamVersion lifecycle.
-- [ ] `CAT-002` `TODO` Implement Section, Part, QuestionGroup, and Question models.
-- [ ] `CAT-003` `TODO` Add JSONB schema validation and publish validation.
-- [ ] `CAT-004` `TODO` Add Catalog migrations and read endpoints.
+- [x] `CAT-001` `DONE` Implement Exam and ExamVersion lifecycle baseline.
+- [x] `CAT-002` `DONE` Implement Section, Part, QuestionGroup, and Question models.
+- [ ] `CAT-003` `IN_PROGRESS` Add JSONB schema validation and publish validation.
+- [x] `CAT-004` `DONE` Add Catalog EF Core code-first migration, deterministic seed, and candidate-safe read endpoints.
 - [ ] `CAT-005` `TODO` Add immutable exam snapshot application contract; use gRPC only if Attempt is later extracted.
 - [ ] `WEB-001` `TODO` Initialize React SPA shell.
 - [ ] `WEB-002` `TODO` Implement split-pane workspace and independent scrolling.
@@ -75,10 +75,10 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 ## Verification Evidence
 
-- Application code is still a skeleton; no domain implementation exists yet.
+- Catalog domain, EF Core context/configuration, seed data, migration, and read endpoints are implemented; Attempt, Scoring, and Report remain skeletons.
 - Backend solution: `backend/backend.slnx` contains the API host, four bounded modules, and shared contracts.
 - Backend verification: `dotnet restore backend/backend.slnx` and `dotnet build backend/backend.slnx --configuration Release --no-restore`.
 - Frontend verification: `npm install`, `npm run lint`, and `npm run build` in `frontend/ielts-web`.
 - Docker Compose is defined but not run because Docker is unavailable in this WSL environment.
-- No automated tests or migrations exist yet.
+- No automated tests exist yet. Catalog migration `20260825040421_InitialCatalog` was applied to the local Windows PostgreSQL `ielts_db` database; seeded list and detail endpoints were manually verified without answer keys in the response.
 - Requirements verification: `docs/requirements/` contains the approved MVP scope, glossary, journeys, functional and non-functional requirements, business rules, acceptance criteria, and out-of-scope decisions.

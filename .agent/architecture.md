@@ -50,6 +50,13 @@ Builds read models from grading events, stores history and skill analysis, and g
 - Use inbox/idempotency records for consumers and command deduplication.
 - JSONB is for versioned question definitions and snapshots; frequently filtered relational fields remain typed columns.
 
+## Persistence Decision
+
+- Database schema evolution is code-first with EF Core migrations.
+- Each module owns its `DbContext`, entity configurations, migrations, and PostgreSQL schema.
+- The Catalog module owns the `catalog` schema and its initial migration; other modules must not add Catalog tables to their migrations.
+- Development startup may apply pending migrations and seed deterministic practice content. Production deployments must apply migrations as an explicit deployment step before serving traffic.
+
 ## High-Throughput Autosave
 
 ```text

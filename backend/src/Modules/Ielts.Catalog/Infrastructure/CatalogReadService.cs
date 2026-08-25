@@ -1,0 +1,116 @@
+using Ielts.Catalog.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace Ielts.Catalog.Infrastructure;
+
+public sealed class CatalogReadService(CatalogDbContext dbContext)
+{
+    public async Task<IReadOnlyList<ExamSummary>> GetPublishedExamsAsync(CancellationToken cancellationToken)
+    {
+        return await dbContext.ExamVersions
+            .AsNoTracking()
+            .Where(version => version.Status == ExamVersionStatus.Published)
+            .OrderBy(version => version.Exam.Code)
+            .ThenByDescending(version => version.VersionNumber)
+            .Select(version => new ExamSummary(
+                version.Exam.Id,
+                version.Exam.Code,
+                version.Exam.Name,
+                version.Id,
+                version.VersionNumber,
+                version.PublishedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<ExamVersionDetails?> GetPublishedVersionAsync(
+        Guid examId,
+        Guid versionId,
+        CancellationToken cancellationToken)
+    {
+        return await dbContext.ExamVersions
+            .AsNoTracking()
+            .Where(version => version.Id == versionId && version.ExamId == examId && version.Status == ExamVersionStatus.Published)
+            .Select(version => new ExamVersionDetails(
+                version.Exam.Id,
+                version.Exam.Code,
+                version.Exam.Name,
+                version.Id,
+                version.VersionNumber,
+                version.ContentHash,
+                version.Sections
+                    .OrderBy(section => section.DisplayOrder)
+                    .Select(section => new SectionDetails(
+                        section.Id,
+                        section.Type.ToString(),
+                        section.DurationSeconds,
+                        section.Parts
+                            .OrderBy(part => part.DisplayOrder)
+                            .Select(part => new PartDetails(
+                                part.Id,
+                                part.Number,
+                                part.Title,
+                                part.QuestionGroups
+                                    .OrderBy(group => group.Id)
+                                    .Select(group => new QuestionGroupDetails(
+                                        group.Id,
+                                        group.Title,
+                                        group.Instructions,
+                                        group.ContentJson,
+                                        group.Questions
+                                            .OrderBy(question => question.DisplayOrder)
+                                            .Select(question => new QuestionDetails(
+                                                question.Id,
+                                                question.Number,
+                                                question.Type.ToString(),
+                                                question.DefinitionJson,
+                                                question.DisplayOrder))
+                                            .ToList()))
+                                    .ToList()))
+                            .ToList()))
+                    .ToList()))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
+}
+
+public sealed record ExamSummary(
+    Guid ExamId,
+    string Code,
+    string Name,
+    Guid ExamVersionId,
+    int VersionNumber,
+    DateTimeOffset? PublishedAt);
+
+public sealed record ExamVersionDetails(
+    Guid ExamId,
+    string Code,
+    string Name,
+    Guid ExamVersionId,
+    int VersionNumber,
+    string ContentHash,
+    IReadOnlyList<SectionDetails> Sections);
+
+public sealed record SectionDetails(
+    Guid Id,
+    string Type,
+    int DurationSeconds,
+    IReadOnlyList<PartDetails> Parts);
+
+public sealed record PartDetails(
+    Guid Id,
+    int Number,
+    string Title,
+    IReadOnlyList<QuestionGroupDetails> QuestionGroups);
+
+public sealed record QuestionGroupDetails(
+    Guid Id,
+    string Title,
+    string Instructions,
+    string ContentJson,
+    IReadOnlyList<QuestionDetails> Questions);
+
+public sealed record QuestionDetails(
+    Guid Id,
+    int Number,
+    string Type,
+    string DefinitionJson,
+    int DisplayOrder);

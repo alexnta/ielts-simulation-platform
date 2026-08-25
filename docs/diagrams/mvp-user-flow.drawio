@@ -1,0 +1,28 @@
+<mxfile host="app.diagrams.net" modified="2026-08-25T00:00:00.000Z" agent="OpenCode" version="24.7.17">
+  <diagram id="mvp-user-flow" name="MVP User Flow">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" page="1" pageWidth="1600" pageHeight="900">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="start" value="Landing page&#xa;Practice simulator disclaimer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="40" y="300" width="180" height="70" as="geometry"/></mxCell>
+        <mxCell id="select" value="Enter optional name&#xa;Select published Academic exam" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="280" y="300" width="200" height="70" as="geometry"/></mxCell>
+        <mxCell id="create" value="Create attempt&#xa;Status: Created" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="540" y="300" width="180" height="70" as="geometry"/></mxCell>
+        <mxCell id="sections" value="Complete sections&#xa;Listening -> Reading -> Writing" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="780" y="300" width="210" height="70" as="geometry"/></mxCell>
+        <mxCell id="save" value="Answer questions&#xa;Debounced batch autosave&#xa;Review flags" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="780" y="450" width="210" height="85" as="geometry"/></mxCell>
+        <mxCell id="recover" value="Refresh / reconnect&#xa;Server state wins&#xa;Replay only if active" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1"><mxGeometry x="520" y="500" width="200" height="85" as="geometry"/></mxCell>
+        <mxCell id="submit" value="Manual submit&#xa;or automatic expiry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="1050" y="300" width="190" height="70" as="geometry"/></mxCell>
+        <mxCell id="score" value="Score Listening + Reading&#xa;Store Writing as Pending evaluation" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="1300" y="300" width="220" height="70" as="geometry"/></mxCell>
+        <mxCell id="report" value="Practice result&#xa;Raw scores + optional band estimates&#xa;Writing word counts" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="1300" y="470" width="220" height="85" as="geometry"/></mxCell>
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="start" target="select"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="select" target="create"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="Start" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="create" target="sections"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="Answer / navigate" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="sections" target="save"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="Continue" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="save" target="sections"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="Network interruption" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=block;" edge="1" parent="1" source="save" target="recover"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="Resume" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;dashed=1;endArrow=block;" edge="1" parent="1" source="recover" target="sections"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="Submit / deadline" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="sections" target="submit"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e9" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="submit" target="score"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;" edge="1" parent="1" source="score" target="report"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

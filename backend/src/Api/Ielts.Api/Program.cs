@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddCatalogModule(builder.Configuration);
 builder.Services.AddHealthChecks();
 builder.Services.AddRateLimiter(options =>
 {
@@ -21,6 +22,11 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+
+if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Local"))
+{
+    await app.Services.InitializeCatalogAsync();
+}
 
 app.UseRateLimiter();
 app.MapHealthChecks("/health/live");

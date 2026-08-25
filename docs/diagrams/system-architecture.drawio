@@ -1,0 +1,30 @@
+<mxfile host="app.diagrams.net" modified="2026-08-25T00:00:00.000Z" agent="OpenCode" version="24.7.17">
+  <diagram id="system-architecture" name="System Architecture">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="spa" value="React 19 SPA&#xa;TypeScript + Vite + Tailwind CSS 4" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="40" y="270" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="api" value="Ielts.Api&#xa;ASP.NET Core API host" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1"><mxGeometry x="330" y="270" width="220" height="80" as="geometry"/></mxCell>
+        <mxCell id="catalog" value="Catalog module&#xa;Exam + immutable ExamVersion" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="640" y="80" width="220" height="75" as="geometry"/></mxCell>
+        <mxCell id="attempt" value="Attempt module&#xa;Timer + answers + submit" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="640" y="190" width="220" height="75" as="geometry"/></mxCell>
+        <mxCell id="scoring" value="Scoring module&#xa;Listening + Reading objective scoring" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="640" y="300" width="220" height="75" as="geometry"/></mxCell>
+        <mxCell id="report" value="Report module&#xa;Practice result read model" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="640" y="410" width="220" height="75" as="geometry"/></mxCell>
+        <mxCell id="postgres" value="PostgreSQL&#xa;catalog / attempt / scoring / report schemas" style="shape=cylinder;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="990" y="170" width="245" height="95" as="geometry"/></mxCell>
+        <mxCell id="redis" value="Redis&#xa;Optional buffer/cache/lock&#xa;not permanent source of truth" style="shape=cylinder;whiteSpace=wrap;html=1;boundedLbl=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1"><mxGeometry x="990" y="330" width="245" height="95" as="geometry"/></mxCell>
+        <mxCell id="rabbit" value="RabbitMQ&#xa;Future async/extracted boundary" style="rounded=1;whiteSpace=wrap;html=1;dashed=1;fillColor=#f5f5f5;strokeColor=#666666;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="990" y="490" width="245" height="70" as="geometry"/></mxCell>
+        <mxCell id="e1" value="REST/JSON" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;" edge="1" parent="1" source="spa" target="api"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="in-process contracts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;" edge="1" parent="1" source="api" target="catalog"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="in-process contracts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;" edge="1" parent="1" source="api" target="attempt"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="in-process contracts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;" edge="1" parent="1" source="api" target="scoring"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="in-process contracts" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;" edge="1" parent="1" source="api" target="report"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="owned tables" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;" edge="1" parent="1" source="catalog" target="postgres"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="owned tables" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;" edge="1" parent="1" source="attempt" target="postgres"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="owned tables" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;" edge="1" parent="1" source="scoring" target="postgres"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e9" value="owned tables" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=none;" edge="1" parent="1" source="report" target="postgres"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" value="buffer/cache/lock" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;endArrow=none;" edge="1" parent="1" source="attempt" target="redis"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e11" value="future events" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;dashed=1;endArrow=block;" edge="1" parent="1" source="scoring" target="rabbit"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,27 @@
+<mxfile host="app.diagrams.net" modified="2026-08-25T00:00:00.000Z" agent="OpenCode" version="24.7.17">
+  <diagram id="data-model" name="MVP Data Model">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" page="1" pageWidth="1600" pageHeight="1000">
+      <root>
+        <mxCell id="0"/><mxCell id="1" parent="0"/>
+        <mxCell id="exam" value="CATALOG SCHEMA&#xa;&#xa;Exam&#xa;- Id&#xa;- Code&#xa;- Name" style="shape=table;html=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="40" y="80" width="220" height="130" as="geometry"/></mxCell>
+        <mxCell id="version" value="ExamVersion&#xa;&#xa;- Id&#xa;- ExamId&#xa;- VersionNumber&#xa;- Status&#xa;- ContentHash&#xa;- PublishedAt" style="shape=table;html=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="330" y="70" width="240" height="160" as="geometry"/></mxCell>
+        <mxCell id="section" value="Section&#xa;&#xa;- Id&#xa;- ExamVersionId&#xa;- Type&#xa;- DurationSeconds" style="shape=table;html=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="640" y="80" width="220" height="130" as="geometry"/></mxCell>
+        <mxCell id="question" value="Question / Group&#xa;&#xa;- Id&#xa;- SectionId&#xa;- Type&#xa;- DefinitionJsonb&#xa;- AnswerKey (server only)" style="shape=table;html=1;whiteSpace=wrap;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1"><mxGeometry x="930" y="70" width="260" height="160" as="geometry"/></mxCell>
+        <mxCell id="attempt" value="ATTEMPT SCHEMA&#xa;&#xa;Attempt&#xa;- Id&#xa;- ExamVersionId&#xa;- CandidateName&#xa;- Status&#xa;- StartedAt&#xa;- TargetEndAt" style="shape=table;html=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="100" y="390" width="250" height="160" as="geometry"/></mxCell>
+        <mxCell id="answer" value="Answer&#xa;&#xa;- AttemptId&#xa;- QuestionId&#xa;- ValueJsonb&#xa;- AcceptedSequence&#xa;- UpdatedAt" style="shape=table;html=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="450" y="400" width="230" height="130" as="geometry"/></mxCell>
+        <mxCell id="snapshot" value="SubmissionSnapshot&#xa;&#xa;- Id&#xa;- AttemptId&#xa;- AcceptedAnswersJsonb&#xa;- SubmittedAt&#xa;- ContentHash" style="shape=table;html=1;whiteSpace=wrap;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="780" y="390" width="260" height="145" as="geometry"/></mxCell>
+        <mxCell id="score" value="SCORING SCHEMA&#xa;&#xa;SectionScore&#xa;- AttemptId&#xa;- SectionType&#xa;- RawScore&#xa;- BandEstimate&#xa;- RuleVersion" style="shape=table;html=1;whiteSpace=wrap;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1"><mxGeometry x="1140" y="390" width="250" height="145" as="geometry"/></mxCell>
+        <mxCell id="report" value="REPORT SCHEMA&#xa;&#xa;ResultReadModel&#xa;- AttemptId&#xa;- Scores&#xa;- WritingWordCounts&#xa;- WritingStatus" style="shape=table;html=1;whiteSpace=wrap;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1"><mxGeometry x="720" y="680" width="270" height="130" as="geometry"/></mxCell>
+        <mxCell id="e1" value="contains" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="exam" target="version"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" value="contains" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="version" target="section"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="contains" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="section" target="question"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="references snapshot" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="version" target="attempt"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="has answers" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="attempt" target="answer"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="freezes" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="attempt" target="snapshot"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="graded from" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="snapshot" target="score"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="read model" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=1;" edge="1" parent="1" source="score" target="report"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="note" value="Ownership: Catalog owns exam content and answer keys; Attempt owns candidate state and snapshots; Scoring owns scores; Report owns its read model. Modules do not query another module's tables." style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="1"><mxGeometry x="190" y="680" width="440" height="130" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

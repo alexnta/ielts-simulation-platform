@@ -3,7 +3,7 @@
 ## Current State
 
 - Memory layer: initialized.
-- Application source: Phase 1 baseline initialized.
+- Application source: Catalog code-first persistence vertical slice initialized.
 - Workspace baseline: Git repository, `backend/backend.slnx` solution, one .NET API host with bounded modules, React SPA, local dependency compose stack, and CI workflow exist.
 - Current phase: Phase 2 - MVP Requirements and Catalog.
 - Current sprint: Sprint 1 - Requirements baseline.
@@ -14,6 +14,8 @@
 - Backend is ASP.NET Core on .NET 10 LTS with C# 14.
 - Backend is a modular monolith with one API host and Catalog, Attempt, Scoring, and Report modules.
 - Modules use one PostgreSQL database for the MVP with explicit table ownership boundaries.
+- Database schema evolution is code-first with module-owned EF Core migrations.
+- Local Windows PostgreSQL uses the ignored `backend/src/Api/Ielts.Api/appsettings.Local.json` configuration; credentials are not committed.
 - Redis is session/cache/write-behind buffering only, not permanent attempt storage.
 - MassTransit/RabbitMQ remains an optional extraction/integration path, not an in-process module dependency.
 - Versioned gRPC contracts are reserved for a module extracted from the monolith; current module calls are in-process application contracts.
@@ -32,19 +34,20 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 
 ## Known Risks and Blockers
 
-- No implementation exists yet, so contracts and schemas still need to be materialized in code.
+- Attempt, Scoring, and Report contracts and schemas still need to be materialized in code.
 - Official-system visual/content copying requires product and legal approval.
 - Browser extensions cannot be fully prevented by SPA code alone.
 - Band conversion tables and Writing grading policy require domain approval.
 
 ## Last Session Summary
 
-Initialized the repository baseline, adopted a modular-monolith architecture, and documented the approved MVP software requirements in `docs/requirements/`.
+Initialized the repository baseline, adopted a modular-monolith architecture, documented the approved MVP software requirements, and implemented the Catalog EF Core code-first persistence slice with a generated initial migration and candidate-safe read endpoints.
+
+The Catalog migration `20260825040421_InitialCatalog` is applied to the local Windows PostgreSQL `ielts_db` database, and the seeded exam endpoints were manually verified.
 
 ## Next Session Startup
 
-1. Read `AGENTS.md` and all relevant `.agent/` documents.
-2. Implement Catalog `Exam` and immutable `ExamVersion` lifecycle inside the Catalog module.
-3. Add PostgreSQL persistence and migration ownership to Catalog only.
-4. Define the first versioned Catalog-to-Attempt snapshot contract.
-5. Update this file and `.agent/progress-checklist.md` with evidence.
+1. Implement the first versioned Catalog-to-Attempt snapshot contract.
+2. Add Catalog persistence tests against PostgreSQL when Docker or a local PostgreSQL instance is available.
+3. Implement Attempt state machine, start/resume, and server-authoritative timer.
+4. Update this file and `.agent/progress-checklist.md` with evidence.
