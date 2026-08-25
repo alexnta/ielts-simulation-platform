@@ -63,7 +63,7 @@ public sealed class CatalogReadService(CatalogDbContext dbContext) : ICatalogExa
 
     public async Task<IReadOnlyList<ExamSummary>> GetPublishedExamsAsync(CancellationToken cancellationToken)
     {
-        return await dbContext.ExamVersions
+        var publishedVersions = await dbContext.ExamVersions
             .AsNoTracking()
             .Where(version => version.Status == ExamVersionStatus.Published)
             .OrderBy(version => version.Exam.Code)
@@ -74,8 +74,27 @@ public sealed class CatalogReadService(CatalogDbContext dbContext) : ICatalogExa
                 version.Exam.Name,
                 version.Id,
                 version.VersionNumber,
-                version.PublishedAt))
+                version.PublishedAt,
+                version.Sections
+                    .OrderBy(section => section.DisplayOrder)
+                    .Select(section => new ExamSectionSummary(
+                        section.Type.ToString(),
+                        section.DurationSeconds,
+                        section.Parts.Count,
+                        section.Parts.SelectMany(part => part.QuestionGroups).SelectMany(group => group.Questions).Count()))
+                    .ToList()))
             .ToListAsync(cancellationToken);
+
+        return SelectLatestPublishedVersions(publishedVersions);
+    }
+
+    public static IReadOnlyList<ExamSummary> SelectLatestPublishedVersions(IEnumerable<ExamSummary> publishedVersions)
+    {
+        return publishedVersions
+            .GroupBy(version => version.ExamId)
+            .Select(versions => versions.MaxBy(version => version.VersionNumber)!)
+            .OrderBy(version => version.Code, StringComparer.Ordinal)
+            .ToList();
     }
 
     public async Task<ExamVersionDetails?> GetPublishedVersionAsync(
@@ -134,7 +153,14 @@ public sealed record ExamSummary(
     string Name,
     Guid ExamVersionId,
     int VersionNumber,
-    DateTimeOffset? PublishedAt);
+    DateTimeOffset? PublishedAt,
+    IReadOnlyList<ExamSectionSummary> Sections);
+
+public sealed record ExamSectionSummary(
+    string Type,
+    int DurationSeconds,
+    int PartCount,
+    int QuestionCount);
 
 public sealed record ExamVersionDetails(
     Guid ExamId,
