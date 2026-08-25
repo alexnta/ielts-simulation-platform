@@ -57,6 +57,20 @@ Builds read models from grading events, stores history and skill analysis, and g
 - The Catalog module owns the `catalog` schema and its initial migration; other modules must not add Catalog tables to their migrations.
 - Development startup may apply pending migrations and seed deterministic practice content. Production deployments must apply migrations as an explicit deployment step before serving traffic.
 
+### Catalog Content Schema V1
+
+- Candidate group and question JSON uses `schemaVersion: 1`; group content declares `kind` as `passage`, `audio`, or `writing`.
+- Reading passages are ordered structured blocks. Choice-based definitions expose stable option IDs; completion definitions expose stable blank IDs. Answer keys remain in server-only `AnswerKeyJson` and never enter candidate snapshots.
+- Publication validates section/part/group completeness, ordering uniqueness, section-specific group content, question-type requirements, and answer-key shape before changing a draft to Published.
+- The immutable content hash is SHA-256 over stable aggregate identities, ordering, candidate content, and server-only answer keys. JSON object properties are canonicalized before hashing.
+- Published seed version 3 demonstrates the schema without changing version 2. JSONB columns are reused, so this schema version introduces no relational migration.
+
+### Listening Practice Policy
+
+- The current product decision is practice mode with pause, seek, replay, and volume controls allowed.
+- Catalog audio group content carries candidate-safe media metadata and explicit `allowPause`, `allowSeek`, and `allowReplay` flags.
+- Audio playback position and controls do not alter the server-authoritative Attempt deadline.
+
 ## High-Throughput Autosave
 
 ```text
@@ -88,6 +102,14 @@ The client synchronizes server time at start/resume, periodically, on focus/reco
 ## Submit Ordering
 
 Serialize answer flush, expiry, and submit per attempt using a row lock/version or distributed lock. The accepted command is the one whose server transaction commits before the deadline. Submit is idempotent and creates one immutable submission snapshot plus one outbox event.
+
+### Attempt Mutation Contract V1
+
+- `POST /api/attempts/{attemptId}/answers/batch` accepts `clientInstanceId`, a positive per-client `sequence`, typed answer mutations, and review-flag mutations keyed by stable question GUID.
+- The server validates every mutation against the selected section of the immutable Attempt snapshot. String answers are used for current question types; multiple-select answers use a string array.
+- Per-client accepted sequences are persisted in JSONB. Accepted and duplicate batches return 200; invalid batches return 400; stale or late batches return 409 and cannot overwrite accepted state.
+- PostgreSQL `FOR UPDATE` serializes mutation and submit commands for an attempt. JSONB remains the current durable batch store; Redis buffering and the flush worker remain a later throughput layer.
+- `POST /api/attempts/{attemptId}/submit` requires an idempotency key. The first timely submit creates a schema V1 immutable submission snapshot and one `AttemptSubmitted` outbox envelope in the same transaction. Repeating the same key returns Duplicate; a different key or late submit returns 409.
 
 ## Recovery Precedence
 

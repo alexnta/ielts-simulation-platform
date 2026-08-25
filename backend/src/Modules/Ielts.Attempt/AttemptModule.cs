@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Ielts.Attempt.Infrastructure;
+using Ielts.Attempt.Domain;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -68,11 +69,55 @@ public static class AttemptModule
                 AttemptService attemptService,
                 CancellationToken cancellationToken) =>
             {
-                var result = await attemptService.SaveAnswersAsync(
+                try
+                {
+                    var result = await attemptService.SaveAnswersAsync(
+                        attemptId,
+                        new SaveAnswersCommand(
+                            request.ClientInstanceId,
+                            request.Sequence,
+                            request.AnswerMutations.Select(item => new AnswerMutation(item.QuestionId, item.Value)).ToList(),
+                            request.ReviewMutations.Select(item => new ReviewMutation(item.QuestionId, item.IsFlagged)).ToList()),
+                        cancellationToken);
+                    if (result is null)
+                    {
+                        return Results.NotFound();
+                    }
+
+                    return result.Outcome is "Stale" or "Rejected"
+                        ? Results.Conflict(result)
+                        : Results.Ok(result);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+            })
+            .RequireRateLimiting("public-api");
+
+        endpoints.MapPost("/api/attempts/{attemptId:guid}/submit", async (
+                Guid attemptId,
+                SubmitAttemptRequest request,
+                AttemptService attemptService,
+                CancellationToken cancellationToken) =>
+            {
+                if (string.IsNullOrWhiteSpace(request.IdempotencyKey) || request.IdempotencyKey.Length > 128)
+                {
+                    return Results.BadRequest(new { error = "Idempotency key must contain 1-128 characters." });
+                }
+
+                var result = await attemptService.SubmitAsync(
                     attemptId,
-                    new SaveAnswersCommand(request.Sequence, request.Answers),
+                    new SubmitAttemptCommand(request.IdempotencyKey),
                     cancellationToken);
-                return result is null ? Results.NotFound() : Results.Ok(result);
+                if (result is null)
+                {
+                    return Results.NotFound();
+                }
+
+                return result.Outcome is "Conflict" or "Rejected"
+                    ? Results.Conflict(result)
+                    : Results.Ok(result);
             })
             .RequireRateLimiting("public-api");
 
@@ -85,4 +130,14 @@ public static class AttemptModule
 
 public sealed record CreateAttemptRequest(Guid ExamId, Guid ExamVersionId, string? CandidateName, string? SectionType);
 
-public sealed record SaveAnswersRequest(long Sequence, Dictionary<string, string> Answers);
+public sealed record SaveAnswersRequest(
+    string ClientInstanceId,
+    long Sequence,
+    IReadOnlyList<AnswerMutationRequest> AnswerMutations,
+    IReadOnlyList<ReviewMutationRequest> ReviewMutations);
+
+public sealed record AnswerMutationRequest(Guid QuestionId, System.Text.Json.JsonElement Value);
+
+public sealed record ReviewMutationRequest(Guid QuestionId, bool IsFlagged);
+
+public sealed record SubmitAttemptRequest(string IdempotencyKey);

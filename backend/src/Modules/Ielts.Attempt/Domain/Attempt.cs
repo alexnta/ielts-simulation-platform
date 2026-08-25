@@ -45,6 +45,10 @@ public sealed class Attempt
 
     public string AnswersJson { get; private set; } = "{}";
 
+    public string ReviewFlagsJson { get; private set; } = "{}";
+
+    public string ClientSequencesJson { get; private set; } = "{}";
+
     public long LastAcceptedSequence { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -54,6 +58,10 @@ public sealed class Attempt
     public DateTimeOffset? TargetEndAtUtc { get; private set; }
 
     public DateTimeOffset? SubmittedAtUtc { get; private set; }
+
+    public string? SubmitIdempotencyKey { get; private set; }
+
+    public string? SubmissionJson { get; private set; }
 
     public static Attempt Create(
         string? candidateName,
@@ -87,21 +95,125 @@ public sealed class Attempt
         }
     }
 
-    public bool AcceptAnswers(long sequence, IReadOnlyDictionary<string, string> answers, DateTimeOffset now)
+    public MutationAcceptance ApplyMutations(
+        string clientInstanceId,
+        long sequence,
+        IReadOnlyCollection<AnswerMutation> answerMutations,
+        IReadOnlyCollection<ReviewMutation> reviewMutations,
+        DateTimeOffset now)
     {
         if (Status != AttemptStatus.InProgress || TargetEndAtUtc is not { } targetEndAtUtc || targetEndAtUtc <= now)
         {
             Expire(now);
-            return false;
+            return MutationAcceptance.Rejected;
         }
 
-        if (sequence <= LastAcceptedSequence)
+        ArgumentException.ThrowIfNullOrWhiteSpace(clientInstanceId);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(sequence);
+        var clientSequences = Deserialize<Dictionary<string, long>>(ClientSequencesJson);
+        clientSequences.TryGetValue(clientInstanceId, out var lastClientSequence);
+        if (sequence < lastClientSequence)
         {
-            return true;
+            return MutationAcceptance.Stale;
         }
 
+        if (sequence == lastClientSequence)
+        {
+            return MutationAcceptance.Duplicate;
+        }
+
+        var answers = Deserialize<Dictionary<string, JsonElement>>(AnswersJson);
+        foreach (var mutation in answerMutations)
+        {
+            answers[mutation.QuestionId.ToString()] = mutation.Value.Clone();
+        }
+
+        var reviewFlags = Deserialize<Dictionary<string, bool>>(ReviewFlagsJson);
+        foreach (var mutation in reviewMutations)
+        {
+            if (mutation.IsFlagged)
+            {
+                reviewFlags[mutation.QuestionId.ToString()] = true;
+            }
+            else
+            {
+                reviewFlags.Remove(mutation.QuestionId.ToString());
+            }
+        }
+
+        clientSequences[clientInstanceId] = sequence;
         AnswersJson = JsonSerializer.Serialize(answers);
-        LastAcceptedSequence = sequence;
-        return true;
+        ReviewFlagsJson = JsonSerializer.Serialize(reviewFlags);
+        ClientSequencesJson = JsonSerializer.Serialize(clientSequences);
+        LastAcceptedSequence = Math.Max(LastAcceptedSequence, sequence);
+        return MutationAcceptance.Accepted;
     }
+
+    public SubmissionResult Submit(string idempotencyKey, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
+        if (Status == AttemptStatus.Submitted)
+        {
+            return string.Equals(SubmitIdempotencyKey, idempotencyKey, StringComparison.Ordinal)
+                ? SubmissionResult.Duplicate
+                : SubmissionResult.Conflict;
+        }
+
+        if (Status != AttemptStatus.InProgress || TargetEndAtUtc is not { } targetEndAtUtc || targetEndAtUtc <= now)
+        {
+            Expire(now);
+            return SubmissionResult.Rejected;
+        }
+
+        Status = AttemptStatus.Submitted;
+        SubmittedAtUtc = now;
+        SubmitIdempotencyKey = idempotencyKey;
+        SubmissionJson = JsonSerializer.Serialize(new AttemptSubmissionSnapshot(
+            1,
+            Id,
+            ExamId,
+            ExamVersionId,
+            ContentHash,
+            SectionType,
+            now,
+            Deserialize<Dictionary<string, JsonElement>>(AnswersJson),
+            Deserialize<Dictionary<string, bool>>(ReviewFlagsJson),
+            LastAcceptedSequence));
+        return SubmissionResult.Submitted;
+    }
+
+    private static T Deserialize<T>(string json) where T : new() =>
+        JsonSerializer.Deserialize<T>(json) ?? new T();
 }
+
+public enum MutationAcceptance
+{
+    Accepted,
+    Duplicate,
+    Stale,
+    Rejected
+}
+
+public enum SubmissionResult
+{
+    Submitted,
+    Duplicate,
+    Conflict,
+    Rejected
+}
+
+public sealed record AnswerMutation(Guid QuestionId, JsonElement Value);
+
+public sealed record ReviewMutation(Guid QuestionId, bool IsFlagged);
+
+public sealed record AttemptSubmissionSnapshot(
+    int SchemaVersion,
+    Guid AttemptId,
+    Guid ExamId,
+    Guid ExamVersionId,
+    string ContentHash,
+    string SectionType,
+    DateTimeOffset SubmittedAtUtc,
+    IReadOnlyDictionary<string, JsonElement> Answers,
+    IReadOnlyDictionary<string, bool> ReviewFlags,
+    long LastAcceptedSequence);

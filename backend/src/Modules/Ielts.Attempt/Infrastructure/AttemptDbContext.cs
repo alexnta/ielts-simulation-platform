@@ -8,6 +8,8 @@ public sealed class AttemptDbContext(DbContextOptions<AttemptDbContext> options)
 {
     public DbSet<AttemptEntity> Attempts => Set<AttemptEntity>();
 
+    public DbSet<AttemptOutboxMessage> OutboxMessages => Set<AttemptOutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("attempt");

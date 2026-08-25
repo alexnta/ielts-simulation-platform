@@ -10,7 +10,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [x] `PLAT-004` `DONE` Create Catalog, Attempt, Scoring, and Report module skeletons.
 - [x] `PLAT-005` `DONE` Add Docker Compose for PostgreSQL, Redis, and RabbitMQ.
 - [x] `PLAT-006` `DONE` Add liveness/readiness health checks.
-- [x] `PLAT-007` `DONE` Add CI build and frontend lint/build checks; container checks remain pending.
+- [x] `PLAT-007` `DONE` Add CI restore/build/test and frontend lint/build checks; verify the API container build.
 - [x] `PLAT-008` `DONE` Enable nullable reference types, analyzers, warnings-as-errors, and preview language features.
 - [ ] `PLAT-009` `TODO` Configure JWT validation and JWKS rotation handling in the API host.
 - [x] `PLAT-010` `DONE` Add API-host fixed-window rate limiting baseline; policy hardening remains pending.
@@ -19,7 +19,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [ ] `PLAT-013` `TODO` Configure MassTransit with RabbitMQ if a module extraction or durable async workflow requires it.
 - [ ] `PLAT-014` `TODO` Add transactional outbox foundation.
 - [ ] `PLAT-015` `TODO` Add versioned Protobuf contracts and compatibility tests.
-- [ ] `PLAT-016` `TODO` Add Testcontainers integration-test baseline.
+- [ ] `PLAT-016` `IN_PROGRESS` Add API smoke-test project baseline; PostgreSQL Testcontainers coverage remains pending.
 
 ## Phase 2 - Catalog and UI Shell
 
@@ -27,7 +27,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 - [x] `CAT-001` `DONE` Implement Exam and ExamVersion lifecycle baseline.
 - [x] `CAT-002` `DONE` Implement Section, Part, QuestionGroup, and Question models.
-- [ ] `CAT-003` `IN_PROGRESS` Add JSONB schema validation and publish validation.
+- [x] `CAT-003` `DONE` Add versioned JSONB content validation, canonical hashing, and publish validation baseline.
 - [x] `CAT-004` `DONE` Add Catalog EF Core code-first migration, deterministic seed, and candidate-safe read endpoints.
 - [x] `CAT-005` `DONE` Add versioned immutable exam snapshot application contract; use gRPC only if Attempt is later extracted.
 - [x] `WEB-001` `DONE` Initialize React SPA shell.
@@ -41,10 +41,10 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 - [x] `ATT-001` `DONE` Implement prototype attempt state machine.
 - [x] `ATT-002` `DONE` Implement prototype start/resume and server-authoritative timer.
-- [ ] `ATT-003` `TODO` Implement answer mutation schema and idempotency.
+- [x] `ATT-003` `DONE` Implement typed answer/review mutation schema with per-client sequence idempotency and snapshot validation.
 - [ ] `ATT-004` `TODO` Implement Redis latest-state and mutation buffering.
 - [ ] `ATT-005` `TODO` Implement PostgreSQL batch flush worker and upserts.
-- [ ] `ATT-006` `TODO` Implement per-attempt lock and submit serialization.
+- [x] `ATT-006` `DONE` Implement PostgreSQL row-lock submit serialization, immutable submission snapshot, idempotency key, and transactional outbox baseline.
 - [ ] `ATT-007` `TODO` Implement IndexedDB recovery and reconnect replay.
 - [ ] `WEB-007` `TODO` Implement highlight and note engine.
 - [ ] `WEB-008` `TODO` Implement matching drag/drop with unassign and keyboard path.
@@ -90,3 +90,14 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Writing contract verification: Catalog seed adds published version 2 with stable Task 1/2 Essay question IDs and prompts; Attempt create accepts `sectionType`, persists it, starts with that section duration, and returns `lastAcceptedSequence`.
 - A new Attempt EF migration `20260825143000_AddAttemptSectionType` adds the persisted section identity; existing attempts default to Listening during migration.
 - Runtime migration/seed verification: Development startup on `http://localhost:55566` inserted Catalog version 2 using `INSERT` statements, baselined the existing Attempt table, applied `AddAttemptSectionType`, and reached `Now listening` without the prior concurrency exception.
+- Platform baseline verification: CI YAML indentation is valid and now runs `dotnet test`; the API Dockerfile publishes from the repository-root build context, `.dockerignore` reduces the context, and `docker build --file backend/Dockerfile --tag ielts-api:baseline .` passed.
+- API test baseline verification: `Ielts.Api.Tests` is included in `backend/backend.slnx`; Release build passed with 0 warnings/errors and 2 production-environment smoke tests passed without requiring PostgreSQL.
+- Local execution configuration: the API launch profile uses the `Local` environment at `http://localhost:55565`, loads ignored `appsettings.Local.json`, and the Vite `/api` proxy targets the same port. The tracked `appsettings.json` contains no password.
+- Latest frontend verification: `npm run lint` and `npm run build` passed; Vite produced a production bundle.
+- Catalog schema verification: Release build passed with 0 warnings/errors and 5 tests passed, including valid publication, invalid-schema rejection, and canonical JSON hashing.
+- Catalog version 3 runtime verification: Local startup inserted a new immutable graph without changing version 2; `GET /api/catalog/exams` returned versions 1/2/3 and the version 3 detail route returned Listening/Reading/Writing schema V1 content with no `acceptedAnswers`, `answerKey`, `correctAnswer`, or `isCorrect` fields.
+- Catalog persistence impact: content schema V1 reuses existing JSONB columns and required no EF migration. Listening version 3 declares practice controls (pause/seek/replay) in candidate-safe media metadata; the referenced audio asset is still pending.
+- Attempt migration `20260825210000_AddMutationAndSubmissionIntegrity` adds review flags, per-client sequences, submit idempotency, immutable submission JSONB, and `attempt.outbox_messages`; it was applied successfully to local PostgreSQL.
+- Attempt runtime verification: a version 3 Reading attempt returned `Accepted`, `Duplicate`, and `Stale` mutation outcomes; restored the answer and review flag; then returned `Submitted`, idempotent `Duplicate`, and conflicting-key `Conflict`. Submission and one outbox message committed together.
+- Attempt HTTP verification: invalid mutation shapes return 400, stale/late mutations return 409, and conflicting/late submit returns 409. Release build passed with 0 warnings/errors and all 8 tests passed.
+- Writing SPA contract verification: the existing editor now persists a stable browser client-instance ID and sends schema V1 answer mutation batches; frontend lint/build passed.

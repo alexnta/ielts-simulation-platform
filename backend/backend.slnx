@@ -5,4 +5,5 @@
   <Project Path="src/Modules/Ielts.Attempt/Ielts.Attempt.csproj" />
   <Project Path="src/Modules/Ielts.Scoring/Ielts.Scoring.csproj" />
   <Project Path="src/Modules/Ielts.Report/Ielts.Report.csproj" />
+  <Project Path="tests/Ielts.Api.Tests/Ielts.Api.Tests.csproj" />
 </Solution>

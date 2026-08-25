@@ -24,5 +24,9 @@ public enum QuestionType
     TrueFalseNotGiven = 2,
     Matching = 3,
     GapFill = 4,
-    Essay = 5
+    Essay = 5,
+    MultipleSelect = 6,
+    YesNoNotGiven = 7,
+    TableCompletion = 8,
+    MatchingHeadings = 9
 }

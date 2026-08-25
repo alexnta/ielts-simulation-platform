@@ -34,7 +34,7 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 
 ## Known Risks and Blockers
 
-- Attempt submit, Scoring, and Report contracts and schemas still need to be materialized in code; create/start/resume binds an immutable Catalog snapshot and server deadline, and the SPA now debounces answers to the Attempt batch endpoint with monotonic sequences.
+- Attempt create/start/resume, typed answer/review mutations, per-client sequence idempotency, row-lock submit, immutable submission, and transactional outbox are materialized. Redis buffering/flush, outbox dispatch, Scoring, and Report remain pending.
 - Official-system visual/content copying requires product and legal approval.
 - Browser extensions cannot be fully prevented by SPA code alone.
 - Band conversion tables and Writing grading policy require domain approval.
@@ -42,16 +42,21 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 - Frontend dependencies initially lacked native optional bindings for `oxlint` and `rolldown`; `npm install` restored them and lint/build now pass.
 - Catalog version 2 seed now explicitly adds a new `ExamVersion` graph when the root exam already exists, preventing EF from treating GUID-keyed seed entities as updates and throwing `DbUpdateConcurrencyException`.
 - Attempt migrations now include `DbContext` metadata and the initial migration can baseline the pre-existing prototype table idempotently; Development startup applied `AddAttemptSectionType` successfully.
+- Platform run configuration is aligned on API port `55565`: the Local launch profile loads ignored local database credentials and the Vite proxy targets the same endpoint. Tracked appsettings no longer contains a password.
+- CI now restores, builds, and tests the backend; the API Docker image builds successfully from the repository-root context with a minimal `.dockerignore` context.
+- `Ielts.Api.Tests` provides the first automated test project with two production-environment API smoke tests; PostgreSQL Testcontainers coverage is still pending.
+- Catalog content schema V1 and publication validation are implemented. Published version 3 has structured Reading blocks, stable options/blanks, Listening practice media policy, Writing tasks, canonical hashing, and server-only answer keys.
+- Attempt mutation contract V1 is implemented and the Writing SPA uses it. Local migration `20260825210000_AddMutationAndSubmissionIntegrity` is applied; runtime accepted/duplicate/stale and submitted/duplicate/conflict paths passed.
 
 ## Last Session Summary
 
-Implemented the first Writing UI vertical slice: section-scoped Attempt creation/timing, stable seeded Writing question IDs, resume-safe accepted sequence reporting, and a responsive React Writing workspace with themes, font scaling, autosave status, and word counts.
+Stabilized execution/verification, completed Catalog schema V1, and implemented Attempt mutation/submit integrity. Version 3 reimplements useful `ieltstrek` content concepts; Attempt now protects answer ordering, review state, deadlines, and immutable submission on the server.
 
 The Catalog migration `20260825040421_InitialCatalog` is applied to the local Windows PostgreSQL `ielts_db` database, and the seeded exam endpoints were manually verified.
 
 ## Next Session Startup
 
-1. Add review flags, idempotent submit, and immutable accepted-answer snapshot (`WEB-005`, `ATT-006`).
-2. Add a Catalog/Attempt test project and persistence tests against PostgreSQL when Docker or a local PostgreSQL instance is available.
-3. Complete Catalog JSONB schema and publish validation (`CAT-003`).
-4. Add objective scoring and a basic JSON result (`SCORE-001`, `REPORT-001`).
+1. Build Reading renderers, question palette/review controls, part navigation, and accessible split-pane behavior against Catalog/Attempt V1.
+2. Add PostgreSQL Testcontainers race/persistence coverage for mutation and submit serialization.
+3. Implement IndexedDB replay, then Redis buffering and PostgreSQL flush worker (`ATT-004`, `ATT-005`, `ATT-007`).
+4. Add the Listening practice audio asset/controller after the Reading candidate flow.

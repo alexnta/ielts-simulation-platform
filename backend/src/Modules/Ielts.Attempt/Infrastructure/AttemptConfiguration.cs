@@ -16,8 +16,25 @@ internal sealed class AttemptConfiguration : IEntityTypeConfiguration<AttemptEnt
         builder.Property(attempt => attempt.SectionType).HasMaxLength(32).IsRequired();
         builder.Property(attempt => attempt.SnapshotJson).HasColumnType("jsonb").IsRequired();
         builder.Property(attempt => attempt.AnswersJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(attempt => attempt.ReviewFlagsJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(attempt => attempt.ClientSequencesJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(attempt => attempt.SubmitIdempotencyKey).HasMaxLength(128);
+        builder.Property(attempt => attempt.SubmissionJson).HasColumnType("jsonb");
         builder.Property(attempt => attempt.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(attempt => attempt.CreatedAt).IsRequired();
         builder.HasIndex(attempt => attempt.Status);
+    }
+}
+
+internal sealed class AttemptOutboxMessageConfiguration : IEntityTypeConfiguration<AttemptOutboxMessage>
+{
+    public void Configure(EntityTypeBuilder<AttemptOutboxMessage> builder)
+    {
+        builder.ToTable("outbox_messages");
+        builder.HasKey(message => message.Id);
+        builder.Property(message => message.EventType).HasMaxLength(200).IsRequired();
+        builder.Property(message => message.PayloadJson).HasColumnType("jsonb").IsRequired();
+        builder.HasIndex(message => message.ProcessedAtUtc);
+        builder.HasIndex(message => new { message.AggregateId, message.EventType }).IsUnique();
     }
 }

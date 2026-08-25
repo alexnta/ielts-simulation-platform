@@ -50,3 +50,13 @@ public sealed record ExamQuestionSnapshot(
     string Type,
     string DefinitionJson,
     int DisplayOrder);
+
+public sealed record AttemptSubmittedEventV1(
+    Guid EventId,
+    string EventType,
+    int SchemaVersion,
+    DateTimeOffset OccurredAtUtc,
+    Guid CorrelationId,
+    Guid CausationId,
+    Guid AggregateId,
+    string SubmissionJson);

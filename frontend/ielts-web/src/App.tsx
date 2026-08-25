@@ -45,6 +45,7 @@ type Attempt = {
 
 type AnswerBatchResult = {
   accepted: boolean
+  outcome: 'Accepted' | 'Duplicate' | 'Stale' | 'Rejected'
   status: string
   acceptedSequence: number
 }
@@ -61,6 +62,16 @@ type Theme = 'standard' | 'yellowBlack' | 'blackYellow' | 'blueLight'
 type FontScale = 'standard' | 'large' | 'extraLarge'
 
 const attemptStorageKey = 'ielts-prototype-attempt-id'
+const clientInstanceStorageKey = 'ielts-client-instance-id'
+
+function getClientInstanceId() {
+  const existing = localStorage.getItem(clientInstanceStorageKey)
+  if (existing) return existing
+
+  const created = crypto.randomUUID()
+  localStorage.setItem(clientInstanceStorageKey, created)
+  return created
+}
 
 function parseJson<T>(json: string, fallback: T): T {
   try {
@@ -109,6 +120,7 @@ function App() {
   const [theme, setTheme] = useState<Theme>('standard')
   const [fontScale, setFontScale] = useState<FontScale>('standard')
   const [mobilePane, setMobilePane] = useState<'prompt' | 'editor'>('prompt')
+  const [clientInstanceId] = useState(getClientInstanceId)
 
   const api = import.meta.env.VITE_API_URL ?? ''
   const writingTasks = useMemo(() => getWritingTasks(attempt), [attempt])
@@ -160,7 +172,12 @@ function App() {
       void fetch(`${api}/api/attempts/${attempt.attemptId}/answers/batch`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sequence, answers }),
+        body: JSON.stringify({
+          clientInstanceId,
+          sequence,
+          answerMutations: Object.entries(answers).map(([questionId, value]) => ({ questionId, value })),
+          reviewMutations: [],
+        }),
       })
         .then(async (response) => {
           if (!response.ok) {
@@ -169,7 +186,7 @@ function App() {
           }
           const result = await response.json() as AnswerBatchResult
           setAttempt((current) => current ? { ...current, status: result.status, lastAcceptedSequence: result.acceptedSequence } : current)
-          setMessage(result.accepted ? 'Saved' : 'Rejected by server')
+          setMessage(result.accepted || result.outcome === 'Duplicate' ? 'Saved' : result.outcome)
           setConnectionState('Online')
         })
         .catch(() => {
@@ -178,7 +195,7 @@ function App() {
         })
     }, 700)
     return () => window.clearTimeout(timer)
-  }, [answers, api, attempt, sequence])
+  }, [answers, api, attempt, clientInstanceId, sequence])
 
   function updateAnswer(questionId: string, value: string) {
     setAnswers((current) => ({ ...current, [questionId]: value }))
