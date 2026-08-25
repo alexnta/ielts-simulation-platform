@@ -44,7 +44,7 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 - Attempt migrations now include `DbContext` metadata and the initial migration can baseline the pre-existing prototype table idempotently; Development startup applied `AddAttemptSectionType` successfully.
 - Platform run configuration is aligned on API port `55565`: the Local launch profile loads ignored local database credentials and the Vite proxy targets the same endpoint. Tracked appsettings no longer contains a password.
 - CI now restores, builds, and tests the backend; the API Docker image builds successfully from the repository-root context with a minimal `.dockerignore` context.
-- `Ielts.Api.Tests` provides the first automated test project with two production-environment API smoke tests; PostgreSQL Testcontainers coverage is still pending.
+- `Ielts.Api.Tests` includes production API smoke tests plus PostgreSQL 17 Testcontainers coverage for Attempt mutation persistence and submit/outbox idempotency.
 - Catalog content schema V1 and publication validation are implemented. Published version 3 has structured Reading blocks, stable options/blanks, Listening practice media policy, Writing tasks, canonical hashing, and server-only answer keys.
 - Attempt mutation contract V1 is implemented and the Writing SPA uses it. Local migration `20260825210000_AddMutationAndSubmissionIntegrity` is applied; runtime accepted/duplicate/stale and submitted/duplicate/conflict paths passed.
 - Candidate Catalog listing now returns only the latest published version per exam plus section duration/part/question metadata; historical published versions remain available by immutable version ID for existing attempts.
@@ -63,7 +63,7 @@ The Catalog migration `20260825040421_InitialCatalog` is applied to the local Wi
 
 ## Next Session Startup
 
-1. Add PostgreSQL Testcontainers race/persistence coverage for mutation replay, submit, and deadline behavior.
+1. Add PostgreSQL Testcontainers race coverage for competing mutation/submit commands and a controllable API clock for HTTP-level deadline behavior.
 2. Implement objective Reading scoring and the basic submitted result view.
 3. Review the three imported draft Reading exams, fill missing table-completion answers, complete matching/table renderers, then publish each as a new immutable version; do not mutate version 3.
 4. Add the Listening practice audio asset/controller and activate its launcher tab.

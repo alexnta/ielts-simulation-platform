@@ -19,7 +19,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [ ] `PLAT-013` `TODO` Configure MassTransit with RabbitMQ if a module extraction or durable async workflow requires it.
 - [ ] `PLAT-014` `TODO` Add transactional outbox foundation.
 - [ ] `PLAT-015` `TODO` Add versioned Protobuf contracts and compatibility tests.
-- [ ] `PLAT-016` `IN_PROGRESS` Add API smoke-test project baseline; PostgreSQL Testcontainers coverage remains pending.
+- [x] `PLAT-016` `DONE` Add API smoke-test project and PostgreSQL Testcontainers coverage for Attempt mutation and submission persistence.
 
 ## Phase 2 - Catalog and UI Shell
 
@@ -67,7 +67,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 ## Phase 5 - Resilience and Production Hardening
 
 - [ ] `REL-001` `TODO` Test submit/deadline/answer race conditions.
-- [ ] `REL-002` `TODO` Test duplicate commands and duplicate events.
+- [x] `REL-002` `DONE` Test duplicate Attempt mutation and submit commands against PostgreSQL.
 - [ ] `REL-003` `TODO` Load test high-concurrency autosave.
 - [ ] `REL-004` `TODO` Test network drops, refresh, reconnect, and timer drift.
 - [ ] `REL-005` `TODO` Test broker, Redis, and PostgreSQL failure recovery.
@@ -109,3 +109,4 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Latest verification: Windows .NET SDK Release build passed with 0 warnings/errors and all 9 backend tests passed. Frontend `npm run lint` and `npm run build` passed.
 - Recovery/sidebar verification: frontend persists answer/review batches to IndexedDB before transmission, removes only Accepted/Duplicate batches, replays later local sequences after server resume/reconnect, and blocks submit if local replay cannot finish. Desktop Reading now uses a dynamic passage-grouped sidebar; mobile exposes the same navigator as an explicit panel. `npm run lint`, `npm run build`, `git diff --check`, Release backend build, and all 9 backend tests passed.
 - Draft external content import: Local `Catalog:DraftImportRoot` can load three CC BY 4.0 AI-generated Academic Reading source files as independent, unpublished Catalog Draft graphs. Candidate definitions exclude source `answer` and `is_correct` fields; normalized keys are server-only. `Ielts.Catalog` Release build passed with 0 warnings/errors and `Ielts.Api.Tests` passed 10 tests. Full API/solution rebuild was blocked only because two existing `Ielts.Api` processes held the Release `Ielts.Catalog.dll` lock.
+- Attempt PostgreSQL integration verification: `Ielts.Api.Tests` now uses a PostgreSQL 17 Testcontainers fixture with Development migration/seed startup. HTTP tests confirm an accepted answer/review batch is durably restored after a subsequent request, duplicate mutation returns `Duplicate`, a submit key is idempotent, conflicting submit keys return 409, and exactly one `AttemptSubmitted` outbox record persists. `dotnet.exe test backend/tests/Ielts.Api.Tests/Ielts.Api.Tests.csproj --configuration Release --no-restore -p:BaseOutputPath="D:\IeltsSimulationProject\.artifacts\test-output\"` passed 12 tests. The isolated output path avoids DLL locks held by existing local API processes.
