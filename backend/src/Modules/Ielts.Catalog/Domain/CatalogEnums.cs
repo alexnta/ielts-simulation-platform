@@ -23,5 +23,6 @@ public enum QuestionType
     MultipleChoice = 1,
     TrueFalseNotGiven = 2,
     Matching = 3,
-    GapFill = 4
+    GapFill = 4,
+    Essay = 5
 }

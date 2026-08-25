@@ -1,12 +1,14 @@
 using Microsoft.EntityFrameworkCore.Migrations;
 using Ielts.Attempt.Domain;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using AttemptEntity = Ielts.Attempt.Domain.Attempt;
 
 #nullable disable
 
 namespace Ielts.Attempt.Infrastructure.Migrations;
 
+[DbContext(typeof(AttemptDbContext))]
 [Migration("20260825120000_InitialAttempt")]
 public partial class InitialAttempt : Migration
 {
@@ -35,36 +37,29 @@ public partial class InitialAttempt : Migration
     {
         migrationBuilder.EnsureSchema(name: "attempt");
 
-        migrationBuilder.CreateTable(
-            name: "attempts",
-            schema: "attempt",
-            columns: table => new
-            {
-                Id = table.Column<Guid>(type: "uuid", nullable: false),
-                CandidateName = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
-                ExamId = table.Column<Guid>(type: "uuid", nullable: false),
-                ExamVersionId = table.Column<Guid>(type: "uuid", nullable: false),
-                ContentHash = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
-                SnapshotJson = table.Column<string>(type: "jsonb", nullable: false),
-                Status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
-                AnswersJson = table.Column<string>(type: "jsonb", nullable: false),
-                LastAcceptedSequence = table.Column<long>(type: "bigint", nullable: false),
-                CreatedAt = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                StartedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                TargetEndAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                SubmittedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("PK_attempts", x => x.Id);
-                table.CheckConstraint("ck_attempts_status", "\"Status\" IN ('Created', 'InProgress', 'Submitted', 'Expired')");
-            });
+        migrationBuilder.Sql(
+            """
+            CREATE TABLE IF NOT EXISTS attempt.attempts (
+                "Id" uuid NOT NULL,
+                "CandidateName" character varying(200),
+                "ExamId" uuid NOT NULL,
+                "ExamVersionId" uuid NOT NULL,
+                "ContentHash" character varying(128) NOT NULL,
+                "SnapshotJson" jsonb NOT NULL,
+                "Status" character varying(32) NOT NULL,
+                "AnswersJson" jsonb NOT NULL,
+                "LastAcceptedSequence" bigint NOT NULL,
+                "CreatedAt" timestamp with time zone NOT NULL,
+                "StartedAtUtc" timestamp with time zone,
+                "TargetEndAtUtc" timestamp with time zone,
+                "SubmittedAtUtc" timestamp with time zone,
+                CONSTRAINT "PK_attempts" PRIMARY KEY ("Id"),
+                CONSTRAINT ck_attempts_status CHECK ("Status" IN ('Created', 'InProgress', 'Submitted', 'Expired'))
+            );
 
-        migrationBuilder.CreateIndex(
-            name: "IX_attempts_Status",
-            schema: "attempt",
-            table: "attempts",
-            column: "Status");
+            CREATE INDEX IF NOT EXISTS "IX_attempts_Status"
+                ON attempt.attempts ("Status");
+            """);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)

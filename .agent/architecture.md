@@ -72,6 +72,13 @@ Input -> client debounce (500ms-1s) -> IndexedDB queue -> Ielts.Api
 - PostgreSQL upsert must reject an older sequence from overwriting a newer answer.
 - Redis is not the permanent source of truth. Configure persistence, TTL, monitoring, and recovery behavior explicitly.
 
+### Section-Scoped Attempts
+
+- `POST /api/attempts` accepts an optional section type for the selected candidate flow; the selected section type is persisted with the immutable snapshot.
+- `Attempt.Start` resolves the persisted section against the snapshot and uses that section's duration for the server-authoritative deadline.
+- The current Writing slice uses `sectionType: Writing`, a 3,600-second deadline, and stable Catalog question IDs for Task 1 and Task 2.
+- Existing attempts migrated before section scoping default to `Listening`; this preserves their historical timer semantics while new section-specific attempts use their requested section.
+
 ## Server-Authoritative Timer
 
 Store `StartedAt`, `TargetEndAt`, and all timestamps in UTC. Every command evaluates server time against `TargetEndAt`; client-provided remaining time and client clock are advisory only.

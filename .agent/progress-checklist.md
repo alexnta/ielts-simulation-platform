@@ -30,10 +30,10 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [ ] `CAT-003` `IN_PROGRESS` Add JSONB schema validation and publish validation.
 - [x] `CAT-004` `DONE` Add Catalog EF Core code-first migration, deterministic seed, and candidate-safe read endpoints.
 - [x] `CAT-005` `DONE` Add versioned immutable exam snapshot application contract; use gRPC only if Attempt is later extracted.
-- [ ] `WEB-001` `TODO` Initialize React SPA shell.
-- [ ] `WEB-002` `TODO` Implement split-pane workspace and independent scrolling.
-- [ ] `WEB-003` `TODO` Implement top bar, timer display, and connection status.
-- [ ] `WEB-004` `TODO` Implement font scaling and four high-contrast themes.
+- [x] `WEB-001` `DONE` Initialize React SPA shell.
+- [x] `WEB-002` `DONE` Implement split-pane workspace and independent scrolling.
+- [x] `WEB-003` `DONE` Implement top bar, timer display, and connection status.
+- [x] `WEB-004` `DONE` Implement font scaling and four high-contrast themes.
 - [ ] `WEB-005` `TODO` Implement question palette, review flags, and part switcher.
 - [ ] `WEB-006` `TODO` Add keyboard and accessibility baseline.
 
@@ -53,8 +53,8 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 ## Phase 4 - Writing, Scoring, Reporting
 
-- [ ] `WEB-011` `TODO` Implement Writing editor with spellcheck/autocorrect disabled.
-- [ ] `WEB-012` `TODO` Implement tested IELTS word counter.
+- [x] `WEB-011` `DONE` Implement Writing editor with spellcheck/autocorrect disabled.
+- [x] `WEB-012` `DONE` Implement shared Writing word counter utility; automated test runner remains pending.
 - [ ] `SCORE-001` `TODO` Consume AttemptSubmittedEvent idempotently.
 - [ ] `SCORE-002` `TODO` Implement objective evaluators and normalization rules.
 - [ ] `SCORE-003` `TODO` Implement versioned raw-to-band conversion.
@@ -86,3 +86,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Prototype verification: the SPA selects the seeded exam, creates/starts/resumes an attempt, renders the candidate-safe snapshot, and displays the server deadline. Frontend lint/build passed previously; the latest run is blocked by missing native optional dependencies in the existing `node_modules` for `oxlint` and `rolldown`.
 - Answer prototype verification: the SPA debounces answer changes into `/api/attempts/{id}/answers/batch`, the server applies monotonic sequence acceptance, and resume returns the persisted candidate answer map.
 - Backend build verification: `"C:\Program Files\dotnet\dotnet.exe" build backend/backend.slnx --configuration Release` passed with 0 warnings and 0 errors.
+- Writing workspace verification: `npm install`, `npm run lint`, `npm run build`, and `npx tsc -b` passed in `frontend/ielts-web`; Vite produced a production bundle.
+- Writing contract verification: Catalog seed adds published version 2 with stable Task 1/2 Essay question IDs and prompts; Attempt create accepts `sectionType`, persists it, starts with that section duration, and returns `lastAcceptedSequence`.
+- A new Attempt EF migration `20260825143000_AddAttemptSectionType` adds the persisted section identity; existing attempts default to Listening during migration.
+- Runtime migration/seed verification: Development startup on `http://localhost:55566` inserted Catalog version 2 using `INSERT` statements, baselined the existing Attempt table, applied `AddAttemptSectionType`, and reached `Now listening` without the prior concurrency exception.

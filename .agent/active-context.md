@@ -5,8 +5,8 @@
 - Memory layer: initialized.
 - Application source: Catalog and first Attempt start/resume vertical slice initialized.
 - Workspace baseline: Git repository, `backend/backend.slnx` solution, one .NET API host with bounded modules, React SPA, local dependency compose stack, and CI workflow exist.
-- Current phase: Phase 2 - MVP Requirements and Catalog.
-- Current sprint: Sprint 1 - Requirements baseline.
+- Current phase: Phase 4 - Writing, Scoring, and Reporting.
+- Current sprint: Sprint 2 - Writing workspace vertical slice.
 - Last updated: 2026-08-25.
 
 ## Confirmed Baseline
@@ -39,17 +39,19 @@ The pending MVP choices are documented as the approved baseline in `docs/require
 - Browser extensions cannot be fully prevented by SPA code alone.
 - Band conversion tables and Writing grading policy require domain approval.
 - Backend build verification passed with Windows .NET SDK 10.0.400 via `dotnet.exe`; the original compile failures were an `Attempt` namespace/entity name collision and an analyzer error in `FirstOrDefault()` over the snapshot list.
-- The current frontend `node_modules` is missing native optional bindings for `oxlint` and `rolldown`; reinstall dependencies on Windows before running frontend checks again.
+- Frontend dependencies initially lacked native optional bindings for `oxlint` and `rolldown`; `npm install` restored them and lint/build now pass.
+- Catalog version 2 seed now explicitly adds a new `ExamVersion` graph when the root exam already exists, preventing EF from treating GUID-keyed seed entities as updates and throwing `DbUpdateConcurrencyException`.
+- Attempt migrations now include `DbContext` metadata and the initial migration can baseline the pre-existing prototype table idempotently; Development startup applied `AddAttemptSectionType` successfully.
 
 ## Last Session Summary
 
-Initialized the repository baseline, adopted a modular-monolith architecture, documented the approved MVP software requirements, and implemented the Catalog EF Core code-first persistence slice with a generated initial migration and candidate-safe read endpoints.
+Implemented the first Writing UI vertical slice: section-scoped Attempt creation/timing, stable seeded Writing question IDs, resume-safe accepted sequence reporting, and a responsive React Writing workspace with themes, font scaling, autosave status, and word counts.
 
 The Catalog migration `20260825040421_InitialCatalog` is applied to the local Windows PostgreSQL `ielts_db` database, and the seeded exam endpoints were manually verified.
 
 ## Next Session Startup
 
-1. Add idempotent submit and immutable accepted-answer snapshot (`ATT-006`).
+1. Add review flags, idempotent submit, and immutable accepted-answer snapshot (`WEB-005`, `ATT-006`).
 2. Add a Catalog/Attempt test project and persistence tests against PostgreSQL when Docker or a local PostgreSQL instance is available.
 3. Complete Catalog JSONB schema and publish validation (`CAT-003`).
 4. Add objective scoring and a basic JSON result (`SCORE-001`, `REPORT-001`).

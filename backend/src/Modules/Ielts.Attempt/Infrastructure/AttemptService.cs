@@ -24,7 +24,13 @@ public sealed class AttemptService(
             return null;
         }
 
-        var attempt = AttemptEntity.Create(command.CandidateName, snapshot, timeProvider.GetUtcNow());
+        var sectionType = string.IsNullOrWhiteSpace(command.SectionType) ? snapshot.Sections[0].Type : command.SectionType.Trim();
+        if (!snapshot.Sections.Any(section => string.Equals(section.Type, sectionType, StringComparison.OrdinalIgnoreCase)))
+        {
+            return null;
+        }
+
+        var attempt = AttemptEntity.Create(command.CandidateName, snapshot, sectionType, timeProvider.GetUtcNow());
         dbContext.Attempts.Add(attempt);
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToView(attempt, snapshot);
@@ -45,8 +51,10 @@ public sealed class AttemptService(
             throw new InvalidOperationException("Attempt snapshot has no sections.");
         }
 
-        var firstSection = snapshot.Sections[0];
-        attempt.Start(timeProvider.GetUtcNow(), firstSection.DurationSeconds);
+        var section = snapshot.Sections.SingleOrDefault(item =>
+            string.Equals(item.Type, attempt.SectionType, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Attempt section is not present in the snapshot.");
+        attempt.Start(timeProvider.GetUtcNow(), section.DurationSeconds);
         await dbContext.SaveChangesAsync(cancellationToken);
         return ToView(attempt, snapshot);
     }
@@ -102,15 +110,17 @@ public sealed class AttemptService(
             attempt.ExamId,
             attempt.ExamVersionId,
             attempt.ContentHash,
+            attempt.SectionType,
             now,
             attempt.StartedAtUtc,
             attempt.TargetEndAtUtc,
             snapshot,
-            JsonSerializer.Deserialize<Dictionary<string, string>>(attempt.AnswersJson) ?? new Dictionary<string, string>());
+            JsonSerializer.Deserialize<Dictionary<string, string>>(attempt.AnswersJson) ?? new Dictionary<string, string>(),
+            attempt.LastAcceptedSequence);
     }
 }
 
-public sealed record CreateAttemptCommand(Guid ExamId, Guid ExamVersionId, string? CandidateName);
+public sealed record CreateAttemptCommand(Guid ExamId, Guid ExamVersionId, string? CandidateName, string? SectionType);
 
 public sealed record SaveAnswersCommand(long Sequence, IReadOnlyDictionary<string, string> Answers);
 
@@ -123,8 +133,10 @@ public sealed record AttemptView(
     Guid ExamId,
     Guid ExamVersionId,
     string ContentHash,
+    string SectionType,
     DateTimeOffset ServerNowUtc,
     DateTimeOffset? StartedAtUtc,
     DateTimeOffset? TargetEndAtUtc,
     PublishedExamSnapshot Snapshot,
-    IReadOnlyDictionary<string, string> Answers);
+    IReadOnlyDictionary<string, string> Answers,
+    long LastAcceptedSequence);

@@ -13,6 +13,7 @@ internal sealed class AttemptConfiguration : IEntityTypeConfiguration<AttemptEnt
         builder.HasKey(attempt => attempt.Id);
         builder.Property(attempt => attempt.CandidateName).HasMaxLength(200);
         builder.Property(attempt => attempt.ContentHash).HasMaxLength(128).IsRequired();
+        builder.Property(attempt => attempt.SectionType).HasMaxLength(32).IsRequired();
         builder.Property(attempt => attempt.SnapshotJson).HasColumnType("jsonb").IsRequired();
         builder.Property(attempt => attempt.AnswersJson).HasColumnType("jsonb").IsRequired();
         builder.Property(attempt => attempt.Status).HasConversion<string>().HasMaxLength(32).IsRequired();

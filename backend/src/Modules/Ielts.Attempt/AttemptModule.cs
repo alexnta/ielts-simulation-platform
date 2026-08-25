@@ -36,7 +36,7 @@ public static class AttemptModule
                 CancellationToken cancellationToken) =>
             {
                 var result = await attemptService.CreateAsync(
-                    new CreateAttemptCommand(request.ExamId, request.ExamVersionId, request.CandidateName),
+                    new CreateAttemptCommand(request.ExamId, request.ExamVersionId, request.CandidateName, request.SectionType),
                     cancellationToken);
                 return result is null ? Results.NotFound() : Results.Ok(result);
             })
@@ -83,6 +83,6 @@ public static class AttemptModule
     }
 }
 
-public sealed record CreateAttemptRequest(Guid ExamId, Guid ExamVersionId, string? CandidateName);
+public sealed record CreateAttemptRequest(Guid ExamId, Guid ExamVersionId, string? CandidateName, string? SectionType);
 
 public sealed record SaveAnswersRequest(long Sequence, Dictionary<string, string> Answers);

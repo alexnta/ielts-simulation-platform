@@ -13,6 +13,7 @@ public sealed class Attempt
         Guid id,
         string? candidateName,
         PublishedExamSnapshot snapshot,
+        string sectionType,
         DateTimeOffset createdAt)
     {
         Id = id;
@@ -20,6 +21,7 @@ public sealed class Attempt
         ExamId = snapshot.ExamId;
         ExamVersionId = snapshot.ExamVersionId;
         ContentHash = snapshot.ContentHash;
+        SectionType = sectionType;
         SnapshotJson = JsonSerializer.Serialize(snapshot);
         Status = AttemptStatus.Created;
         CreatedAt = createdAt;
@@ -34,6 +36,8 @@ public sealed class Attempt
     public Guid ExamVersionId { get; private set; }
 
     public string ContentHash { get; private set; } = string.Empty;
+
+    public string SectionType { get; private set; } = string.Empty;
 
     public string SnapshotJson { get; private set; } = "{}";
 
@@ -54,8 +58,9 @@ public sealed class Attempt
     public static Attempt Create(
         string? candidateName,
         PublishedExamSnapshot snapshot,
+        string sectionType,
         DateTimeOffset createdAt) =>
-        new(Guid.NewGuid(), candidateName, snapshot, createdAt);
+        new(Guid.NewGuid(), candidateName, snapshot, sectionType, createdAt);
 
     public void Start(DateTimeOffset now, int durationSeconds)
     {
