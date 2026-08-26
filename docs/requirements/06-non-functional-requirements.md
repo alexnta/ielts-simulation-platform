@@ -15,6 +15,7 @@
 | NFR-A11Y-002 | Timer warnings, save state, review state, and connection state shall not rely on color alone. | Must |
 | NFR-UX-001 | Refresh and reconnect shall restore server state without resetting the current accepted attempt. | Must |
 | NFR-UX-002 | The UI shall provide standard, large, and extra-large text scaling and the approved high-contrast themes. | Should |
+| NFR-UX-003 | All user-facing UI copy (candidate and admin) shall be in English; dates shall use the en-US format. | Must |
 | NFR-OPS-001 | The API shall expose health endpoints and structured correlation-aware logs. | Must |
 | NFR-OPS-002 | The application shall be runnable with the repository's documented local dependency setup. | Must |
 | NFR-LEGAL-001 | Product copy shall describe scores as practice estimates and shall not claim official IELTS equivalence. | Must |

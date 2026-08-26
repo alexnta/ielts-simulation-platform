@@ -1,8 +1,10 @@
 import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Route, Routes } from 'react-router-dom'
 import { Send, X } from 'lucide-react'
 import { countWords } from './wordCount'
 import { ReadingWorkspace } from './ReadingWorkspace'
 import { SkillLauncher } from './SkillLauncher'
+import { AdminApp } from './admin/AdminApp'
 import type { Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
 import { parseJson } from './examTypes'
 import { getQueuedMutationBatches, queueMutationBatch, removeQueuedMutationBatch, type PendingMutationBatch } from './indexedDbAttemptQueue'
@@ -57,6 +59,15 @@ function getWritingTasks(attempt: Attempt | null): WritingTask[] {
 }
 
 function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<CandidateApp />} />
+      <Route path="/admin/*" element={<AdminApp />} />
+    </Routes>
+  )
+}
+
+function CandidateApp() {
   const [exams, setExams] = useState<ExamSummary[]>([])
   const [attempt, setAttempt] = useState<Attempt | null>(null)
   const [candidateName, setCandidateName] = useState('')

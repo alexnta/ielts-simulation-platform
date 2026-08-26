@@ -32,4 +32,9 @@ public sealed class Question
     public int DisplayOrder { get; private set; }
 
     public QuestionGroup QuestionGroup { get; private set; } = null!;
+
+    internal void UpdateAnswerKey(string answerKeyJson)
+    {
+        AnswerKeyJson = answerKeyJson;
+    }
 }

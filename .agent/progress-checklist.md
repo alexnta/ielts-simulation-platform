@@ -52,6 +52,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [ ] `WEB-010` `TODO` Implement Listening audio controller.
 - [x] `WEB-013` `DONE` Implement Reading split-pane passage and question renderers for Catalog schema V1.
 - [x] `WEB-014` `DONE` Implement skill-tab launcher with Reading default and latest published exam projection.
+- [x] `WEB-015` `DONE` Implement Admin SPA router, login, exam catalog, JSON/manual import, draft answer-key editor, and publish workflow.
 
 ## Phase 4 - Writing, Scoring, Reporting
 
@@ -63,6 +64,16 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [ ] `SCORE-004` `TODO` Publish AttemptGradedEvent.
 - [ ] `REPORT-001` `TODO` Build report read model and JSON endpoint.
 - [ ] `REPORT-002` `TODO` Add asynchronous PDF generation and status endpoint.
+
+## Phase 4A - Admin and Catalog Verification
+
+- [x] `ADM-001` `DONE` Add Admin password hashing unit coverage.
+- [x] `ADM-002` `DONE` Add PostgreSQL HTTP coverage for Admin authentication and Catalog import, duplicate, answer-key, publish, immutable, and candidate-safe flows.
+- [x] `ADM-003` `DONE` Add Admin/Editor roles with policy split: Editor can import and edit answer keys; only Admin can publish and manage users.
+- [x] `ADM-004` `DONE` Add immediate token revocation via JWT `tokenVersion`/`IsActive` validation on every authenticated request.
+- [x] `ADM-005` `DONE` Add admin user management endpoints (list, create, reset password, activate/deactivate) with self-deactivation and last-admin guards.
+- [x] `ADM-006` `DONE` Add Admin SPA user management page, account self-service password change, and logout.
+- [x] `ADM-007` `DONE` PostgreSQL integration suite passes (19/19) including role boundaries, immediate token revocation on deactivation/password reset, self-deactivation guard, and migration `AddAdminRolesAndTokenRevocation` apply.
 
 ## Phase 5 - Resilience and Production Hardening
 
@@ -94,7 +105,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Runtime migration/seed verification: Development startup on `http://localhost:55566` inserted Catalog version 2 using `INSERT` statements, baselined the existing Attempt table, applied `AddAttemptSectionType`, and reached `Now listening` without the prior concurrency exception.
 - Platform baseline verification: CI YAML indentation is valid and now runs `dotnet test`; the API Dockerfile publishes from the repository-root build context, `.dockerignore` reduces the context, and `docker build --file backend/Dockerfile --tag ielts-api:baseline .` passed.
 - API test baseline verification: `Ielts.Api.Tests` is included in `backend/backend.slnx`; Release build passed with 0 warnings/errors and 2 production-environment smoke tests passed without requiring PostgreSQL.
-- Local execution configuration: the API launch profile uses the `Local` environment at `http://localhost:55565`, loads ignored `appsettings.Local.json`, and the Vite `/api` proxy targets the same port. The tracked `appsettings.json` contains no password.
+- Local execution configuration: the API launch profile uses the `Local` environment at `http://localhost:5080` (HTTP only), loads ignored `appsettings.Local.json`, and the Vite `/api` proxy targets the same port. Ports 55564/55565 were abandoned because they fall inside Hyper-V excluded port ranges (55410-55809), which caused SocketException 10013 bind failures. The tracked `appsettings.json` contains no password.
 - Latest frontend verification: `npm run lint` and `npm run build` passed; Vite produced a production bundle.
 - Catalog schema verification: Release build passed with 0 warnings/errors and 5 tests passed, including valid publication, invalid-schema rejection, and canonical JSON hashing.
 - Catalog version 3 runtime verification: Local startup inserted a new immutable graph without changing version 2; `GET /api/catalog/exams` returned versions 1/2/3 and the version 3 detail route returned Listening/Reading/Writing schema V1 content with no `acceptedAnswers`, `answerKey`, `correctAnswer`, or `isCorrect` fields.
@@ -110,3 +121,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - Recovery/sidebar verification: frontend persists answer/review batches to IndexedDB before transmission, removes only Accepted/Duplicate batches, replays later local sequences after server resume/reconnect, and blocks submit if local replay cannot finish. Desktop Reading now uses a dynamic passage-grouped sidebar; mobile exposes the same navigator as an explicit panel. `npm run lint`, `npm run build`, `git diff --check`, Release backend build, and all 9 backend tests passed.
 - Draft external content import: Local `Catalog:DraftImportRoot` can load three CC BY 4.0 AI-generated Academic Reading source files as independent, unpublished Catalog Draft graphs. Candidate definitions exclude source `answer` and `is_correct` fields; normalized keys are server-only. `Ielts.Catalog` Release build passed with 0 warnings/errors and `Ielts.Api.Tests` passed 10 tests. Full API/solution rebuild was blocked only because two existing `Ielts.Api` processes held the Release `Ielts.Catalog.dll` lock.
 - Attempt PostgreSQL integration verification: `Ielts.Api.Tests` now uses a PostgreSQL 17 Testcontainers fixture with Development migration/seed startup. HTTP tests confirm an accepted answer/review batch is durably restored after a subsequent request, duplicate mutation returns `Duplicate`, a submit key is idempotent, conflicting submit keys return 409, and exactly one `AttemptSubmitted` outbox record persists. `dotnet.exe test backend/tests/Ielts.Api.Tests/Ielts.Api.Tests.csproj --configuration Release --no-restore -p:BaseOutputPath="D:\IeltsSimulationProject\.artifacts\test-output\"` passed 12 tests. The isolated output path avoids DLL locks held by existing local API processes.
+- Admin/Catalog verification: Admin SPA lint/build passes. `AdminCatalogPostgreSqlIntegrationTests` covers unauthorized access, seeded JWT login, import and duplicate detection, draft answer-key update, publish and idempotent duplicate publish, immutable published versions, and candidate-safe responses. The test project builds with 0 warnings/errors and the non-PostgreSQL filter passes 11 tests. PostgreSQL Testcontainers execution is currently blocked because Docker is unavailable at `npipe://./pipe/docker_engine`; rerun it with Docker enabled.
+- Roles and revocation verification: full solution Release build passed with 0 warnings/errors. All 19 tests pass including PostgreSQL Testcontainers: Editor can import and edit answer keys but receives 403 on publish and user management; deactivating a user or resetting a password rejects previously issued JWTs immediately (401) and blocks old-password login; self-deactivation returns 400; user listings never expose password hashes. Migration `AddAdminRolesAndTokenRevocation` applied successfully inside the fixture.
+- Candidate launcher verification: the library header now links to `/admin`; frontend lint/build pass after the change.
+- English UI verification: all admin SPA copy was translated to English (NFR-UX-003) and dates use `en-US`; `npm run lint` and `npm run build` pass. Live API verification on `http://localhost:5080`: admin login returned a token and `GET /api/admin/users` returned the seeded Admin with role/active fields, confirming the role migration applied to the local database.

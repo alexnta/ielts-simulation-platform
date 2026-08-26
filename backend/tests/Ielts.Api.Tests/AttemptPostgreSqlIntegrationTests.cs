@@ -110,6 +110,11 @@ public sealed class PostgreSqlApiFixture : IAsyncLifetime
         {
             builder.UseEnvironment("Development");
             builder.UseSetting("ConnectionStrings:Ielts", container.GetConnectionString());
+            builder.UseSetting("Admin:Jwt:SecretKey", "integration-test-admin-secret-key-123456");
+            builder.UseSetting("Admin:Seed:Email", "admin@test.local");
+            builder.UseSetting("Admin:Seed:Password", "integration-admin-password");
+            builder.UseSetting("RateLimiting:AdminLoginPermitLimit", "1000");
+            builder.UseSetting("RateLimiting:PublicApiPermitLimit", "1000");
         });
     }
 

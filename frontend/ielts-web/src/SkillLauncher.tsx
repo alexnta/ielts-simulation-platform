@@ -43,7 +43,10 @@ export function SkillLauncher({ exams, candidateName, selectedSkill, busy, messa
             <span>Academic practice</span>
           </div>
         </div>
-        <p>Computer-delivered exam practice</p>
+        <div className="library-header-actions">
+          <p>Computer-delivered exam practice</p>
+          <a className="library-admin-link" href="/admin">Admin</a>
+        </div>
       </header>
 
       <section className="library-intro">

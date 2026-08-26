@@ -94,6 +94,14 @@ Builds read models from grading events, stores history and skill analysis, and g
 - Catalog audio group content carries candidate-safe media metadata and explicit `allowPause`, `allowSeek`, and `allowReplay` flags.
 - Audio playback position and controls do not alter the server-authoritative Attempt deadline.
 
+### Admin Roles and Immediate Token Revocation
+
+- `Ielts.Admin` owns `admin.admin_users` with `Role` (`Admin`/`Editor`), `IsActive`, and a monotonic `TokenVersion`. Password hashes stay PBKDF2-SHA256 and never leave the module in any response.
+- JWTs carry `sub`, `email`, `role`, and `tokenVersion`. The API host's JwtBearer `OnTokenValidated` calls the module's `AdminTokenRevocationValidator`, so a deactivated account or a bumped token version fails authentication (401) immediately rather than at expiry. Password changes and activate/deactivate always bump the token version.
+- Authorization policies: `AdminPolicy` (role `Admin`) guards user management and publishing; `CatalogEditorPolicy` (role `Admin` or `Editor`) guards import, admin catalog reads, and answer-key updates. The API host only composes policies; validation logic stays in the module.
+- Admin user management guards reject self-deactivation and deactivating the last active Admin. The seed account remains a bootstrap mechanism only; operational accounts are managed through `GET/POST /api/admin/users`, `PUT /api/admin/users/{id}/password`, `PUT /api/admin/users/{id}/status`, and self-service `PUT /api/admin/auth/password`.
+- Rate limit permit values are configurable (`RateLimiting:PublicApiPermitLimit`, `RateLimiting:AdminLoginPermitLimit`) so integration tests and deployments can tune them without code changes.
+
 ## High-Throughput Autosave
 
 ```text

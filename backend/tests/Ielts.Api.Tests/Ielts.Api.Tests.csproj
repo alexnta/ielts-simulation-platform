@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Api/Ielts.Api/Ielts.Api.csproj" />
+    <ProjectReference Include="../../src/Modules/Ielts.Admin/Ielts.Admin.csproj" />
     <ProjectReference Include="../../src/Modules/Ielts.Attempt/Ielts.Attempt.csproj" />
     <ProjectReference Include="../../src/Modules/Ielts.Catalog/Ielts.Catalog.csproj" />
   </ItemGroup>
