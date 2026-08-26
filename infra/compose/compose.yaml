@@ -4,8 +4,13 @@ services:
       context: ../..
       dockerfile: backend/Dockerfile
     environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__Ielts: Host=postgres;Port=5432;Database=${POSTGRES_DB:-ielts_db};Username=${POSTGRES_USER:-ielts};Password=${POSTGRES_PASSWORD:-change-me-local-only}
+      ConnectionStrings__Redis: redis:6379
+      Admin__Jwt__SecretKey: ${ADMIN_JWT_SECRET_KEY:-local-compose-admin-jwt-secret-key-change-me-32ch}
+      Admin__Seed__Email: ${ADMIN_SEED_EMAIL:-admin@ielts.local}
+      Admin__Seed__Password: ${ADMIN_SEED_PASSWORD:-local-admin-password}
     ports: ["8080:8080"]
     depends_on:
       postgres:
@@ -13,10 +18,19 @@ services:
       redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "--spider", "--quiet", "http://localhost:8080/health/ready"]
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080' || exit 1"]
       interval: 10s
       timeout: 5s
-      retries: 10
+      retries: 12
+      start_period: 40s
+  web:
+    build:
+      context: ../..
+      dockerfile: frontend/ielts-web/Dockerfile
+    ports: ["8090:80"]
+    depends_on:
+      api:
+        condition: service_healthy
   postgres:
     image: postgres:17-alpine
     environment:
@@ -44,6 +58,7 @@ services:
       retries: 10
   rabbitmq:
     image: rabbitmq:4-management-alpine
+    profiles: ["deps"]
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-ielts}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-change-me-local-only}

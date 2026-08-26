@@ -3,6 +3,8 @@ import { Route, Routes } from 'react-router-dom'
 import { Send, X } from 'lucide-react'
 import { countWords } from './wordCount'
 import { ReadingWorkspace } from './ReadingWorkspace'
+import { ListeningWorkspace } from './ListeningWorkspace'
+import { ResultView } from './ResultView'
 import { SkillLauncher } from './SkillLauncher'
 import { AdminApp } from './admin/AdminApp'
 import type { Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
@@ -146,7 +148,7 @@ function CandidateApp() {
   }
 
   async function startExam(exam: ExamSummary, skill: Skill) {
-    if (skill !== 'Reading' && skill !== 'Writing') return
+    if (skill !== 'Reading' && skill !== 'Writing' && skill !== 'Listening') return
     setBusy(true)
     setMessage(`Creating ${skill} attempt...`)
     try {
@@ -306,6 +308,7 @@ function CandidateApp() {
 
   return (
     <main className="exam-shell" data-theme={theme} data-font-scale={fontScale}>
+      <a className="skip-link" href="#exam-content">Skip to test content</a>
       <header className="exam-topbar">
         <div><p className="exam-kicker">IELTS {attempt.sectionType}</p><h1>{attempt.snapshot.examName}</h1></div>
         <div className="exam-status-strip">
@@ -322,14 +325,19 @@ function CandidateApp() {
         </div>
       </header>
 
-       {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} secondsLeft={secondsLeft} connectionState={connectionState} saveStatus={message} busy={busy} onAnswer={updateAnswer} onReview={updateReview} onSave={() => void saveAndRestore()} onSubmit={() => setSubmitOpen(true)} />}
-      {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} onAnswer={updateAnswer} />}
-      {!section && <div className="workspace-message">This section is unavailable.</div>}
-      {attempt.status !== 'InProgress' && <div className="completion-banner" role="status">This {attempt.sectionType} test is {attempt.status.toLowerCase()}.</div>}
+      <div id="exam-content" className="exam-content-region">
+        {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} secondsLeft={secondsLeft} connectionState={connectionState} saveStatus={message} busy={busy} onAnswer={updateAnswer} onReview={updateReview} onSave={() => void saveAndRestore()} onSubmit={() => setSubmitOpen(true)} />}
+        {section?.type === 'Listening' && <ListeningWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} onAnswer={updateAnswer} onReview={updateReview} />}
+        {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} onAnswer={updateAnswer} />}
+        {!section && <div className="workspace-message">This section is unavailable.</div>}
+      </div>
+      {attempt.status === 'Submitted'
+        ? <ResultView attemptId={attempt.attemptId} sectionType={attempt.sectionType} api={api} onExit={exitAttempt} />
+        : attempt.status !== 'InProgress' && <div className="completion-banner" role="status">This {attempt.sectionType} test is {attempt.status.toLowerCase()}.</div>}
 
       {submitOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setSubmitOpen(false)}>
-          <section className="submit-dialog" role="dialog" aria-modal="true" aria-labelledby="submit-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="modal-backdrop" role="presentation" onMouseDown={() => setSubmitOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') setSubmitOpen(false) }}>
+          <section className="submit-dialog" role="dialog" aria-modal="true" aria-labelledby="submit-title" onMouseDown={(event) => event.stopPropagation()} ref={(element) => element?.querySelector<HTMLElement>('.dialog-actions button')?.focus()}>
             <button className="dialog-close" onClick={() => setSubmitOpen(false)} title="Close"><X size={20} aria-hidden="true" /></button>
             <p className="section-eyebrow">Final submission</p>
             <h2 id="submit-title">Submit your {attempt.sectionType} test?</h2>

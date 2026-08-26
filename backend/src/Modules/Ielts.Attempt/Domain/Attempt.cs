@@ -149,8 +149,71 @@ public sealed class Attempt
         return MutationAcceptance.Accepted;
     }
 
-    public SubmissionResult Submit(string idempotencyKey, DateTimeOffset now)
+    /// <summary>
+    /// Applies write-behind buffered state during a flush. These mutations were accepted
+    /// before the deadline, so expiry must not drop them. Each client's batch is applied
+    /// only when its buffered sequence is strictly newer than the persisted sequence, so
+    /// an older flush can never overwrite a newer accepted answer.
+    /// </summary>
+    public bool ApplyBufferedState(BufferedAttemptState buffered)
     {
+        ArgumentNullException.ThrowIfNull(buffered);
+        if (Status is AttemptStatus.Created or AttemptStatus.Submitted)
+        {
+            return false;
+        }
+
+        var clientSequences = Deserialize<Dictionary<string, long>>(ClientSequencesJson);
+        var answers = Deserialize<Dictionary<string, JsonElement>>(AnswersJson);
+        var reviewFlags = Deserialize<Dictionary<string, bool>>(ReviewFlagsJson);
+        var changed = false;
+        foreach (var (clientInstanceId, sequence) in buffered.ClientSequences)
+        {
+            clientSequences.TryGetValue(clientInstanceId, out var stored);
+            if (sequence <= stored)
+            {
+                continue;
+            }
+
+            changed = true;
+            clientSequences[clientInstanceId] = sequence;
+            LastAcceptedSequence = Math.Max(LastAcceptedSequence, sequence);
+            if (buffered.ClientAnswers.TryGetValue(clientInstanceId, out var clientAnswers))
+            {
+                foreach (var (questionId, value) in clientAnswers)
+                {
+                    answers[questionId] = value.Clone();
+                }
+            }
+
+            if (buffered.ClientReviewFlags.TryGetValue(clientInstanceId, out var clientReviews))
+            {
+                foreach (var (questionId, flagged) in clientReviews)
+                {
+                    if (flagged)
+                    {
+                        reviewFlags[questionId] = true;
+                    }
+                    else
+                    {
+                        reviewFlags.Remove(questionId);
+                    }
+                }
+            }
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        AnswersJson = JsonSerializer.Serialize(answers);
+        ReviewFlagsJson = JsonSerializer.Serialize(reviewFlags);
+        ClientSequencesJson = JsonSerializer.Serialize(clientSequences);
+        return true;
+    }
+
+    public SubmissionResult Submit(string idempotencyKey, DateTimeOffset now)    {
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         if (Status == AttemptStatus.Submitted)
         {

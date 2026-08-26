@@ -1,5 +1,6 @@
 <Solution>
   <Project Path="src/BuildingBlocks/Ielts.BuildingBlocks.Contracts/Ielts.BuildingBlocks.Contracts.csproj" />
+  <Project Path="src/BuildingBlocks/Ielts.BuildingBlocks.Outbox/Ielts.BuildingBlocks.Outbox.csproj" />
   <Project Path="src/Api/Ielts.Api/Ielts.Api.csproj" />
   <Project Path="src/Modules/Ielts.Catalog/Ielts.Catalog.csproj" />
   <Project Path="src/Modules/Ielts.Admin/Ielts.Admin.csproj" />

@@ -23,6 +23,7 @@ public static class CatalogModule
         services.AddScoped<CatalogImportService>();
         services.AddScoped<CatalogAdminService>();
         services.AddScoped<ICatalogExamSnapshotProvider>(services => services.GetRequiredService<CatalogReadService>());
+        services.AddScoped<ICatalogAnswerKeyProvider, CatalogAnswerKeyService>();
         return services;
     }
 

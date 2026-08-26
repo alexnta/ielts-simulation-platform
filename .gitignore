@@ -21,3 +21,6 @@ appsettings.Local.json
 TestResults/
 coverage/
 *.trx
+
+# Build/test scratch output
+.artifacts/

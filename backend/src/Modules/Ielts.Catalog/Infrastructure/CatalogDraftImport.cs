@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Ielts.Catalog.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,11 +9,15 @@ namespace Ielts.Catalog.Infrastructure;
 
 /// <summary>
 /// Imports reviewed external Reading source files as unpublished Catalog drafts.
-/// Candidate JSON intentionally excludes every source answer field.
+/// Candidate JSON intentionally excludes every source answer field. Table-completion rows
+/// are split into one question per answer-bearing blank; summary-completion templates and
+/// word banks become candidate-safe definition metadata.
 /// </summary>
 public static class CatalogDraftImport
 {
     private static readonly Guid ImportNamespace = Guid.Parse("bcedf690-b3bb-437f-a8df-ea6889a34f0d");
+
+    private static readonly Regex WordBankPrefix = new("^[ \t]*([ivxlcdmIVXLCDM]+|\\d+)[.)][ \\t]*(.+)$", RegexOptions.Compiled);
 
     private static readonly DraftSource[] Sources =
     [
@@ -82,27 +87,26 @@ public static class CatalogDraftImport
             foreach (var sourceGroup in sourcePassage.GetProperty("question_groups").EnumerateArray().OrderBy(item => item.GetProperty("group_order").GetInt32()))
             {
                 var groupId = RequiredString(sourceGroup, "id");
+                var sourceType = RequiredString(sourceGroup, "question_type");
                 var group = new QuestionGroup(
                     DeterministicId($"group:{groupId}"),
                     part.Id,
-                    QuestionTypeTitle(RequiredString(sourceGroup, "question_type")),
+                    QuestionTypeTitle(sourceType),
                     RequiredString(sourceGroup, "instructions"),
                     PassageContent(sourcePassage));
                 part.QuestionGroups.Add(group);
 
-                foreach (var sourceQuestion in sourceGroup.GetProperty("questions").EnumerateArray().OrderBy(item => item.GetProperty("question_order").GetInt32()))
+                if (sourceType == "table-completion")
                 {
-                    var sourceQuestionId = RequiredString(sourceQuestion, "id");
-                    var type = MapQuestionType(RequiredString(sourceGroup, "question_type"));
-                    var questionNumber = sourceQuestion.GetProperty("question_order").GetInt32();
-                    group.Questions.Add(new Question(
-                        DeterministicId($"question:{sourceQuestionId}"),
-                        group.Id,
-                        questionNumber,
-                        type,
-                        QuestionDefinition(sourceQuestion, sourceGroup, type, questionNumber),
-                        AnswerKey(sourceQuestion),
-                        questionNumber));
+                    BuildTableCompletionGroup(sourceGroup, group);
+                }
+                else if (sourceType == "summary-completion")
+                {
+                    BuildSummaryCompletionGroup(sourceGroup, group);
+                }
+                else
+                {
+                    BuildStandardQuestions(sourceGroup, group, MapQuestionType(sourceType));
                 }
             }
         }
@@ -110,17 +114,141 @@ public static class CatalogDraftImport
         return exam;
     }
 
-    private static string PassageContent(JsonElement passage) => JsonSerializer.Serialize(new
+    private static void BuildStandardQuestions(JsonElement sourceGroup, QuestionGroup group, QuestionType type)
     {
-        schemaVersion = CatalogPublication.ContentSchemaVersion,
-        kind = "passage",
-        title = RequiredString(passage, "title"),
-        blocks = RequiredString(passage, "content")
-            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select((text, index) => new { id = $"paragraph-{index + 1}", type = "paragraph", text })
-    });
+        var wordBankOptions = ParseWordBankOptions(sourceGroup);
+        foreach (var sourceQuestion in sourceGroup.GetProperty("questions").EnumerateArray().OrderBy(item => item.GetProperty("question_order").GetInt32()))
+        {
+            var sourceQuestionId = RequiredString(sourceQuestion, "id");
+            var questionNumber = sourceQuestion.GetProperty("question_order").GetInt32();
+            group.Questions.Add(new Question(
+                DeterministicId($"question:{sourceQuestionId}"),
+                group.Id,
+                questionNumber,
+                type,
+                StandardDefinition(sourceQuestion, sourceGroup, type, questionNumber, wordBankOptions),
+                AnswerKey(sourceQuestion),
+                questionNumber));
+        }
+    }
 
-    private static string QuestionDefinition(JsonElement question, JsonElement group, QuestionType type, int number)
+    private static void BuildTableCompletionGroup(JsonElement sourceGroup, QuestionGroup group)
+    {
+        var rows = sourceGroup.GetProperty("questions").EnumerateArray()
+            .OrderBy(item => item.GetProperty("question_order").GetInt32())
+            .ToList();
+        var nextNumber = rows.Count > 0 ? rows[0].GetProperty("question_order").GetInt32() : 1;
+        var skeletonRows = new List<List<Dictionary<string, object?>>>();
+        var created = new List<(Question Question, int Number)>();
+        foreach (var row in rows)
+        {
+            var cells = new List<Dictionary<string, object?>>();
+            foreach (var gap in row.GetProperty("completion_gaps").EnumerateArray())
+            {
+                var text = OptionalString(gap, "gap_text") ?? string.Empty;
+                var answer = OptionalString(gap, "answer");
+                var cell = new Dictionary<string, object?> { ["text"] = text };
+                if (!string.IsNullOrWhiteSpace(answer))
+                {
+                    var gapId = OptionalString(gap, "id") ?? $"gap-{skeletonRows.Count}-{cells.Count}";
+                    var questionId = DeterministicId($"question:{RequiredString(row, "id")}:{gapId}");
+                    cell["questionNumber"] = nextNumber;
+                    cell["questionId"] = questionId.ToString();
+                    cell["blankId"] = gapId;
+                    var questionNumber = nextNumber;
+                    created.Add((new Question(
+                        questionId,
+                        group.Id,
+                        questionNumber,
+                        QuestionType.TableCompletion,
+                        TableBlankDefinition(questionNumber),
+                        JsonSerializer.Serialize(new
+                        {
+                            schemaVersion = CatalogPublication.ContentSchemaVersion,
+                            acceptedAnswers = new[] { answer }
+                        }),
+                        questionNumber), questionNumber));
+                    nextNumber++;
+                }
+
+                cells.Add(cell);
+            }
+
+            skeletonRows.Add(cells);
+        }
+
+        var skeleton = JsonSerializer.Serialize(new
+        {
+            schemaVersion = CatalogPublication.ContentSchemaVersion,
+            rows = skeletonRows
+        });
+        foreach (var (question, _) in created)
+        {
+            question.UpdateDefinition(WithTableSkeleton(question.DefinitionJson, skeleton));
+            group.Questions.Add(question);
+        }
+    }
+
+    private static string WithTableSkeleton(string definitionJson, string skeletonJson)
+    {
+        using var definition = JsonDocument.Parse(definitionJson);
+        var merged = new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = CatalogPublication.ContentSchemaVersion
+        };
+        foreach (var property in definition.RootElement.EnumerateObject())
+        {
+            merged[property.Name] = property.Value.Clone();
+        }
+
+        using var skeleton = JsonDocument.Parse(skeletonJson);
+        merged["table"] = skeleton.RootElement.Clone();
+        return JsonSerializer.Serialize(merged);
+    }
+
+    private static void BuildSummaryCompletionGroup(JsonElement sourceGroup, QuestionGroup group)
+    {
+        var template = sourceGroup.GetProperty("questions").EnumerateArray()
+            .FirstOrDefault(item => (OptionalString(item, "text") ?? string.Empty).Contains("{{gap", StringComparison.Ordinal));
+        var templateText = template.ValueKind == JsonValueKind.Object ? OptionalString(template, "text") ?? string.Empty : string.Empty;
+        var wordBank = ParseWordBank(sourceGroup) ?? new List<string>();
+        var nextNumber = sourceGroup.GetProperty("questions").EnumerateArray().Any()
+            ? sourceGroup.GetProperty("questions").EnumerateArray().Min(item => item.GetProperty("question_order").GetInt32())
+            : 1;
+        var blankIndex = 0;
+        foreach (var sourceQuestion in sourceGroup.GetProperty("questions").EnumerateArray().OrderBy(item => item.GetProperty("question_order").GetInt32()))
+        {
+            var answer = OptionalString(sourceQuestion, "answer");
+            if (string.IsNullOrWhiteSpace(answer))
+            {
+                continue;
+            }
+
+            var sourceQuestionId = RequiredString(sourceQuestion, "id");
+            var questionNumber = nextNumber;
+            group.Questions.Add(new Question(
+                DeterministicId($"question:{sourceQuestionId}"),
+                group.Id,
+                questionNumber,
+                QuestionType.GapFill,
+                SummaryBlankDefinition(questionNumber, blankIndex, wordBank, templateText),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = CatalogPublication.ContentSchemaVersion,
+                    acceptedAnswers = new[] { answer }
+                }),
+                questionNumber));
+            nextNumber++;
+            blankIndex++;
+        }
+    }
+
+    private static string StandardDefinition(
+        JsonElement question,
+        JsonElement group,
+        QuestionType type,
+        int number,
+        List<(string Id, string Label)>? wordBankOptions)
     {
         var prompt = OptionalString(question, "text");
         if (string.IsNullOrWhiteSpace(prompt))
@@ -142,34 +270,99 @@ public static class CatalogDraftImport
 
         if (type is QuestionType.MultipleChoice or QuestionType.MultipleSelect or QuestionType.Matching or QuestionType.MatchingHeadings)
         {
-            definition["options"] = CandidateOptions(question);
+            var options = CandidateOptions(question);
+            if (options.Count == 0 && wordBankOptions is { Count: > 0 })
+            {
+                options = wordBankOptions.Select(option => (object)new { id = option.Id, label = option.Label }).ToList();
+            }
+
+            definition["options"] = options;
         }
 
         return JsonSerializer.Serialize(definition);
     }
 
+    private static string TableBlankDefinition(int number) => JsonSerializer.Serialize(new
+    {
+        schemaVersion = CatalogPublication.ContentSchemaVersion,
+        prompt = $"Question {number}. Complete the table.",
+        blankId = $"blank-{number}"
+    });
+
+    private static string SummaryBlankDefinition(int number, int blankIndex, List<string> wordBank, string templateText) => JsonSerializer.Serialize(new
+    {
+        schemaVersion = CatalogPublication.ContentSchemaVersion,
+        prompt = $"Blank {number}. Choose one word from the box.",
+        blankId = $"blank-{number}",
+        blankIndex,
+        wordBank,
+        summaryTemplate = templateText
+    });
+
+    private static List<(string Id, string Label)>? ParseWordBankOptions(JsonElement group)
+    {
+        var bank = ParseWordBank(group);
+        return bank is { Count: > 0 } bankList
+            ? bankList.Select(entry => ParseWordBankEntry(entry)).ToList()
+            : null;
+    }
+
+    private static List<string>? ParseWordBank(JsonElement group)
+    {
+        if (group.TryGetProperty("word_bank", out var bank) && bank.ValueKind == JsonValueKind.Array && bank.GetArrayLength() > 0)
+        {
+            return bank.EnumerateArray().Select(entry => entry.GetString() ?? string.Empty).Where(entry => entry.Length > 0).ToList();
+        }
+
+        return null;
+    }
+
+    internal static (string Id, string Label) ParseWordBankEntry(string entry)
+    {
+        var match = WordBankPrefix.Match(entry);
+        return match.Success
+            ? (match.Groups[1].Value.ToLowerInvariant(), match.Groups[2].Value.Trim())
+            : (entry.Trim(), entry.Trim());
+    }
+
+    private static string PassageContent(JsonElement passage) => JsonSerializer.Serialize(new
+    {
+        schemaVersion = CatalogPublication.ContentSchemaVersion,
+        kind = "passage",
+        title = RequiredString(passage, "title"),
+        blocks = RequiredString(passage, "content")
+            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select((text, index) => new { id = $"paragraph-{index + 1}", type = "paragraph", text })
+    });
+
     private static List<object> CandidateOptions(JsonElement question)
     {
-        if (question.TryGetProperty("options", out var options) && options.ValueKind == JsonValueKind.Array)
+        var options = new List<object>();
+        if (question.TryGetProperty("options", out var questionOptions) && questionOptions.ValueKind == JsonValueKind.Array)
         {
-            return options.EnumerateArray().Select((option, index) =>
+            options.AddRange(questionOptions.EnumerateArray().Select((option, index) =>
             {
                 var id = OptionalString(option, "id") ?? $"option-{index + 1}";
                 var label = OptionalString(option, "label") ?? OptionalString(option, "text") ?? OptionalString(option, "gap_text") ?? id;
                 return (object)new { id, label };
-            }).ToList();
+            }));
         }
 
         if (question.TryGetProperty("matching_pairs", out var pairs) && pairs.ValueKind == JsonValueKind.Array)
         {
-            return pairs.EnumerateArray().Select((pair, index) =>
+            foreach (var (pair, index) in pairs.EnumerateArray().Select((item, index) => (item, index)))
             {
-                var id = OptionalString(pair, "id") ?? $"option-{index + 1}";
-                return (object)new { id, label = OptionalString(pair, "right") ?? id };
-            }).ToList();
+                var right = OptionalString(pair, "right");
+                if (string.IsNullOrWhiteSpace(right))
+                {
+                    continue;
+                }
+
+                options.Add(new { id = right, label = right });
+            }
         }
 
-        throw new InvalidOperationException("A choice or matching question has no source options.");
+        return options;
     }
 
     private static List<object> CompletionBlanks(JsonElement question, int number)
@@ -208,11 +401,6 @@ public static class CatalogDraftImport
             answers.Add(answer);
         }
 
-        if (question.TryGetProperty("completion_gaps", out var gaps) && gaps.ValueKind == JsonValueKind.Array)
-        {
-            answers.AddRange(gaps.EnumerateArray().Select(gap => OptionalString(gap, "answer")).Where(value => !string.IsNullOrWhiteSpace(value))!);
-        }
-
         return JsonSerializer.Serialize(new
         {
             schemaVersion = CatalogPublication.ContentSchemaVersion,
@@ -241,6 +429,8 @@ public static class CatalogDraftImport
         var hash = SHA256.HashData(namespaceBytes.Concat(nameBytes).ToArray());
         return new Guid(hash[..16]);
     }
+
+    internal static Guid DeterministicIdForTest(string name) => DeterministicId(name);
 
     private static string RequiredString(JsonElement element, string propertyName) =>
         OptionalString(element, propertyName) ?? throw new InvalidOperationException($"Source property '{propertyName}' is required.");

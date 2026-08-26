@@ -18,5 +18,7 @@
     <ProjectReference Include="../../src/Modules/Ielts.Admin/Ielts.Admin.csproj" />
     <ProjectReference Include="../../src/Modules/Ielts.Attempt/Ielts.Attempt.csproj" />
     <ProjectReference Include="../../src/Modules/Ielts.Catalog/Ielts.Catalog.csproj" />
+    <ProjectReference Include="../../src/Modules/Ielts.Scoring/Ielts.Scoring.csproj" />
+    <ProjectReference Include="../../src/Modules/Ielts.Report/Ielts.Report.csproj" />
   </ItemGroup>
 </Project>

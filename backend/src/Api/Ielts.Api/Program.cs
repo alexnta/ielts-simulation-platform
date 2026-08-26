@@ -2,6 +2,7 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Ielts.Admin;
 using Ielts.Admin.Infrastructure;
+using Ielts.Api;
 using Ielts.Attempt;
 using Ielts.BuildingBlocks.Contracts;
 using Ielts.Catalog;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddPlatformObservability();
 
 var adminJwt = builder.Configuration.GetSection(AdminJwtOptions.SectionName).Get<AdminJwtOptions>() ?? new AdminJwtOptions();
 builder.Services
@@ -46,6 +48,8 @@ builder.Services.AddAuthorization(options =>
 builder.Services.AddAdminModule(builder.Configuration);
 builder.Services.AddCatalogModule(builder.Configuration);
 builder.Services.AddAttemptModule(builder.Configuration);
+builder.Services.AddScoringModule(builder.Configuration);
+builder.Services.AddReportModule(builder.Configuration);
 builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
     policy.AllowAnyOrigin().AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddHealthChecks();
@@ -75,9 +79,12 @@ if (app.Environment.IsDevelopment() || app.Environment.IsEnvironment("Local"))
     await app.Services.InitializeCatalogAsync();
     await app.Services.InitializeAttemptAsync();
     await app.Services.InitializeAdminAsync();
+    await app.Services.InitializeScoringAsync();
+    await app.Services.InitializeReportAsync();
 }
 
 app.UseCors();
+app.UseCorrelationId();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseRateLimiter();

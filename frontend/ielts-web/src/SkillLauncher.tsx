@@ -29,12 +29,13 @@ type Props = {
 export function SkillLauncher({ exams, candidateName, selectedSkill, busy, message, onCandidateNameChange, onSelectSkill, onStart }: Props) {
   const activeExam = exams[0]
   const section = activeExam?.sections.find((item) => item.type === selectedSkill)
-  const available = (selectedSkill === 'Reading' || selectedSkill === 'Writing') && Boolean(section)
+  const available = (selectedSkill === 'Reading' || selectedSkill === 'Writing' || selectedSkill === 'Listening') && Boolean(section)
   const selected = skills.find((skill) => skill.name === selectedSkill) ?? skills[1]
   const SelectedIcon = skillIcons[selectedSkill]
 
   return (
     <main className="library-shell">
+      <a className="skip-link" href="#library-content">Skip to practice library</a>
       <header className="library-header">
         <div className="library-brand">
           <span className="brand-mark" aria-hidden="true">I</span>
@@ -74,7 +75,7 @@ export function SkillLauncher({ exams, candidateName, selectedSkill, busy, messa
         })}
       </nav>
 
-      <section className="library-content" aria-live="polite">
+      <section id="library-content" className="library-content" aria-live="polite">
         <div className="skill-summary">
           <SelectedIcon size={22} aria-hidden="true" />
           <div>

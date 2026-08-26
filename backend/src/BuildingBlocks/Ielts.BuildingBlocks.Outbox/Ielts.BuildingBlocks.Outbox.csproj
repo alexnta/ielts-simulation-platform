@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Ielts.BuildingBlocks.Outbox</AssemblyName>
+    <RootNamespace>Ielts.BuildingBlocks.Outbox</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../Ielts.BuildingBlocks.Contracts/Ielts.BuildingBlocks.Contracts.csproj" />
+  </ItemGroup>
+</Project>

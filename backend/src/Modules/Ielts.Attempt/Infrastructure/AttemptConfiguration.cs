@@ -34,6 +34,9 @@ internal sealed class AttemptOutboxMessageConfiguration : IEntityTypeConfigurati
         builder.HasKey(message => message.Id);
         builder.Property(message => message.EventType).HasMaxLength(200).IsRequired();
         builder.Property(message => message.PayloadJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(message => message.CorrelationId).HasMaxLength(64);
+        builder.Property(message => message.CausationId).HasMaxLength(64);
+        builder.Property(message => message.LastError).HasMaxLength(2000);
         builder.HasIndex(message => message.ProcessedAtUtc);
         builder.HasIndex(message => new { message.AggregateId, message.EventType }).IsUnique();
     }

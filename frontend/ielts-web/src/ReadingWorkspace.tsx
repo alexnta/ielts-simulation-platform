@@ -2,6 +2,8 @@ import { Flag, FlagOff, RotateCcw, Save, Send } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { Part, Question, Section } from './examTypes'
 import { parseJson } from './examTypes'
+import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
+import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
 
 type Option = { id: string; label: string }
 type Definition = { prompt?: string; options?: Option[]; blankId?: string }
@@ -59,29 +61,43 @@ export function ReadingWorkspace({ section, answers, reviewFlags, disabled, seco
           <Passage part={part} />
         </section>
         <section className={`reading-questions${mobilePane === 'questions' ? ' active' : ''}`} aria-label="Reading questions">
-          {part?.questionGroups.map((group) => (
-            <div className="question-group" key={group.id}>
-              <h2>{group.title}</h2>
-              <p className="instructions">{group.instructions}</p>
-              {group.questions.map((question) => (
-                <article
-                  key={question.id}
-                  ref={(element) => { questionRefs.current[question.id] = element }}
-                  className={`reading-question${currentQuestionId === question.id ? ' current' : ''}`}
-                  onFocusCapture={() => setSelectedQuestionId(question.id)}
-                >
-                  <div className="question-heading">
-                    <span className="question-number">{question.number}</span>
-                    <button className={`flag-button${reviewFlags[question.id] ? ' flagged' : ''}`} onClick={() => onReview(question.id, !reviewFlags[question.id])} title={reviewFlags[question.id] ? 'Remove review flag' : 'Mark for review'} aria-pressed={Boolean(reviewFlags[question.id])}>
-                      {reviewFlags[question.id] ? <FlagOff size={17} aria-hidden="true" /> : <Flag size={17} aria-hidden="true" />}
-                      {reviewFlags[question.id] ? 'Flagged' : 'Review'}
-                    </button>
-                  </div>
-                  <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
-                </article>
-              ))}
-            </div>
-          ))}
+          {part?.questionGroups.map((group) => {
+            if (isTableCompletionGroup(group)) {
+              return <TableCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+            }
+
+            if (isMatchingGroup(group)) {
+              return <MatchingGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+            }
+
+            if (isSummaryCompletionGroup(group)) {
+              return <SummaryCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+            }
+
+            return (
+              <div className="question-group" key={group.id}>
+                <h2>{group.title}</h2>
+                <p className="instructions">{group.instructions}</p>
+                {group.questions.map((question) => (
+                  <article
+                    key={question.id}
+                    ref={(element) => { questionRefs.current[question.id] = element }}
+                    className={`reading-question${currentQuestionId === question.id ? ' current' : ''}`}
+                    onFocusCapture={() => setSelectedQuestionId(question.id)}
+                  >
+                    <div className="question-heading">
+                      <span className="question-number">{question.number}</span>
+                      <button className={`flag-button${reviewFlags[question.id] ? ' flagged' : ''}`} onClick={() => onReview(question.id, !reviewFlags[question.id])} title={reviewFlags[question.id] ? 'Remove review flag' : 'Mark for review'} aria-pressed={Boolean(reviewFlags[question.id])}>
+                        {reviewFlags[question.id] ? <FlagOff size={17} aria-hidden="true" /> : <Flag size={17} aria-hidden="true" />}
+                        {reviewFlags[question.id] ? 'Flagged' : 'Review'}
+                      </button>
+                    </div>
+                    <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
+                  </article>
+                ))}
+              </div>
+            )
+          })}
         </section>
       </div>
       <aside className="reading-sidebar" aria-label="Reading test navigation">
@@ -124,12 +140,14 @@ function Passage({ part }: { part?: Part }) {
   )
 }
 
-function QuestionInput({ question, value, disabled, onChange }: { question: Question; value: string; disabled: boolean; onChange: (value: string) => void }) {
+export function QuestionInput({ question, value, disabled, onChange }: { question: Question; value: string; disabled: boolean; onChange: (value: string) => void }) {
   const definition = parseJson<Definition>(question.definitionJson, {})
   const promptId = `question-${question.id}-prompt`
   const options = question.type === 'TrueFalseNotGiven'
     ? [{ id: 'True', label: 'TRUE' }, { id: 'False', label: 'FALSE' }, { id: 'Not Given', label: 'NOT GIVEN' }]
-    : definition.options
+    : question.type === 'YesNoNotGiven'
+      ? [{ id: 'Yes', label: 'YES' }, { id: 'No', label: 'NO' }, { id: 'Not Given', label: 'NOT GIVEN' }]
+      : definition.options
 
   return (
     <div className="question-body">

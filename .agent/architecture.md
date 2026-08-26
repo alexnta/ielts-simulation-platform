@@ -68,10 +68,15 @@ Builds read models from grading events, stores history and skill analysis, and g
 
 ### Draft External Content Import
 
-- Local/Development may opt into `Catalog:DraftImportRoot` to import three deterministic, unpublished Academic Reading graphs from the reviewed CC BY 4.0 AI-generated dataset.
-- The importer creates separate exam roots, preserves source passages/options/matching metadata, removes source answer fields from candidate definitions, and stores normalized answers only in `Question.AnswerKeyJson`.
-- Draft imports are not published or exposed by candidate Catalog routes. Incomplete source answer keys remain review records and must pass `CatalogPublication.Validate` after editorial correction before publication.
-- Production does not run the seed/import initializer; production content loading remains an explicit deployment operation.
+- Local/Development may opt into `Catalog:DraftImportRoot` to import three deterministic, unpublished Academic Reading graphs from the reviewed CC BY 4.0 AI-generated dataset. The path must be readable by the Windows .NET host (a WSL `/mnt/d` path silently skips the import).
+- Table-completion rows are split into one question per answer-bearing blank; cells without answers become static skeleton text shared through the question definition `table` metadata, keyed by question number.
+- Matching-headings options come from the group `word_bank` (roman-numeral prefixes stripped into stable option IDs). Summary-completion groups distribute a shared template and word bank across per-blank GapFill questions with `blankIndex` ordering.
+- Draft imports are not published or exposed by candidate Catalog routes. Production does not run the seed/import initializer; production content loading remains an explicit deployment operation.
+
+### Full-Stack Docker Compose
+
+- `infra/compose/compose.yaml` is the single-command stack: `postgres` 17, `redis` 7 (AOF), `api` (Development environment so migrations/seed run on startup), and `web` (nginx serving the SPA, proxying `/api` and `/health` to the API, CSP and security headers, SPA fallback). RabbitMQ moved behind the `deps` profile.
+- The API image (`backend/Dockerfile`) installs `libc6-dev libgssapi-krb5-2` in the runtime layer; the container healthcheck uses a bash `/dev/tcp` probe because `wget` is absent from `aspnet:10.0`.
 
 ### Candidate Skill Launcher
 
@@ -149,3 +154,22 @@ Server status/timer > PostgreSQL accepted sequence > Redis pending sequence > In
 ```
 
 Local mutations with higher sequence may be replayed only while the server attempt is still accepting commands. Rejected late mutations must be surfaced as a conflict, not silently applied.
+
+## Outbox Dispatch and Scoring Pipeline
+
+- `Ielts.BuildingBlocks.Outbox` provides a generic polling dispatcher: each module registers a keyed `IOutboxStore` plus `AddOutboxDispatcher(..., storeKey)`. Hosted services must be registered as explicit `ServiceDescriptor` entries because `AddHostedService<T>` deduplicates by implementation type and silently drops the second module's dispatcher.
+- Dispatch uses the shared envelope (`eventId`, `eventType`, `schemaVersion`, `occurredAtUtc`, `correlationId`, `causationId`, `aggregateId`, payload JSON), exponential backoff, and dead-lettering after max attempts. In-process consumers implement `IIntegrationEventConsumer` keyed by `EventType`; a missing consumer dead-letters immediately rather than retrying forever.
+- `Ielts.Scoring` owns `scoring.graded_attempts`, an inbox table keyed by `eventId` for idempotent consumption, and its own outbox for `AttemptGraded` V1. Redelivery of the same event is a no-op.
+- `Ielts.Catalog` exposes `ICatalogAnswerKeyProvider` (server-only answer-key projection) for Scoring; answer keys never enter any candidate-facing response.
+- `Ielts.Report` builds its read model from `AttemptGraded` events only. PDF generation is a queue table drained by a `FOR UPDATE SKIP LOCKED` worker; the PDF itself is written by a dependency-free writer (base-14 fonts, no HTML injection surface).
+
+### Provisional Band Conversion
+
+`BandConversionTable.V1` maps the fraction of correct objective answers to bands (2.5–9.0). It is flagged `IsProvisional` everywhere it is exposed, a minimum band floor applies to any correct answer, and Writing-only attempts get no band because Essay questions are `PendingManual`. No UI or API copy may claim official IELTS equivalence.
+
+## Write-Behind Buffering (ATT-004/005)
+
+- `AttemptRedisBuffer` stores latest state in `attempt:latest:{attemptId}` with fields namespaced per client (`{client}:seq`, `{client}:a:{questionId}`, `{client}:r:{questionId}`), a bounded mutation stream, and an `attempt:buffered` index set with 24h TTLs. When `ConnectionStrings:Redis` is absent the buffer is an inert "unavailable" instance and all writes take the transactional PostgreSQL path.
+- `POST /api/attempts/{id}/answers/batch` prefers the buffer path: it validates against the immutable snapshot, enforces per-client sequence monotonicity against the Redis state, and acknowledges `durableState: "Buffered"`. Any Redis failure falls back to the PostgreSQL transaction in the same request.
+- `AttemptBufferFlushWorker` drains buffered attempts using short distributed locks (`attempt:flushlock:{id}`); `ApplyBufferedState` applies each client's batch only when its sequence is newer than the persisted sequence, so an older flush can never overwrite newer accepted answers. Buffer keys are cleared only after a committed flush.
+- `GET /api/attempts/{id}` overlays buffered-but-unflushed state over PostgreSQL for in-progress attempts so a refresh never loses the last acknowledged answers. Submit flushes the buffer before creating the immutable submission snapshot.

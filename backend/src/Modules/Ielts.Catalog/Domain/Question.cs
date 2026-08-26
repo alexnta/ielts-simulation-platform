@@ -37,4 +37,9 @@ public sealed class Question
     {
         AnswerKeyJson = answerKeyJson;
     }
+
+    internal void UpdateDefinition(string definitionJson)
+    {
+        DefinitionJson = definitionJson;
+    }
 }

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Ielts.Attempt.Infrastructure;
 using Ielts.Attempt.Domain;
+using Ielts.BuildingBlocks.Outbox;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,13 @@ public static class AttemptModule
         services.AddDbContext<AttemptDbContext>(options => options.UseNpgsql(connectionString));
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<AttemptService>();
+        services.AddKeyedScoped<IOutboxStore, AttemptOutboxStore>("attempt");
+        services.AddOutboxDispatcher(configuration, "attempt");
+        services.Add(ServiceDescriptor.Singleton(typeof(AttemptRedisBuffer), serviceProvider =>
+            (object)AttemptRedisBuffer.CreateAsync(
+                serviceProvider.GetRequiredService<IConfiguration>().GetConnectionString("Redis")).GetAwaiter().GetResult()));
+        services.AddScoped<AttemptBufferFlusher>();
+        services.AddHostedService<AttemptBufferFlushWorker>();
         return services;
     }
 
