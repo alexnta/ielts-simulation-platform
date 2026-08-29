@@ -86,12 +86,14 @@ Builds read models from grading events, stores history and skill analysis, and g
 
 ### Reading Candidate Workspace V1
 
-- Desktop uses fixed-viewport passage and question panes with independent vertical scrolling. Mobile exposes equivalent Passage and Questions tabs without changing question semantics or answer state.
-- Structured passage blocks render as React text elements; raw HTML is not injected. Current question renderers cover True/False/Not Given, multiple choice, gap fill, and matching-heading option assignment.
-- Palette states expose current, answered, and review-flagged semantics through accessible labels and non-color indicators. Answer and review changes share Attempt mutation sequence ordering.
+- Desktop uses a fixed-viewport passage and question panes with independent vertical scrolling, a draggable keyboard-accessible divider (ratio persisted in localStorage), and an Inspera-style bottom question bar grouped by passage. Mobile collapses to Passage/Questions tabs plus the same bottom bar; panes retain usable width.
+- Structured passage blocks render as React text elements; raw HTML is not injected. Current question renderers cover True/False/Not Given, Yes/No/Not Given, multiple choice (with click-again/Space deselect to empty string), gap fill, matching (drag/select/unassign), table completion, and summary word-bank questions.
+- The former dark right sidebar (timer, submit, recovery) was removed 2026-08-27: timer, connection/autosave state, Save/restore, Exit, and Submit moved to the flat white top bar; question navigation moved to the fixed bottom bar shared by Reading, Listening, and Writing.
+- Palette states expose current, answered, and review-flagged semantics through accessible labels and non-color indicators. Answer and review changes share Attempt mutation sequence ordering. Empty-string answers are valid mutations and clear a previous choice.
 - Submit first saves pending state, then uses one stable browser-stored idempotency key per attempt. A submitted attempt disables inputs and cannot issue another submit command from the UI.
-- Desktop Reading replaces the duplicate bottom palette with a dark, passage-grouped right sidebar containing the timer, connection/save state, submit action, recovery action, and accessible question buttons. Mobile uses an explicit navigator panel so the passage/questions panes retain usable width.
 - Browser pending mutation batches are persisted in IndexedDB before transmission. Resume and browser reconnect load server state first, then replay this browser instance's higher sequences in ascending order. Accepted/duplicate batches are removed; a rejected/conflicting batch remains visible for recovery and is never silently applied. Submitted and expired attempts never replay local batches.
+- Passage highlights and notes are client-only annotations in a separate IndexedDB database (`ielts-annotations`): highlights anchored by `{partId, blockKey, quote, prefix, suffix}`, notes anchored by part identity. They are not sent to the API and do not participate in mutation sequencing.
+- While Listening audio plays, the top bar shows a pulsing "Audio is playing" indicator fed by the audio controller's playback callback; the controller still enforces `allowPause`/`allowSeek`/`allowReplay`.
 
 ### Listening Practice Policy
 

@@ -1,38 +1,58 @@
-import { Flag, FlagOff, RotateCcw, Save, Send } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Flag, FlagOff, Highlighter, StickyNote } from 'lucide-react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
+import type { AttemptNote, PassageHighlight } from './annotationsDb'
 import type { Part, Question, Section } from './examTypes'
 import { parseJson } from './examTypes'
 import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
 import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
+import { QuestionNavBar } from './QuestionNavBar'
+import { ResizableSplit } from './ResizableSplit'
+import { NotesPanel } from './NotesPanel'
 
 type Option = { id: string; label: string }
 type Definition = { prompt?: string; options?: Option[]; blankId?: string }
 type PassageBlock = { id?: string; type: 'heading' | 'paragraph'; text: string }
+
+export type HighlightSeed = {
+  partId: string
+  blockKey: string
+  quote: string
+  prefix: string
+  suffix: string
+}
 
 type Props = {
   section: Section
   answers: Record<string, string>
   reviewFlags: Record<string, boolean>
   disabled: boolean
-  secondsLeft: number
-  connectionState: string
-  saveStatus: string
-  busy: boolean
+  highlights: PassageHighlight[]
+  notes: AttemptNote[]
   onAnswer: (questionId: string, value: string) => void
   onReview: (questionId: string, flagged: boolean) => void
-  onSave: () => void
-  onSubmit: () => void
+  onCreateHighlight: (seed: HighlightSeed) => void
+  onRemoveHighlight: (id: string) => void
+  onAddNote: (input: { anchorId: string; anchorLabel: string; text: string }) => void
+  onRemoveNote: (id: string) => void
 }
 
-export function ReadingWorkspace({ section, answers, reviewFlags, disabled, secondsLeft, connectionState, saveStatus, busy, onAnswer, onReview, onSave, onSubmit }: Props) {
+export function ReadingWorkspace({ section, answers, reviewFlags, disabled, highlights, notes, onAnswer, onReview, onCreateHighlight, onRemoveHighlight, onAddNote, onRemoveNote }: Props) {
   const [partIndex, setPartIndex] = useState(0)
   const [selectedQuestionId, setSelectedQuestionId] = useState('')
   const [mobilePane, setMobilePane] = useState<'passage' | 'questions'>('passage')
-  const [navigatorOpen, setNavigatorOpen] = useState(false)
+  const [notesOpen, setNotesOpen] = useState(false)
   const questionRefs = useRef<Record<string, HTMLElement | null>>({})
   const part = section.parts[partIndex]
   const questions = getPartQuestions(part)
   const currentQuestionId = questions.some((question) => question.id === selectedQuestionId) ? selectedQuestionId : questions[0]?.id ?? ''
+
+  const questionById = useMemo(() => new Map(section.parts.flatMap((candidate) => getPartQuestions(candidate)).map((question) => [question.id, question])), [section])
+  const navGroups = useMemo(() => section.parts.map((candidate) => ({
+    id: candidate.id,
+    label: `Passage ${candidate.number}`,
+    questions: getPartQuestions(candidate).map((question) => ({ id: question.id, number: question.number })),
+  })), [section])
+  const partHighlights = useMemo(() => highlights.filter((highlight) => highlight.partId === part?.id), [highlights, part?.id])
 
   function goToQuestion(question: Question) {
     const containingPartIndex = section.parts.findIndex((candidate) => getPartQuestions(candidate).some((item) => item.id === question.id))
@@ -44,100 +64,245 @@ export function ReadingWorkspace({ section, answers, reviewFlags, disabled, seco
 
   return (
     <>
-      <div className="part-tabs" role="tablist" aria-label="Reading passages">
-        {section.parts.map((candidate, index) => (
-          <button key={candidate.id} role="tab" aria-selected={partIndex === index} className={partIndex === index ? 'active' : ''} onClick={() => setPartIndex(index)}>
-            Passage {candidate.number}
-          </button>
-        ))}
+      <div className="part-tabs-row">
+        <div className="part-tabs" role="tablist" aria-label="Reading passages">
+          {section.parts.map((candidate, index) => (
+            <button key={candidate.id} role="tab" aria-selected={partIndex === index} className={partIndex === index ? 'active' : ''} onClick={() => setPartIndex(index)}>
+              Passage {candidate.number}
+            </button>
+          ))}
+        </div>
+        <button type="button" className={`notes-toggle${notesOpen ? ' active' : ''}`} onClick={() => setNotesOpen((open) => !open)} aria-pressed={notesOpen}>
+          <StickyNote size={15} aria-hidden="true" />
+          Notes
+          {notes.length > 0 && <span className="notes-count" aria-label={`${notes.length} notes`}>{notes.length}</span>}
+        </button>
       </div>
       <div className="mobile-pane-tabs" role="tablist" aria-label="Reading panes">
         <button className={mobilePane === 'passage' ? 'active' : ''} onClick={() => setMobilePane('passage')}>Passage</button>
         <button className={mobilePane === 'questions' ? 'active' : ''} onClick={() => setMobilePane('questions')}>Questions</button>
       </div>
       <div className="reading-workspace">
-      <div className="reading-layout">
-        <section className={`reading-passage${mobilePane === 'passage' ? ' active' : ''}`} aria-label={`${part?.title ?? 'Reading'} passage`}>
-          <Passage part={part} />
-        </section>
-        <section className={`reading-questions${mobilePane === 'questions' ? ' active' : ''}`} aria-label="Reading questions">
-          {part?.questionGroups.map((group) => {
-            if (isTableCompletionGroup(group)) {
-              return <TableCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
-            }
+        <ResizableSplit
+          storageKey="ielts-reading-split-ratio"
+          ariaLabel="Reading passage and questions"
+          left={(
+            <Passage
+              className={`reading-passage${mobilePane === 'passage' ? ' active' : ''}`}
+              part={part}
+              highlights={partHighlights}
+              disabled={disabled}
+              onCreateHighlight={onCreateHighlight}
+              onRemoveHighlight={onRemoveHighlight}
+            />
+          )}
+          right={(
+            <section className={`reading-questions${mobilePane === 'questions' ? ' active' : ''}`} aria-label="Reading questions">
+              {part?.questionGroups.map((group) => {
+                if (isTableCompletionGroup(group)) {
+                  return <TableCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+                }
 
-            if (isMatchingGroup(group)) {
-              return <MatchingGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
-            }
+                if (isMatchingGroup(group)) {
+                  return <MatchingGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+                }
 
-            if (isSummaryCompletionGroup(group)) {
-              return <SummaryCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
-            }
+                if (isSummaryCompletionGroup(group)) {
+                  return <SummaryCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+                }
 
-            return (
-              <div className="question-group" key={group.id}>
-                <h2>{group.title}</h2>
-                <p className="instructions">{group.instructions}</p>
-                {group.questions.map((question) => (
-                  <article
-                    key={question.id}
-                    ref={(element) => { questionRefs.current[question.id] = element }}
-                    className={`reading-question${currentQuestionId === question.id ? ' current' : ''}`}
-                    onFocusCapture={() => setSelectedQuestionId(question.id)}
-                  >
-                    <div className="question-heading">
-                      <span className="question-number">{question.number}</span>
-                      <button className={`flag-button${reviewFlags[question.id] ? ' flagged' : ''}`} onClick={() => onReview(question.id, !reviewFlags[question.id])} title={reviewFlags[question.id] ? 'Remove review flag' : 'Mark for review'} aria-pressed={Boolean(reviewFlags[question.id])}>
-                        {reviewFlags[question.id] ? <FlagOff size={17} aria-hidden="true" /> : <Flag size={17} aria-hidden="true" />}
-                        {reviewFlags[question.id] ? 'Flagged' : 'Review'}
-                      </button>
-                    </div>
-                    <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
-                  </article>
-                ))}
-              </div>
-            )
-          })}
-        </section>
+                return (
+                  <div className="question-group" key={group.id}>
+                    <h2>{group.title}</h2>
+                    <p className="instructions">{group.instructions}</p>
+                    {group.questions.map((question) => (
+                      <article
+                        key={question.id}
+                        ref={(element) => { questionRefs.current[question.id] = element }}
+                        className={`reading-question${currentQuestionId === question.id ? ' current' : ''}`}
+                        onFocusCapture={() => setSelectedQuestionId(question.id)}
+                      >
+                        <div className="question-heading">
+                          <span className="question-number">{question.number}</span>
+                          <button className={`flag-button${reviewFlags[question.id] ? ' flagged' : ''}`} onClick={() => onReview(question.id, !reviewFlags[question.id])} title={reviewFlags[question.id] ? 'Remove review flag' : 'Mark for review'} aria-pressed={Boolean(reviewFlags[question.id])}>
+                            {reviewFlags[question.id] ? <FlagOff size={17} aria-hidden="true" /> : <Flag size={17} aria-hidden="true" />}
+                            {reviewFlags[question.id] ? 'Flagged' : 'Review'}
+                          </button>
+                        </div>
+                        <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
+                      </article>
+                    ))}
+                  </div>
+                )
+              })}
+            </section>
+          )}
+        />
+        {notesOpen && (
+          <NotesPanel
+            notes={notes}
+            disabled={disabled}
+            anchorId={part?.id ?? ''}
+            anchorLabel={part?.title ?? 'Passage'}
+            onAdd={(text) => onAddNote({ anchorId: part?.id ?? '', anchorLabel: part?.title ?? 'Passage', text })}
+            onRemove={onRemoveNote}
+            onClose={() => setNotesOpen(false)}
+          />
+        )}
       </div>
-      <aside className="reading-sidebar" aria-label="Reading test navigation">
-        <SidebarContent section={section} answers={answers} reviewFlags={reviewFlags} currentQuestionId={currentQuestionId} secondsLeft={secondsLeft} connectionState={connectionState} saveStatus={saveStatus} busy={busy} disabled={disabled} onQuestion={goToQuestion} onSave={onSave} onSubmit={onSubmit} />
-      </aside>
-      </div>
-      <button className="mobile-navigator-toggle" onClick={() => setNavigatorOpen(true)}><Flag size={16} aria-hidden="true" />Questions and review</button>
-      {navigatorOpen && <div className="navigator-backdrop" onMouseDown={() => setNavigatorOpen(false)}><aside className="mobile-navigator" aria-label="Reading test navigation" onMouseDown={(event) => event.stopPropagation()}><SidebarContent section={section} answers={answers} reviewFlags={reviewFlags} currentQuestionId={currentQuestionId} secondsLeft={secondsLeft} connectionState={connectionState} saveStatus={saveStatus} busy={busy} disabled={disabled} onQuestion={(question) => { goToQuestion(question); setNavigatorOpen(false) }} onSave={onSave} onSubmit={onSubmit} /></aside></div>}
+      <QuestionNavBar groups={navGroups} answers={answers} reviewFlags={reviewFlags} currentQuestionId={currentQuestionId} onQuestion={(questionId) => { const question = questionById.get(questionId); if (question) goToQuestion(question) }} />
     </>
   )
 }
 
-function SidebarContent({ section, answers, reviewFlags, currentQuestionId, secondsLeft, connectionState, saveStatus, busy, disabled, onQuestion, onSave, onSubmit }: Omit<Props, 'onAnswer' | 'onReview'> & { currentQuestionId: string; onQuestion: (question: Question) => void }) {
-  return <>
-    <div className="sidebar-timer"><span>Time remaining</span><strong>{formatTime(secondsLeft)}</strong></div>
-    {!disabled && <button className="sidebar-submit" onClick={onSubmit}><Send size={16} aria-hidden="true" />Submit test</button>}
-    <div className="sidebar-save"><span>Connection: {connectionState}</span><span role="status">Autosave: {saveStatus}</span>{!disabled && <button onClick={onSave} disabled={busy}><Save size={15} aria-hidden="true" />Save / restore</button>}<p><RotateCcw size={14} aria-hidden="true" /> Pending local changes are restored when you reconnect.</p></div>
-    <p className="sidebar-review-note"><Flag size={15} aria-hidden="true" /> Use the Review control on a question to flag it for later.</p>
-    <div className="sidebar-parts">
-      {section.parts.map((part) => <section key={part.id}><h2>Passage {part.number}</h2><nav className="question-palette" aria-label={`Passage ${part.number} questions`}>{getPartQuestions(part).map((question) => {
-        const answered = Boolean(answers[question.id]?.trim())
-        const flagged = Boolean(reviewFlags[question.id])
-        return <button key={question.id} className={`${currentQuestionId === question.id ? 'current ' : ''}${answered ? 'answered ' : ''}${flagged ? 'flagged' : ''}`} onClick={() => onQuestion(question)} aria-label={`Question ${question.number}, ${answered ? 'answered' : 'not answered'}${flagged ? ', marked for review' : ''}`}>{question.number}{flagged && <Flag size={10} aria-hidden="true" />}</button>
-      })}</nav></section>)}
-    </div>
-  </>
-}
+type PendingHighlight = { top: number; left: number; seed: Omit<HighlightSeed, 'partId'> }
 
-function Passage({ part }: { part?: Part }) {
+function Passage({ className, part, highlights, disabled, onCreateHighlight, onRemoveHighlight }: {
+  className: string
+  part?: Part
+  highlights: PassageHighlight[]
+  disabled: boolean
+  onCreateHighlight: (seed: HighlightSeed) => void
+  onRemoveHighlight: (id: string) => void
+}) {
   const group = part?.questionGroups[0]
   const content = parseJson<{ title?: string; blocks?: PassageBlock[] }>(group?.contentJson ?? '', {})
+  const sectionRef = useRef<HTMLElement | null>(null)
+  const [pending, setPending] = useState<PendingHighlight | null>(null)
+
+  function handleMouseUp() {
+    if (disabled) { setPending(null); return }
+    const selection = window.getSelection()
+    const section = sectionRef.current
+    if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !section) { setPending(null); return }
+
+    const range = selection.getRangeAt(0)
+    if (!section.contains(range.commonAncestorContainer)) { setPending(null); return }
+
+    const startElement = range.startContainer.nodeType === Node.TEXT_NODE ? range.startContainer.parentElement : range.startContainer as HTMLElement
+    const endElement = range.endContainer.nodeType === Node.TEXT_NODE ? range.endContainer.parentElement : range.endContainer as HTMLElement
+    const block = startElement?.closest<HTMLElement>('[data-block-key]') ?? null
+    const endBlock = endElement?.closest<HTMLElement>('[data-block-key]') ?? null
+    if (!block || !endBlock || block !== endBlock) { setPending(null); return }
+
+    const offsets = getRangeOffsets(block, range)
+    const blockText = block.textContent ?? ''
+    if (!offsets) { setPending(null); return }
+
+    const quote = blockText.slice(offsets.start, offsets.end).trim()
+    if (quote.length < 2) { setPending(null); return }
+
+    const rect = range.getBoundingClientRect()
+    const sectionRect = section.getBoundingClientRect()
+    const left = Math.min(Math.max(rect.left - sectionRect.left + rect.width / 2, 70), Math.max(section.clientWidth - 70, 70))
+    setPending({
+      top: Math.max(rect.top - sectionRect.top + section.scrollTop - 6, 30),
+      left,
+      seed: {
+        blockKey: block.dataset.blockKey ?? '',
+        quote,
+        prefix: blockText.slice(Math.max(0, offsets.start - 24), offsets.start).trimStart(),
+        suffix: blockText.slice(offsets.end, offsets.end + 24).trimEnd(),
+      },
+    })
+  }
+
+  function createHighlight() {
+    if (!pending || !part) return
+    onCreateHighlight({ ...pending.seed, partId: part.id })
+    window.getSelection()?.removeAllRanges()
+    setPending(null)
+  }
+
   return (
-    <article className="passage-content">
-      <p className="passage-label">{part?.title}</p>
-      <h1>{content.title ?? group?.title}</h1>
-      {content.blocks?.map((block, index) => block.type === 'heading'
-        ? <h2 key={block.id ?? index}>{block.text}</h2>
-        : <p key={block.id ?? index}>{block.text}</p>)}
-    </article>
+    <section ref={sectionRef} className={className} aria-label={`${part?.title ?? 'Reading'} passage`} onMouseUp={handleMouseUp} onScroll={() => setPending(null)} onKeyDown={(event) => { if (event.key === 'Escape') setPending(null) }}>
+      <article className="passage-content">
+        <p className="passage-label">{part?.title}</p>
+        <h1>{content.title ?? group?.title}</h1>
+        {content.blocks?.map((block, index) => {
+          const blockKey = block.id ?? `block-${index}`
+          const blockHighlights = highlights.filter((highlight) => highlight.blockKey === blockKey)
+          return block.type === 'heading'
+            ? <h2 key={blockKey} data-block-key={blockKey}>{renderMarkedText(block.text, blockHighlights, disabled, onRemoveHighlight)}</h2>
+            : <p key={blockKey} data-block-key={blockKey}>{renderMarkedText(block.text, blockHighlights, disabled, onRemoveHighlight)}</p>
+        })}
+      </article>
+      {!disabled && (
+        <p className="passage-hint"><Highlighter size={14} aria-hidden="true" /> Select passage text to highlight it.</p>
+      )}
+      {pending && (
+        <div className="highlight-popover" role="toolbar" aria-label="Selected text actions" style={{ top: pending.top, left: pending.left }} onMouseUp={(event) => event.stopPropagation()}>
+          <button type="button" onClick={createHighlight}><Highlighter size={14} aria-hidden="true" />Highlight</button>
+          <button type="button" onClick={() => setPending(null)}>Close</button>
+        </div>
+      )}
+    </section>
   )
+}
+
+function getRangeOffsets(block: Element, range: Range): { start: number; end: number } | null {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  let seen = 0
+  let start = -1
+  let end = -1
+  let node: Node | null
+  while ((node = walker.nextNode()) !== null) {
+    const length = node.textContent?.length ?? 0
+    if (start < 0 && node === range.startContainer) start = seen + range.startOffset
+    if (end < 0 && node === range.endContainer) end = seen + range.endOffset
+    seen += length
+  }
+  if (start < 0 || end < 0 || end <= start) return null
+  return { start, end }
+}
+
+function renderMarkedText(text: string, highlights: PassageHighlight[], disabled: boolean, onRemoveHighlight: (id: string) => void): ReactNode[] {
+  if (highlights.length === 0) return [text]
+
+  const ranges: { start: number; end: number; id: string }[] = []
+  for (const highlight of highlights) {
+    let start = -1
+    if (highlight.prefix) {
+      const anchored = text.indexOf(highlight.prefix + highlight.quote)
+      if (anchored >= 0) start = anchored + highlight.prefix.length
+    }
+    if (start < 0) start = text.indexOf(highlight.quote)
+    if (start < 0) continue
+    const end = start + highlight.quote.length
+    if (end > text.length) continue
+    if (ranges.some((range) => start < range.end && end > range.start)) continue
+    ranges.push({ start, end, id: highlight.id })
+  }
+
+  if (ranges.length === 0) return [text]
+  ranges.sort((left, right) => left.start - right.start)
+
+  const nodes: ReactNode[] = []
+  let cursor = 0
+  for (const range of ranges) {
+    if (range.start > cursor) nodes.push(text.slice(cursor, range.start))
+    nodes.push(
+      <mark
+        key={range.id}
+        className="passage-highlight"
+        tabIndex={disabled ? undefined : 0}
+        role={disabled ? undefined : 'button'}
+        aria-label={disabled ? undefined : 'Highlighted text. Activate to remove this highlight.'}
+        title={disabled ? undefined : 'Remove this highlight'}
+        onClick={() => { if (!disabled) onRemoveHighlight(range.id) }}
+        onKeyDown={(event) => {
+          if (disabled || (event.key !== 'Enter' && event.key !== ' ')) return
+          event.preventDefault()
+          onRemoveHighlight(range.id)
+        }}
+      >
+        {text.slice(range.start, range.end)}
+      </mark>,
+    )
+    cursor = range.end
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor))
+  return nodes
 }
 
 export function QuestionInput({ question, value, disabled, onChange }: { question: Question; value: string; disabled: boolean; onChange: (value: string) => void }) {
@@ -161,7 +326,19 @@ export function QuestionInput({ question, value, disabled, onChange }: { questio
         <div className="answer-options" role="radiogroup" aria-labelledby={promptId}>
           {options.map((option) => (
             <label key={option.id}>
-              <input type="radio" name={`question-${question.id}`} value={option.id} checked={value === option.id} onChange={() => onChange(option.id)} disabled={disabled} />
+              <input
+                type="radio"
+                name={`question-${question.id}`}
+                value={option.id}
+                checked={value === option.id}
+                onClick={() => onChange(value === option.id ? '' : option.id)}
+                onKeyDown={(event) => {
+                  if (value !== option.id || (event.key !== ' ' && event.key !== 'Enter')) return
+                  event.preventDefault()
+                  onChange('')
+                }}
+                disabled={disabled}
+              />
               <span>{option.label}</span>
             </label>
           ))}
@@ -173,8 +350,4 @@ export function QuestionInput({ question, value, disabled, onChange }: { questio
 
 function getPartQuestions(part: Part | undefined) {
   return part?.questionGroups.flatMap((group) => group.questions) ?? []
-}
-
-function formatTime(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }

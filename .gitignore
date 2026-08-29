@@ -24,3 +24,6 @@ coverage/
 
 # Build/test scratch output
 .artifacts/
+
+# Local-only notes (do not commit)
+local-*.md

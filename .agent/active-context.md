@@ -6,7 +6,7 @@
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
 - Workspace baseline: Git repository, `backend/backend.slnx`, one .NET API host with bounded modules, React SPA, local dependency compose plus a full-stack Docker compose profile, and CI workflow.
 - Current phase: Phases 3/4/4A complete; Phase 5 hardening partially complete (REL-001/004/006 done, REL-003/005/007/008 remain).
-- Current sprint: post-scoring polish, load testing, and Writing evaluation.
+- Current sprint: UI alignment with real CD IELTS (Inspera) done; next are Writing evaluation policy, load testing, and listening audio content.
 - Last updated: 2026-08-27.
 
 ## Confirmed Baseline
@@ -36,11 +36,19 @@
 
 ## Last Session Summary
 
-Implemented the scoring/report slice end to end: shared polling outbox dispatcher (PLAT-014), Scoring module with idempotent inbox, objective graders, provisional band V1, `AttemptGraded` outbox; Report read model, JSON endpoint, async PDF worker with status endpoints; SPA result view with band disclaimer. Rewrote the draft importer to split table-completion blanks into per-blank questions with a shared skeleton, derive matching options from word banks, and build summary word-bank questions; all three CC BY drafts imported, validated, and published as new immutable versions. Added matching/table/summary renderers with keyboard paths, activated the Listening tab with a policy-aware audio controller and placeholder asset, added Redis write-behind buffering with a flush worker (submit-time flush included), correlation-ID middleware, opt-in OpenTelemetry, race/recovery integration tests, a11y baseline, and a full-stack Docker compose (api+web+postgres+redis) verified end to end through the nginx edge.
+Aligned the candidate SPA with the real CD IELTS (Inspera) interface, frontend-only with no backend/contract/migration changes: removed the dark right sidebar in favor of an Inspera-style fixed bottom question bar (part-grouped, answered/current/flagged states) shared by Reading/Listening/Writing; flat white top bar with centered large timer warning red at 5:00 and escalating at 2:00, plus Save/Exit/Submit and a pulsing "Audio is playing" indicator during Listening; draggable keyboard-accessible split panes for Reading and Writing with localStorage-persisted ratio; click-again/Space deselect for radio answers (empty string accepted by the mutation contract); word count moved into the Writing editor statusbar; WEB-007 highlight engine (selection → popover → mark, text-quote anchors, click/Enter removes) and notes panel, both client-only in a new `ielts-annotations` IndexedDB store surviving refresh. Practice-tool decisions recorded: no copy/paste or Ctrl+F blocking; annotations stay client-side. Verified with Playwright E2E through the Docker nginx edge (34/34 checks) plus lint/build/tsc. Docker full stack (`ielts-fullstack`) was rebuilt and left running.
 
 ## Next Session Startup
 
-1. Verify the WSL Docker full stack once more after any pull (`docker compose -f infra/compose/compose.yaml up -d --build`), then walk the browser flow: launcher → Reading attempt on a published draft exam → matching/table/summary questions → submit → result view → PDF download.
-2. Replace the placeholder Listening audio with real practice recordings and confirm the media policy flags against product decisions.
-3. Decide the Writing evaluation policy (manual review queue vs. external grader contract) and wire `PendingManual` outcomes into an admin review surface.
-4. Schedule REL-003 load testing (k6/NBomber) against the Docker stack and define SLOs.
+### How to run (quick reference)
+
+- Full stack in Docker (WSL): `docker compose -f infra/compose/compose.yaml -p ielts-fullstack up -d --build` → SPA http://localhost:8090 (nginx proxies `/api`), API http://localhost:8080, own postgres/redis containers. Stop with the same command + `down` (add `-v` to wipe data volumes). RabbitMQ only runs with `--profile deps`.
+- Local dev (Windows): open `backend/backend.slnx` in Visual Studio, set `Ielts.Api` as startup, profile `Ielts.Api` (env `Local`, http://localhost:5080). Needs local PostgreSQL `ielts_db` (credentials in ignored `appsettings.Local.json`); Redis optional — without it the Attempt module falls back to the transactional PostgreSQL path. Then `cd frontend/ielts-web && npm run dev` → http://localhost:5173 (Vite proxies `/api` to 5080).
+- Build servers left running after CLI builds hold DLL locks: run `dotnet build-server shutdown` (or kill `dotnet.exe`) if Visual Studio/CLI builds fail with MSB3027 file-locked errors.
+
+### Next actions
+
+1. Replace the placeholder Listening audio with real practice recordings and confirm the media policy flags against product decisions.
+2. Decide the Writing evaluation policy (manual review queue vs. external grader contract) and wire `PendingManual` outcomes into an admin review surface.
+3. Schedule REL-003 load testing (k6/NBomber) against the Docker stack and define SLOs.
+4. Optional UI polish: visual diff against reference Inspera screenshots (screenshots from this session are in `/tmp/opencode/ui-verify/`), radio-deselect audit for table/summary renderers, and a keyboard-only navigation pass over the bottom bar.

@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Route, Routes } from 'react-router-dom'
-import { Send, X } from 'lucide-react'
+import { Save, Send, TriangleAlert, Volume2, X } from 'lucide-react'
 import { countWords } from './wordCount'
-import { ReadingWorkspace } from './ReadingWorkspace'
+import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
 import { ResultView } from './ResultView'
 import { SkillLauncher } from './SkillLauncher'
@@ -10,6 +10,8 @@ import { AdminApp } from './admin/AdminApp'
 import type { Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
 import { parseJson } from './examTypes'
 import { getQueuedMutationBatches, queueMutationBatch, removeQueuedMutationBatch, type PendingMutationBatch } from './indexedDbAttemptQueue'
+import { deleteHighlight, deleteNote, getHighlights, getNotes, putHighlight, putNote, type AttemptNote, type PassageHighlight } from './annotationsDb'
+import { ResizableSplit } from './ResizableSplit'
 
 type AnswerBatchResult = {
   accepted: boolean
@@ -84,6 +86,9 @@ function CandidateApp() {
   const [theme, setTheme] = useState<Theme>('standard')
   const [fontScale, setFontScale] = useState<FontScale>('standard')
   const [submitOpen, setSubmitOpen] = useState(false)
+  const [highlights, setHighlights] = useState<PassageHighlight[]>([])
+  const [notes, setNotes] = useState<AttemptNote[]>([])
+  const [audioNowPlaying, setAudioNowPlaying] = useState('')
   const [clientInstanceId] = useState(getClientInstanceId)
   const api = import.meta.env.VITE_API_URL ?? ''
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
@@ -125,6 +130,43 @@ function CandidateApp() {
     return () => window.clearTimeout(timer)
   }, [answers, attempt, reviewFlags, sequence])
 
+  const attemptId = attempt?.attemptId
+  useEffect(() => {
+    if (!attemptId) return
+    let cancelled = false
+    void getHighlights(attemptId).then((items) => { if (!cancelled) setHighlights(items) }).catch(() => { if (!cancelled) setHighlights([]) })
+    void getNotes(attemptId).then((items) => { if (!cancelled) setNotes(items) }).catch(() => { if (!cancelled) setNotes([]) })
+    return () => { cancelled = true }
+  }, [attemptId])
+
+  function createHighlight(seed: HighlightSeed) {
+    if (!attempt) return
+    const record: PassageHighlight = { id: crypto.randomUUID(), attemptId: attempt.attemptId, ...seed, createdAt: new Date().toISOString() }
+    setHighlights((current) => [...current, record])
+    void putHighlight(record).catch(() => setMessage('Highlight could not be saved on this device'))
+  }
+
+  function removeHighlight(id: string) {
+    setHighlights((current) => current.filter((highlight) => highlight.id !== id))
+    void deleteHighlight(id).catch(() => setMessage('Highlight could not be removed on this device'))
+  }
+
+  function addNote(input: { anchorId: string; anchorLabel: string; text: string }) {
+    if (!attempt) return
+    const record: AttemptNote = { id: crypto.randomUUID(), attemptId: attempt.attemptId, ...input, createdAt: new Date().toISOString() }
+    setNotes((current) => [...current, record])
+    void putNote(record).catch(() => setMessage('Note could not be saved on this device'))
+  }
+
+  function removeNote(id: string) {
+    setNotes((current) => current.filter((note) => note.id !== id))
+    void deleteNote(id).catch(() => setMessage('Note could not be removed on this device'))
+  }
+
+  const handlePlaybackChange = useCallback((playing: boolean, title: string) => {
+    setAudioNowPlaying(playing ? title : '')
+  }, [])
+
   async function resumeAttempt(attemptId: string) {
     try {
       const response = await fetch(`${api}/api/attempts/${attemptId}`)
@@ -145,6 +187,9 @@ function CandidateApp() {
     setSequence(loaded.lastAcceptedSequence)
     setNow(Date.parse(loaded.serverNowUtc))
     setConnectionState('Online')
+    setHighlights([])
+    setNotes([])
+    setAudioNowPlaying('')
   }
 
   async function startExam(exam: ExamSummary, skill: Skill) {
@@ -297,6 +342,9 @@ function CandidateApp() {
     setAnswers({})
     setReviewFlags({})
     setSequence(0)
+    setHighlights([])
+    setNotes([])
+    setAudioNowPlaying('')
     setMessage('Choose a skill to begin.')
   }
 
@@ -304,30 +352,46 @@ function CandidateApp() {
 
   const section = attempt.snapshot.sections.find((item) => item.type === attempt.sectionType)
   const secondsLeft = attempt.targetEndAtUtc ? Math.max(0, Math.ceil((Date.parse(attempt.targetEndAtUtc) - now) / 1000)) : 0
-  const warning = secondsLeft <= 600 && secondsLeft > 0
+  const warning = secondsLeft <= 300 && secondsLeft > 0
+  const critical = secondsLeft <= 120 && secondsLeft > 0
+  const timerClass = critical ? 'timer critical' : warning ? 'timer warning' : 'timer'
 
   return (
     <main className="exam-shell" data-theme={theme} data-font-scale={fontScale}>
       <a className="skip-link" href="#exam-content">Skip to test content</a>
       <header className="exam-topbar">
-        <div><p className="exam-kicker">IELTS {attempt.sectionType}</p><h1>{attempt.snapshot.examName}</h1></div>
-        <div className="exam-status-strip">
-          <span>Candidate: {attempt.candidateName || 'Anonymous'}</span>
-          <span role="status">Connection: {connectionState}</span>
-          <span role="status">Autosave: {message}</span>
-          <strong className={warning ? 'timer warning' : 'timer'} aria-live="polite">Time left {formatTime(secondsLeft)}</strong>
+        <div className="topbar-left" title={attempt.snapshot.examName}>
+          <p className="exam-kicker">IELTS {attempt.sectionType}</p>
+          <p className="topbar-candidate">{attempt.candidateName || 'Anonymous'}</p>
+          {audioNowPlaying && (
+            <p className="audio-live" role="status"><Volume2 size={14} className="audio-live-icon" aria-hidden="true" />Audio is playing: {audioNowPlaying}</p>
+          )}
         </div>
-        <div className="exam-controls" aria-label="Display settings">
-          <select value={fontScale} onChange={(event) => setFontScale(event.target.value as FontScale)} aria-label="Font size"><option value="standard">Standard text</option><option value="large">Large text</option><option value="extraLarge">Extra large text</option></select>
-          <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)} aria-label="Colour theme"><option value="standard">Standard</option><option value="yellowBlack">Yellow on Black</option><option value="blackYellow">Black on Yellow</option><option value="blueLight">Blue on Light Blue</option></select>
-          <button onClick={exitAttempt}>Exit</button>
-          {attempt.status === 'InProgress' && <button className="submit-button" onClick={() => setSubmitOpen(true)}><Send size={16} aria-hidden="true" />Submit</button>}
+        <div className="topbar-center">
+          <strong className={timerClass} aria-live="polite">
+            {critical && <TriangleAlert size={17} aria-hidden="true" />}
+            {' '}Time left {formatTime(secondsLeft)}
+            {critical && <span className="sr-only">. Less than two minutes remaining.</span>}
+          </strong>
+        </div>
+        <div className="topbar-right">
+          <div className="exam-status-strip">
+            <span>Connection: {connectionState}</span>
+            <span role="status">Autosave: {message}</span>
+          </div>
+          <div className="exam-controls" aria-label="Display settings">
+            <select value={fontScale} onChange={(event) => setFontScale(event.target.value as FontScale)} aria-label="Font size"><option value="standard">Standard text</option><option value="large">Large text</option><option value="extraLarge">Extra large text</option></select>
+            <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)} aria-label="Colour theme"><option value="standard">Standard</option><option value="yellowBlack">Yellow on Black</option><option value="blackYellow">Black on Yellow</option><option value="blueLight">Blue on Light Blue</option></select>
+            {attempt.status === 'InProgress' && <button onClick={() => void saveAndRestore()} disabled={busy} title="Save now and restore pending local changes"><Save size={15} aria-hidden="true" />Save</button>}
+            <button onClick={exitAttempt}>Exit</button>
+            {attempt.status === 'InProgress' && <button className="submit-button" onClick={() => setSubmitOpen(true)}><Send size={15} aria-hidden="true" />Submit</button>}
+          </div>
         </div>
       </header>
 
       <div id="exam-content" className="exam-content-region">
-        {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} secondsLeft={secondsLeft} connectionState={connectionState} saveStatus={message} busy={busy} onAnswer={updateAnswer} onReview={updateReview} onSave={() => void saveAndRestore()} onSubmit={() => setSubmitOpen(true)} />}
-        {section?.type === 'Listening' && <ListeningWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} onAnswer={updateAnswer} onReview={updateReview} />}
+        {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} highlights={highlights} notes={notes} onAnswer={updateAnswer} onReview={updateReview} onCreateHighlight={createHighlight} onRemoveHighlight={removeHighlight} onAddNote={addNote} onRemoveNote={removeNote} />}
+        {section?.type === 'Listening' && <ListeningWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} onAnswer={updateAnswer} onReview={updateReview} onPlaybackChange={handlePlaybackChange} />}
         {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} onAnswer={updateAnswer} />}
         {!section && <div className="workspace-message">This section is unavailable.</div>}
       </div>
@@ -358,11 +422,26 @@ function WritingWorkspace({ attempt, answers, onAnswer }: { attempt: Attempt; an
   return (
     <>
       <div className="mobile-pane-tabs" role="tablist" aria-label="Writing panes"><button className={mobilePane === 'prompt' ? 'active' : ''} onClick={() => setMobilePane('prompt')}>Question</button><button className={mobilePane === 'editor' ? 'active' : ''} onClick={() => setMobilePane('editor')}>Answer</button></div>
-      <div className="writing-layout">
-        <section className={mobilePane === 'prompt' ? 'prompt-pane active' : 'prompt-pane'} aria-label="Writing task prompt">{task && <article><p className="task-label">Writing Task {task.task}</p><h2>{task.group.title}</h2><p className="instructions">{task.group.instructions}</p><div className="question-card"><p>{task.prompt}</p></div><p className="minimum-note">Write at least {task.minimumWords} words.</p></article>}</section>
-        <section className={mobilePane === 'editor' ? 'editor-pane active' : 'editor-pane'} aria-label="Writing answer editor">{task && <textarea value={answers[task.question.id] ?? ''} onChange={(event) => onAnswer(task.question.id, event.target.value)} className="writing-editor" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" aria-label={`Writing Task ${task.task} answer`} disabled={attempt.status !== 'InProgress'} />}</section>
+      <div className="writing-workspace">
+        <ResizableSplit
+          storageKey="ielts-writing-split-ratio"
+          ariaLabel="Writing task and answer editor"
+          left={(
+            <section className={mobilePane === 'prompt' ? 'prompt-pane active' : 'prompt-pane'} aria-label="Writing task prompt">
+              {task && <article><p className="task-label">Writing Task {task.task}</p><h2>{task.group.title}</h2><p className="instructions">{task.group.instructions}</p><div className="question-card"><p>{task.prompt}</p></div><p className="minimum-note">Write at least {task.minimumWords} words.</p></article>}
+            </section>
+          )}
+          right={(
+            <section className={mobilePane === 'editor' ? 'editor-pane active' : 'editor-pane'} aria-label="Writing answer editor">
+              <div className="editor-column">
+                {task && <textarea value={answers[task.question.id] ?? ''} onChange={(event) => onAnswer(task.question.id, event.target.value)} className="writing-editor" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" aria-label={`Writing Task ${task.task} answer`} disabled={attempt.status !== 'InProgress'} />}
+                <div className="editor-statusbar" role="status">Word count: <strong>{task ? countWords(answers[task.question.id] ?? '') : 0}</strong>{task && <span> — Minimum: {task.minimumWords}</span>}</div>
+              </div>
+            </section>
+          )}
+        />
       </div>
-      <footer className="exam-footer"><nav className="task-nav" aria-label="Writing task navigation">{tasks.map((item, index) => <button key={item.question.id} className={index === activeTask ? 'active' : ''} onClick={() => { setActiveTask(index); setMobilePane('prompt') }} aria-current={index === activeTask ? 'step' : undefined}>Task {item.task}<span>{countWords(answers[item.question.id] ?? '') > 0 ? ' answered' : ' not answered'}</span></button>)}</nav><div className="word-count" role="status">Word count: <strong>{task ? countWords(answers[task.question.id] ?? '') : 0}</strong>{task && <span> Minimum: {task.minimumWords}</span>}</div></footer>
+      <footer className="exam-footer"><nav className="task-nav" aria-label="Writing task navigation">{tasks.map((item, index) => <button key={item.question.id} className={index === activeTask ? 'active' : ''} onClick={() => { setActiveTask(index); setMobilePane('prompt') }} aria-current={index === activeTask ? 'step' : undefined}>Task {item.task}<span>{countWords(answers[item.question.id] ?? '') > 0 ? ' answered' : ' not answered'}</span></button>)}</nav></footer>
     </>
   )
 }

@@ -1,10 +1,11 @@
-import { Pause, Play, RotateCcw, Volume2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Flag, FlagOff, Pause, Play, RotateCcw, Volume2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Group, Part, Section } from './examTypes'
 import { parseJson } from './examTypes'
 import { QuestionInput } from './ReadingWorkspace'
 import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
 import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
+import { QuestionNavBar } from './QuestionNavBar'
 
 type MediaMeta = {
   url?: string
@@ -22,37 +23,79 @@ type Props = {
   disabled: boolean
   onAnswer: (questionId: string, value: string) => void
   onReview: (questionId: string, flagged: boolean) => void
+  onPlaybackChange?: (playing: boolean, title: string) => void
 }
 
-export function ListeningWorkspace({ section, answers, reviewFlags, disabled, onAnswer, onReview }: Props) {
+export function ListeningWorkspace({ section, answers, reviewFlags, disabled, onAnswer, onReview, onPlaybackChange }: Props) {
   const [partIndex, setPartIndex] = useState(0)
+  const [selectedQuestionId, setSelectedQuestionId] = useState('')
+  const questionRefs = useRef<Record<string, HTMLElement | null>>({})
   const part = section.parts[partIndex]
+  const questions = useMemo(() => getPartQuestions(part), [part])
+  const currentQuestionId = questions.some((question) => question.id === selectedQuestionId) ? selectedQuestionId : questions[0]?.id ?? ''
+
+  const questionById = useMemo(() => new Map(section.parts.flatMap((candidate) => getPartQuestions(candidate)).map((question) => [question.id, question])), [section])
+  const navGroups = useMemo(() => section.parts.map((candidate) => ({
+    id: candidate.id,
+    label: `Part ${candidate.number}`,
+    questions: getPartQuestions(candidate).map((question) => ({ id: question.id, number: question.number })),
+  })), [section])
+
+  const registerQuestionRef = useCallback((questionId: string, element: HTMLElement | null) => {
+    questionRefs.current[questionId] = element
+  }, [])
+
+  function goToQuestion(questionId: string) {
+    const question = questionById.get(questionId)
+    if (!question) return
+    const containingPartIndex = section.parts.findIndex((candidate) => getPartQuestions(candidate).some((item) => item.id === question.id))
+    if (containingPartIndex !== partIndex) setPartIndex(containingPartIndex)
+    setSelectedQuestionId(question.id)
+    window.setTimeout(() => questionRefs.current[question.id]?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0)
+  }
 
   return (
-    <div className="listening-workspace">
-      {section.parts.length > 1 && (
-        <div className="part-tabs" role="tablist" aria-label="Listening parts">
-          {section.parts.map((candidate, index) => (
-            <button key={candidate.id} role="tab" aria-selected={partIndex === index} className={partIndex === index ? 'active' : ''} onClick={() => setPartIndex(index)}>
-              Part {candidate.number}
-            </button>
-          ))}
-        </div>
-      )}
-      {part?.questionGroups.map((group) => (
-        <PartBlock key={group.id} part={part} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
-      ))}
-    </div>
+    <>
+      <div className="listening-workspace">
+        {section.parts.length > 1 && (
+          <div className="part-tabs" role="tablist" aria-label="Listening parts">
+            {section.parts.map((candidate, index) => (
+              <button key={candidate.id} role="tab" aria-selected={partIndex === index} className={partIndex === index ? 'active' : ''} onClick={() => setPartIndex(index)}>
+                Part {candidate.number}
+              </button>
+            ))}
+          </div>
+        )}
+        {part?.questionGroups.map((group) => (
+          <PartBlock key={group.id} part={part} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} currentQuestionId={currentQuestionId} onAnswer={onAnswer} onReview={onReview} onPlaybackChange={onPlaybackChange} onCurrentQuestion={setSelectedQuestionId} registerQuestionRef={registerQuestionRef} />
+        ))}
+      </div>
+      <QuestionNavBar groups={navGroups} answers={answers} reviewFlags={reviewFlags} currentQuestionId={currentQuestionId} onQuestion={goToQuestion} />
+    </>
   )
 }
 
-function PartBlock({ part, group, answers, reviewFlags, disabled, onAnswer, onReview }: { part: Part; group: Group } & Omit<Props, 'section'>) {
+type PartBlockProps = {
+  part: Part
+  group: Group
+  answers: Record<string, string>
+  reviewFlags: Record<string, boolean>
+  disabled: boolean
+  currentQuestionId: string
+  onAnswer: (questionId: string, value: string) => void
+  onReview: (questionId: string, flagged: boolean) => void
+  onPlaybackChange?: (playing: boolean, title: string) => void
+  onCurrentQuestion: (questionId: string) => void
+  registerQuestionRef: (questionId: string, element: HTMLElement | null) => void
+}
+
+function PartBlock({ part, group, answers, reviewFlags, disabled, currentQuestionId, onAnswer, onReview, onPlaybackChange, onCurrentQuestion, registerQuestionRef }: PartBlockProps) {
   const content = parseJson<{ kind?: string; media?: MediaMeta }>(group.contentJson, {})
   const isAudioGroup = content.kind === 'audio'
 
   return (
     <section className="listening-part" aria-label={`${part.title} questions`}>
-      {isAudioGroup && <AudioController media={content.media} disabled={disabled} partTitle={part.title} />}
+      {isAudioGroup && <AudioController media={content.media} disabled={disabled} partTitle={part.title} onPlaybackChange={onPlaybackChange} />}
       {isTableCompletionGroup(group) ? (
         <TableCompletionGroup group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
       ) : isMatchingGroup(group) ? (
@@ -64,9 +107,18 @@ function PartBlock({ part, group, answers, reviewFlags, disabled, onAnswer, onRe
           <h2>{group.title}</h2>
           <p className="instructions">{group.instructions}</p>
           {group.questions.map((question) => (
-            <article key={question.id} className="reading-question">
+            <article
+              key={question.id}
+              ref={(element) => { registerQuestionRef(question.id, element) }}
+              className={`reading-question${currentQuestionId === question.id ? ' current' : ''}`}
+              onFocusCapture={() => onCurrentQuestion(question.id)}
+            >
               <div className="question-heading">
                 <span className="question-number">{question.number}</span>
+                <button className={`flag-button${reviewFlags[question.id] ? ' flagged' : ''}`} onClick={() => onReview(question.id, !reviewFlags[question.id])} title={reviewFlags[question.id] ? 'Remove review flag' : 'Mark for review'} aria-pressed={Boolean(reviewFlags[question.id])}>
+                  {reviewFlags[question.id] ? <FlagOff size={17} aria-hidden="true" /> : <Flag size={17} aria-hidden="true" />}
+                  {reviewFlags[question.id] ? 'Flagged' : 'Review'}
+                </button>
               </div>
               <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
             </article>
@@ -77,13 +129,14 @@ function PartBlock({ part, group, answers, reviewFlags, disabled, onAnswer, onRe
   )
 }
 
-function AudioController({ media, disabled, partTitle }: { media?: MediaMeta; disabled: boolean; partTitle: string }) {
+function AudioController({ media, disabled, partTitle, onPlaybackChange }: { media?: MediaMeta; disabled: boolean; partTitle: string; onPlaybackChange?: (playing: boolean, title: string) => void }) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(1)
   const [error, setError] = useState('')
+  const trackTitle = media?.title ?? partTitle
 
   useEffect(() => {
     const audio = audioRef.current
@@ -109,6 +162,12 @@ function AudioController({ media, disabled, partTitle }: { media?: MediaMeta; di
       audio.removeEventListener('error', handleError)
     }
   }, [])
+
+  useEffect(() => {
+    if (!onPlaybackChange) return
+    onPlaybackChange(playing, playing ? trackTitle : '')
+    return () => { onPlaybackChange(false, '') }
+  }, [playing, trackTitle, onPlaybackChange])
 
   if (!media?.url) {
     return <div className="audio-controller audio-missing">No audio is available for {partTitle}.</div>
@@ -150,9 +209,10 @@ function AudioController({ media, disabled, partTitle }: { media?: MediaMeta; di
           {playing ? <Pause size={22} aria-hidden="true" /> : <Play size={22} aria-hidden="true" />}
         </button>
         <div className="audio-info">
-          <strong>{media.title ?? partTitle}</strong>
+          <strong>{trackTitle}</strong>
           <span className="audio-time">{formatAudioTime(position)} / {formatAudioTime(duration)}</span>
         </div>
+        {playing && !allowPause && <span className="audio-live-badge" role="status">Audio is playing</span>}
         <button type="button" className="audio-replay" onClick={replay} disabled={disabled || !allowReplay} title={allowReplay ? 'Replay from the start' : 'Replay is not allowed in this test'} aria-label="Replay audio from the start">
           <RotateCcw size={17} aria-hidden="true" />
         </button>
@@ -192,6 +252,10 @@ function AudioController({ media, disabled, partTitle }: { media?: MediaMeta; di
       {error && <p className="audio-error" role="alert">{error}</p>}
     </div>
   )
+}
+
+function getPartQuestions(part: Part | undefined) {
+  return part?.questionGroups.flatMap((group) => group.questions) ?? []
 }
 
 function formatAudioTime(seconds: number) {
