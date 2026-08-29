@@ -75,6 +75,21 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [x] `ADM-006` `DONE` Add Admin SPA user management page, account self-service password change, and logout.
 - [x] `ADM-007` `DONE` PostgreSQL integration suite passes (19/19) including role boundaries, immediate token revocation on deactivation/password reset, self-deactivation guard, and migration `AddAdminRolesAndTokenRevocation` apply.
 
+## Phase 6 - Full Skill Coverage
+
+- [x] `CAT-006` `DONE` Optional candidate-facing images on question groups and questions (`image { url, alt }` in JSONB; no migration). Publication rejects a figure without alt text. A group-level figure overrides one inherited from its part.
+- [x] `CAT-007` `DONE` Multi-skill import: a source may carry a `sections` array of Reading/Writing/Listening; the legacy top-level `passages` shape still imports as Reading.
+- [x] `CAT-008` `DONE` `multiple-select` source type maps to `QuestionType.MultipleSelect`; the source `accepted_answers` list becomes the single correct combination and `maxSelections` reaches the renderer.
+- [x] `CAT-009` `DONE` Question groups are ordered for display by their lowest question number. Ordering by `Id` had shown groups out of order to candidates. `ComputeContentHash` still orders by `Id`, so published content hashes are unchanged.
+- [x] `ADM-008` `DONE` Admin can delete a Draft exam version; Published versions return 403.
+- [x] `ADM-009` `DONE` Admin exam builder covers Reading, Writing and Listening, with image and word-bank fields.
+- [x] `WEB-016` `DONE` Candidate answers are `string | string[]`; MultipleSelect renders Inspera-style checkboxes that lock at the allowed count.
+- [x] `WEB-017` `DONE` Post-submission review shows the candidate's own answer and a correct/incorrect mark. Correct answers are never shown.
+- [x] `WEB-018` `DONE` Launcher lists every published exam (previously only the first) and adds a Full test mode.
+- [x] `WEB-019` `DONE` One audio player per Listening part; it had previously rendered once per question group.
+- [x] `SCORE-005` `DONE` Writing marking: `scoring.writing_submissions`, an admin marking queue, four-criteria or single-band marking, and a `WritingMarked` event consumed by Report. Task 2 is weighted double.
+- [x] `ATT-008` `DONE` `attempt.test_sessions` sequences Listening -> Reading -> Writing as one sitting. Each section stays an ordinary attempt with its own deadline and submission, so timer and submit semantics are unchanged. Advancing is refused while the current section still accepts answers.
+
 ## Phase 5 - Resilience and Production Hardening
 
 - [x] `REL-001` `DONE` Test submit/deadline/answer race conditions (parallel submits one submission; parallel same-sequence mutations one Accepted; late mutation after submit rejected).

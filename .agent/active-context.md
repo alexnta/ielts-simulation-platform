@@ -5,9 +5,9 @@
 - Memory layer: initialized and current.
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
 - Workspace baseline: Git repository, `backend/backend.slnx`, one .NET API host with bounded modules, React SPA, local dependency compose plus a full-stack Docker compose profile, and CI workflow.
-- Current phase: Phases 3/4/4A complete; Phase 5 hardening partially complete (REL-001/004/006 done, REL-003/005/007/008 remain).
-- Current sprint: UI alignment with real CD IELTS (Inspera) done; next are Writing evaluation policy, load testing, and listening audio content.
-- Last updated: 2026-08-27.
+- Current phase: Phase 6 (full skill coverage) complete; Phase 5 hardening still has REL-003/005/007/008 open.
+- Current sprint: Reading, Listening and Writing all runnable end to end; next are load testing, real Listening content beyond Cambridge 16 Test 1, and candidate accounts/history.
+- Last updated: 2026-08-29.
 
 ## Confirmed Baseline
 
@@ -36,7 +36,33 @@
 
 ## Last Session Summary
 
-Aligned the candidate SPA with the real CD IELTS (Inspera) interface, frontend-only with no backend/contract/migration changes: removed the dark right sidebar in favor of an Inspera-style fixed bottom question bar (part-grouped, answered/current/flagged states) shared by Reading/Listening/Writing; flat white top bar with centered large timer warning red at 5:00 and escalating at 2:00, plus Save/Exit/Submit and a pulsing "Audio is playing" indicator during Listening; draggable keyboard-accessible split panes for Reading and Writing with localStorage-persisted ratio; click-again/Space deselect for radio answers (empty string accepted by the mutation contract); word count moved into the Writing editor statusbar; WEB-007 highlight engine (selection → popover → mark, text-quote anchors, click/Enter removes) and notes panel, both client-only in a new `ielts-annotations` IndexedDB store surviving refresh. Practice-tool decisions recorded: no copy/paste or Ctrl+F blocking; annotations stay client-side. Verified with Playwright E2E through the Docker nginx edge (34/34 checks) plus lint/build/tsc. Docker full stack (`ielts-fullstack`) was rebuilt and left running.
+Deployed to the operator's VPS and completed full three-skill coverage.
+
+Content: three Cambridge Reading tests (40 questions each) and Cambridge 16 Test 1 Listening
+(40 questions, four real audio parts plus the site-plan figure) are imported and published.
+Audio and figures are served from a host bind mount (`IELTS_MEDIA_ROOT`), so adding a recording
+needs no image rebuild.
+
+Platform: optional images on groups and questions; multi-skill import; `multiple-select`;
+candidate answers widened to `string | string[]`; post-submission review that shows the
+candidate's answer and a right/wrong mark but never the key; a launcher listing every exam plus
+a Full test mode; Writing marking (queue, four-criteria or single band, `WritingMarked` to
+Report, Task 2 weighted double); and `attempt.test_sessions` sequencing a three-skill sitting
+without touching timer or submit semantics.
+
+Four defects were found and fixed while testing: question groups displayed out of order
+(ordering by `Id`) which affected all three published Reading tests; a figure missing alt text
+still published because the importer defaulted the alt; the Writing mark document was stored in
+PascalCase while the rest of the report is camelCase; and a Listening part rendered one audio
+player per question group. A first attempt at the ordering fix used a helper EF could not
+translate and returned 500 in production before being corrected.
+
+Verification: a 20-check regression suite passes (catalog, group ordering, Reading grading
+28/40, Listening grading 32/40 with audio/figure/multi-select, full-test sequencing including
+the guard against skipping a live section, Writing marking in both modes with validation and
+auth, and media content types). Browser checks with Playwright confirmed the marking screen,
+the Inspera-style multi-select lock, one audio player per part, and the figure appearing only
+on its own question group.
 
 ## Next Session Startup
 
@@ -48,7 +74,12 @@ Aligned the candidate SPA with the real CD IELTS (Inspera) interface, frontend-o
 
 ### Next actions
 
-1. Replace the placeholder Listening audio with real practice recordings and confirm the media policy flags against product decisions.
-2. Decide the Writing evaluation policy (manual review queue vs. external grader contract) and wire `PendingManual` outcomes into an admin review surface.
-3. Schedule REL-003 load testing (k6/NBomber) against the Docker stack and define SLOs.
-4. Optional UI polish: visual diff against reference Inspera screenshots (screenshots from this session are in `/tmp/opencode/ui-verify/`), radio-deselect audit for table/summary renderers, and a keyboard-only navigation pass over the bottom bar.
+1. Build the remaining Cambridge 16 Listening tests (audio for Tests 2-4 is already staged in
+   `~/ielts-content/media/cam16`); Test 1 is the worked example to copy.
+2. Decide on candidate accounts and score history. Attempts are still anonymous, so a learner
+   loses their history when browser storage is cleared.
+3. Serve the deployment over HTTPS behind a name before anyone outside the VPS uses it; the
+   admin password currently crosses the network in clear text on port 8090.
+4. Resolve the Cambridge licensing question in `docs/content-attribution.md` before this
+   deployment is shown to anyone beyond the class.
+5. REL-003 load testing and REL-007 dashboards remain open from Phase 5.
