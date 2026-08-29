@@ -30,3 +30,6 @@ local-*.md
 
 # Browser automation artifacts
 .playwright-mcp/
+
+# Java build artifacts
+target/
