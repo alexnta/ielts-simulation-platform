@@ -1,4 +1,4 @@
-package com.ielts.admin.domain;
+package com.ielts.security;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -7,7 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-class AdminPasswordHasherTests {
+class PasswordHasherTests {
 
     /**
      * Written by the .NET host's PBKDF2 implementation for the seed account, taken
@@ -22,34 +22,34 @@ class AdminPasswordHasherTests {
     @Test
     @DisplayName("verifies a hash written by the .NET host")
     void verifiesDotNetHash() {
-        assertTrue(AdminPasswordHasher.verify(HASH_FROM_DOTNET, PASSWORD_FOR_DOTNET_HASH));
+        assertTrue(PasswordHasher.verify(HASH_FROM_DOTNET, PASSWORD_FOR_DOTNET_HASH));
     }
 
     @Test
     @DisplayName("rejects the wrong password against a .NET hash")
     void rejectsWrongPasswordAgainstDotNetHash() {
-        assertFalse(AdminPasswordHasher.verify(HASH_FROM_DOTNET, "local-admin-passwordx"));
-        assertFalse(AdminPasswordHasher.verify(HASH_FROM_DOTNET, "Local-Admin-Password"));
+        assertFalse(PasswordHasher.verify(HASH_FROM_DOTNET, "local-admin-passwordx"));
+        assertFalse(PasswordHasher.verify(HASH_FROM_DOTNET, "Local-Admin-Password"));
     }
 
     @Test
     @DisplayName("round-trips its own hashes")
     void roundTripsOwnHash() {
-        String hash = AdminPasswordHasher.hash("a-perfectly-fine-password");
-        assertTrue(AdminPasswordHasher.verify(hash, "a-perfectly-fine-password"));
-        assertFalse(AdminPasswordHasher.verify(hash, "a-perfectly-fine-passwore"));
+        String hash = PasswordHasher.hash("a-perfectly-fine-password");
+        assertTrue(PasswordHasher.verify(hash, "a-perfectly-fine-password"));
+        assertFalse(PasswordHasher.verify(hash, "a-perfectly-fine-passwore"));
     }
 
     @Test
     @DisplayName("salts every hash, so the same password hashes differently")
     void saltsEveryHash() {
-        assertNotEquals(AdminPasswordHasher.hash("same-password-here"), AdminPasswordHasher.hash("same-password-here"));
+        assertNotEquals(PasswordHasher.hash("same-password-here"), PasswordHasher.hash("same-password-here"));
     }
 
     @Test
     @DisplayName("writes the v1.iterations.salt.hash format")
     void writesExpectedFormat() {
-        String[] parts = AdminPasswordHasher.hash("another-password-x").split("\\.");
+        String[] parts = PasswordHasher.hash("another-password-x").split("\\.");
         org.junit.jupiter.api.Assertions.assertEquals(4, parts.length);
         org.junit.jupiter.api.Assertions.assertEquals("v1", parts[0]);
         org.junit.jupiter.api.Assertions.assertEquals("100000", parts[1]);
@@ -58,12 +58,12 @@ class AdminPasswordHasherTests {
     @Test
     @DisplayName("rejects malformed stored hashes instead of throwing")
     void rejectsMalformedHashes() {
-        assertFalse(AdminPasswordHasher.verify(null, "password-1234"));
-        assertFalse(AdminPasswordHasher.verify("", "password-1234"));
-        assertFalse(AdminPasswordHasher.verify("v2.100000.aaaa.bbbb", "password-1234"));
-        assertFalse(AdminPasswordHasher.verify("v1.notanumber.aaaa.bbbb", "password-1234"));
-        assertFalse(AdminPasswordHasher.verify("v1.0.aaaa.bbbb", "password-1234"));
-        assertFalse(AdminPasswordHasher.verify("v1.100000.!!!notbase64!!!.bbbb", "password-1234"));
-        assertFalse(AdminPasswordHasher.verify("v1.100000.aaaa", "password-1234"));
+        assertFalse(PasswordHasher.verify(null, "password-1234"));
+        assertFalse(PasswordHasher.verify("", "password-1234"));
+        assertFalse(PasswordHasher.verify("v2.100000.aaaa.bbbb", "password-1234"));
+        assertFalse(PasswordHasher.verify("v1.notanumber.aaaa.bbbb", "password-1234"));
+        assertFalse(PasswordHasher.verify("v1.0.aaaa.bbbb", "password-1234"));
+        assertFalse(PasswordHasher.verify("v1.100000.!!!notbase64!!!.bbbb", "password-1234"));
+        assertFalse(PasswordHasher.verify("v1.100000.aaaa", "password-1234"));
     }
 }

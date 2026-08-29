@@ -18,6 +18,10 @@
             <artifactId>ielts-contracts</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.ielts</groupId>
+            <artifactId>ielts-security</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.jsonwebtoken</groupId>
             <artifactId>jjwt-api</artifactId>
         </dependency>

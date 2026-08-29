@@ -9,6 +9,15 @@ import { ReviewView, type ReviewOutcome } from './ReviewView'
 import { ExamImage } from './ExamImage'
 import { SkillLauncher, type LauncherMode } from './SkillLauncher'
 import { AdminApp } from './admin/AdminApp'
+import { AttemptHistory } from './AttemptHistory'
+import { CandidateAccountPanel } from './CandidateAccountPanel'
+import {
+  candidateProfile as storedCandidateProfile,
+  loadHistory,
+  withCandidateAuth,
+  type AttemptHistoryEntry,
+  type CandidateProfile,
+} from './candidateAuth'
 import type { AnswerValue, Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
 import { answerText, parseJson, readImage } from './examTypes'
 import { getQueuedMutationBatches, queueMutationBatch, removeQueuedMutationBatch, type PendingMutationBatch } from './indexedDbAttemptQueue'
@@ -105,10 +114,27 @@ function CandidateApp() {
   const [clientInstanceId] = useState(getClientInstanceId)
   const [reviewing, setReviewing] = useState<ReviewOutcome[] | null>(null)
   const [session, setSession] = useState<TestSessionView | null>(null)
+  const [candidate, setCandidate] = useState<CandidateProfile | null>(() => storedCandidateProfile())
+  const [history, setHistory] = useState<AttemptHistoryEntry[]>([])
   const api = import.meta.env.VITE_API_URL ?? ''
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
   const saveChangesFromEffect = useEffectEvent(saveChanges)
   const resumeAttemptFromOnlineEvent = useEffectEvent(resumeAttempt)
+
+  // Reloaded when the signed-in candidate changes and each time the launcher is
+  // shown again, so a test just finished appears without a page refresh.
+  useEffect(() => {
+    // Nothing to load while sitting a test, or while nobody is signed in. The
+    // stale list is not cleared here because nothing renders it in either case.
+    if (!candidate || attempt) return
+    let cancelled = false
+    void loadHistory().then((entries) => {
+      if (cancelled) return
+      if (entries === null) { setCandidate(null); return }
+      setHistory(entries)
+    })
+    return () => { cancelled = true }
+  }, [candidate, attempt])
 
   useEffect(() => {
     void fetch(`${api}/api/catalog/exams`)
@@ -215,7 +241,9 @@ function CandidateApp() {
     setMessage(`Creating ${skill} attempt...`)
     try {
       const createResponse = await fetch(`${api}/api/attempts`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        // Signed in or not: the header is simply absent when nobody is, and the
+        // attempt is then kept against nobody.
+        method: 'POST', headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: candidateName || null, sectionType: skill }),
       })
       if (!createResponse.ok) throw new Error('Create failed')
@@ -239,7 +267,7 @@ function CandidateApp() {
     setMessage('Preparing your full test...')
     try {
       const response = await fetch(`${api}/api/test-sessions`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: candidateName || null, sections }),
       })
       if (!response.ok) throw new Error('Session failed')
@@ -422,7 +450,32 @@ function CandidateApp() {
     setMessage('Choose a skill to begin.')
   }
 
-  if (!attempt) return <SkillLauncher exams={exams} candidateName={candidateName} selectedSkill={selectedSkill} busy={busy} message={message} onCandidateNameChange={setCandidateName} onSelectSkill={setSelectedSkill} onStart={(exam, skill) => void startExam(exam, skill)} onStartFullTest={(exam, sections) => void startFullTest(exam, sections)} />
+  if (!attempt) {
+    return (
+      <>
+        <CandidateAccountPanel profile={candidate} onChange={setCandidate} />
+        <SkillLauncher
+          exams={exams}
+          candidateName={candidate?.displayName ?? candidateName}
+          candidateNameLocked={Boolean(candidate)}
+          selectedSkill={selectedSkill}
+          busy={busy}
+          message={message}
+          onCandidateNameChange={setCandidateName}
+          onSelectSkill={setSelectedSkill}
+          onStart={(exam, skill) => void startExam(exam, skill)}
+          onStartFullTest={(exam, sections) => void startFullTest(exam, sections)}
+        />
+        {candidate && (
+          <AttemptHistory
+            entries={history}
+            exams={exams}
+            onOpenResult={(attemptId) => void resumeAttempt(attemptId)}
+          />
+        )}
+      </>
+    )
+  }
 
   // Between sections of a full test the score is not shown; results come after the last section.
   const midSession = Boolean(session) && session!.currentIndex + 1 < session!.sections.length

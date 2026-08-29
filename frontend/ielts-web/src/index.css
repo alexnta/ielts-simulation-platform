@@ -2671,3 +2671,193 @@ input:focus-visible {
   background: #eef4fd; border: 1px solid #cfe0fa; border-radius: 6px;
 }
 .session-next p { margin: 0; font-size: 0.95rem; }
+
+/* Candidate account and history
+   ------------------------------------------------------------------ */
+
+/* Sits above the skill launcher and stays quiet: an account is optional, and
+   the strip should read as an offer rather than a gate. */
+.candidate-account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: 1080px;
+  margin: 16px auto 0;
+  padding: 10px 16px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  background: #ffffff;
+  font-size: 0.88rem;
+}
+
+.candidate-account[data-signed-in='true'] {
+  border-color: #cfe0cf;
+  background: #f4faf4;
+}
+
+.candidate-account-name {
+  color: #4a5560;
+}
+
+.candidate-account-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #a12631;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.candidate-account-link:hover {
+  color: #7d1d26;
+}
+
+.candidate-account-form {
+  display: block;
+  max-width: 420px;
+  margin: 16px auto 0;
+  padding: 18px 20px;
+}
+
+.candidate-account-form label {
+  display: block;
+  margin: 12px 0 4px;
+  font-weight: 600;
+  color: #33404d;
+}
+
+.candidate-account-form input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #c8cfd6;
+  border-radius: 4px;
+}
+
+.candidate-account-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid #e2e6ea;
+  padding-bottom: 8px;
+}
+
+.candidate-account-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: #4a5560;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.candidate-account-tabs button.is-active {
+  border-color: #dfe3e8;
+  background: #f4f6f8;
+  color: #20252b;
+  font-weight: 600;
+}
+
+.candidate-account-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.candidate-account-hint {
+  margin: 4px 0 0;
+  color: #6b7681;
+  font-size: 0.82rem;
+}
+
+.attempt-history {
+  max-width: 1080px;
+  margin: 24px auto 40px;
+  padding: 18px 20px;
+  border: 1px solid #dfe3e8;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.attempt-history h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 1.05rem;
+}
+
+.attempt-history-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.attempt-history-table th,
+.attempt-history-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid #eceff2;
+}
+
+.attempt-history-table th {
+  color: #6b7681;
+  font-weight: 600;
+}
+
+.attempt-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.attempt-status-submitted {
+  background: #e7f3e8;
+  color: #2f6b36;
+}
+
+.attempt-status-inprogress {
+  background: #fdf2dc;
+  color: #8a5b12;
+}
+
+.attempt-status-created,
+.attempt-status-expired {
+  background: #eef1f4;
+  color: #5a6672;
+}
+
+@media (max-width: 640px) {
+  .candidate-account {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  /* The exam name carries the row on a phone; the rest is detail. */
+  .attempt-history-table th:nth-child(2),
+  .attempt-history-table td:nth-child(2) {
+    max-width: 40vw;
+  }
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

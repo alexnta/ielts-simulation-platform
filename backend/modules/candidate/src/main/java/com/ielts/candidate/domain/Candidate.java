@@ -1,0 +1,130 @@
+package com.ielts.candidate.domain;
+
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.PostLoad;
+import jakarta.persistence.PostPersist;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Locale;
+import java.util.UUID;
+import org.springframework.data.domain.Persistable;
+
+/**
+ * Someone who sits the tests. Deliberately a separate table from the staff
+ * accounts: they are different populations with different powers, and sharing
+ * one table would make any mistake in role handling a way into the console.
+ */
+@Entity
+@Table(name = "candidates", schema = "candidate")
+public class Candidate implements Persistable<UUID> {
+
+    @Transient
+    private boolean newRecord;
+
+    @Id
+    @Column(name = "id", nullable = false)
+    private UUID id;
+
+    @Column(name = "email", nullable = false, length = 256)
+    private String email;
+
+    @Column(name = "display_name", nullable = false, length = 200)
+    private String displayName;
+
+    @Column(name = "password_hash", nullable = false, length = 512)
+    private String passwordHash;
+
+    @Column(name = "is_active", nullable = false)
+    private boolean active = true;
+
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
+    @Column(name = "created_at", nullable = false)
+    private OffsetDateTime createdAt = OffsetDateTime.now(ZoneOffset.UTC);
+
+    @Column(name = "last_login_at")
+    private OffsetDateTime lastLoginAt;
+
+    protected Candidate() {
+    }
+
+    public Candidate(UUID id, String email, String displayName, String passwordHash) {
+        this.id = id;
+        this.newRecord = true;
+        this.email = normalizeEmail(email);
+        this.displayName = displayName.trim();
+        this.passwordHash = passwordHash;
+    }
+
+    /** The one place email normalisation lives: trim, then upper-case. */
+    public static String normalizeEmail(String email) {
+        return email.trim().toUpperCase(Locale.ROOT);
+    }
+
+    public void recordLogin(OffsetDateTime loggedInAt) {
+        this.lastLoginAt = loggedInAt;
+    }
+
+    /**
+     * Replaces the password and bumps the token version, so anything already
+     * signed in with the old password is signed out rather than left running
+     * until the token expires.
+     */
+    public void changePassword(String passwordHash) {
+        this.passwordHash = passwordHash;
+        this.tokenVersion++;
+    }
+
+    public void rename(String displayName) {
+        this.displayName = displayName.trim();
+    }
+
+    @Override
+    public UUID getId() {
+        return id;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public String getPasswordHash() {
+        return passwordHash;
+    }
+
+    public boolean isActive() {
+        return active;
+    }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
+    }
+
+    public OffsetDateTime getLastLoginAt() {
+        return lastLoginAt;
+    }
+
+    @Override
+    public boolean isNew() {
+        return newRecord;
+    }
+
+    @PostPersist
+    @PostLoad
+    void markNotNew() {
+        this.newRecord = false;
+    }
+}

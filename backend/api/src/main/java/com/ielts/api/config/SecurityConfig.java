@@ -1,6 +1,7 @@
 package com.ielts.api.config;
 
 import com.ielts.admin.infrastructure.AdminJwtAuthenticationFilter;
+import com.ielts.candidate.infrastructure.CandidateJwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
@@ -28,8 +29,10 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, AdminJwtAuthenticationFilter jwtFilter)
-            throws Exception {
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            AdminJwtAuthenticationFilter adminTokens,
+            CandidateJwtAuthenticationFilter candidateTokens) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
@@ -38,7 +41,10 @@ public class SecurityConfig {
                 // guards the admin endpoints, so a missing annotation cannot be
                 // masked by a broad path rule here.
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-                .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+                // Two audiences, one chain. Each filter ignores a token addressed
+                // to the other, so a candidate token can never authenticate as staff.
+                .addFilterBefore(adminTokens, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(candidateTokens, UsernamePasswordAuthenticationFilter.class)
                 // Answer with a bare status and no body, as the .NET host does. The
                 // container default would forward to /error and return a body whose
                 // "error" field means something else entirely to the SPA.

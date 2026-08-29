@@ -1,15 +1,21 @@
 # Dependencies first: they change far less often than the source, so a code-only
 # edit reuses this layer instead of re-resolving the whole tree.
+#
+# Every module's pom is listed by hand because the classic builder cannot copy a
+# glob across directories. Adding a module means adding a line here; forgetting
+# breaks the build with "Child module ... does not exist".
 FROM maven:3.9-eclipse-temurin-25 AS deps
 WORKDIR /src
 COPY backend/pom.xml ./
 COPY backend/buildingblocks/contracts/pom.xml buildingblocks/contracts/
 COPY backend/buildingblocks/outbox/pom.xml buildingblocks/outbox/
+COPY backend/buildingblocks/security/pom.xml buildingblocks/security/
 COPY backend/modules/catalog/pom.xml modules/catalog/
 COPY backend/modules/attempt/pom.xml modules/attempt/
 COPY backend/modules/scoring/pom.xml modules/scoring/
 COPY backend/modules/report/pom.xml modules/report/
 COPY backend/modules/admin/pom.xml modules/admin/
+COPY backend/modules/candidate/pom.xml modules/candidate/
 COPY backend/api/pom.xml api/
 RUN mvn -B -q dependency:go-offline -DskipTests
 

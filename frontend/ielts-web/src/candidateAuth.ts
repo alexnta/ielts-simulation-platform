@@ -1,0 +1,136 @@
+const api = import.meta.env.VITE_API_URL ?? ''
+const TOKEN_KEY = 'ielts-candidate-token'
+const PROFILE_KEY = 'ielts-candidate-profile'
+
+export type CandidateProfile = {
+  candidateId: string
+  email: string
+  displayName: string
+  createdAt: string
+  lastLoginAt: string | null
+}
+
+export type AttemptHistoryEntry = {
+  attemptId: string
+  examId: string
+  examVersionId: string
+  sectionType: string
+  status: string
+  createdAt: string
+  startedAtUtc: string | null
+  submittedAtUtc: string | null
+  testSessionId: string | null
+}
+
+/**
+ * Signing in is optional. Everything below returns null rather than throwing
+ * when nobody is signed in, because a walk-in candidate must keep working
+ * exactly as before.
+ */
+export function candidateToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function candidateProfile(): CandidateProfile | null {
+  try {
+    const raw = localStorage.getItem(PROFILE_KEY)
+    return raw ? JSON.parse(raw) as CandidateProfile : null
+  } catch {
+    return null
+  }
+}
+
+function store(token: string, profile: CandidateProfile) {
+  try {
+    localStorage.setItem(TOKEN_KEY, token)
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(profile))
+  } catch {
+    // A browser refusing storage is a reason to stay signed in for this tab only,
+    // not a reason to fail the sign-in.
+  }
+}
+
+export function signOutCandidate() {
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(PROFILE_KEY)
+  } catch {
+    // Nothing to clear.
+  }
+}
+
+/** Adds the bearer header when signed in, and nothing at all when not. */
+export function withCandidateAuth(headers: Record<string, string> = {}): Record<string, string> {
+  const token = candidateToken()
+  return token ? { ...headers, Authorization: `Bearer ${token}` } : headers
+}
+
+type Failure = { ok: false; error: string }
+type SignedIn = { ok: true; profile: CandidateProfile }
+
+async function readError(response: Response, fallback: string): Promise<string> {
+  try {
+    const body = await response.json() as { error?: string }
+    return body.error ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
+export async function signIn(email: string, password: string): Promise<SignedIn | Failure> {
+  try {
+    const response = await fetch(`${api}/api/candidates/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password }),
+    })
+    if (!response.ok) {
+      return { ok: false, error: await readError(response, `Sign-in failed (${response.status}).`) }
+    }
+    const result = await response.json() as { token: string; candidate: CandidateProfile }
+    store(result.token, result.candidate)
+    return { ok: true, profile: result.candidate }
+  } catch {
+    return { ok: false, error: 'Cannot reach the server.' }
+  }
+}
+
+export async function register(
+  email: string, displayName: string, password: string,
+): Promise<SignedIn | Failure> {
+  try {
+    const response = await fetch(`${api}/api/candidates/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, displayName, password }),
+    })
+    if (!response.ok) {
+      return { ok: false, error: await readError(response, `Could not create the account (${response.status}).`) }
+    }
+    // Registering does not sign you in; signing in is what issues the token.
+    return await signIn(email, password)
+  } catch {
+    return { ok: false, error: 'Cannot reach the server.' }
+  }
+}
+
+export async function loadHistory(): Promise<AttemptHistoryEntry[] | null> {
+  if (!candidateToken()) return null
+  try {
+    const response = await fetch(`${api}/api/attempts/mine`, { headers: withCandidateAuth() })
+    if (response.status === 401) {
+      // The token was rejected — a password change elsewhere, or an expiry.
+      signOutCandidate()
+      return null
+    }
+    if (!response.ok) return null
+    const body = await response.json() as { attempts: AttemptHistoryEntry[] }
+    return body.attempts
+  } catch {
+    return null
+  }
+}

@@ -114,6 +114,17 @@ Answer keys live in a server-only `answer_key_json` column. They never appear in
 snapshot, a score report or the post-submission review, which shows only whether each answer
 was right.
 
+## Candidate accounts
+
+An account is optional. Anyone can sit a test without one and it works exactly as before; an
+account only means the attempt is kept, so the candidate can come back to `Your tests` and open
+the result again.
+
+Accounts live in their own `candidate` schema with their own signing key and their own token
+audience, separate from the staff accounts in `admin`. A candidate token opens nothing in the
+console and a staff token is not a candidate — both directions are covered by tests. Set
+`CANDIDATE_JWT_SECRET_KEY` (at least 32 characters) or candidate sign-in cannot issue a token.
+
 ## Writing marking
 
 Submitted essays queue at `/admin/marking`. A marker records either the four IELTS criteria —
@@ -157,7 +168,15 @@ Docker. Without it, run the unit tests alone: `./mvnw test -pl modules/catalog,m
 
 Flyway runs the migrations on startup. Each module owns its own under
 `modules/<name>/src/main/resources/db/migration`, numbered in its own range (1xx catalog,
-2xx attempt, 3xx scoring, 4xx report, 5xx admin) so two modules cannot collide on a version.
+2xx attempt, 3xx scoring, 4xx report, 5xx admin, 6xx candidate) so two modules cannot collide
+on a version.
+
+Because of those ranges, a new migration in an early range arrives after later ranges have
+already run, so `out-of-order` is on. That is safe here and only here: modules own separate
+schemas and no migration touches another module's tables, so their relative order carries no
+meaning. Order still holds strictly within a module. Two rules follow — **never edit a
+migration that has run** (the checksum is what Flyway validates against), and a module added
+later brings its own `CREATE SCHEMA` rather than amending `V001`.
 
 Observability is off unless asked for: the image carries the OpenTelemetry Java agent but starts
 it disabled. Set `OTEL_JAVAAGENT_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` to turn it on.

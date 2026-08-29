@@ -1,6 +1,6 @@
 package com.ielts.admin.infrastructure;
 
-import com.ielts.admin.domain.AdminPasswordHasher;
+import com.ielts.security.PasswordHasher;
 import com.ielts.admin.domain.AdminUser;
 import java.util.UUID;
 import org.springframework.boot.ApplicationArguments;
@@ -35,6 +35,6 @@ public class AdminSeedRunner implements ApplicationRunner {
             return;
         }
 
-        users.save(new AdminUser(UUID.randomUUID(), normalizedEmail, AdminPasswordHasher.hash(password)));
+        users.save(new AdminUser(UUID.randomUUID(), normalizedEmail, PasswordHasher.hash(password)));
     }
 }

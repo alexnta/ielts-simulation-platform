@@ -1,6 +1,6 @@
 package com.ielts.admin.infrastructure;
 
-import com.ielts.admin.domain.AdminPasswordHasher;
+import com.ielts.security.PasswordHasher;
 import com.ielts.admin.domain.AdminUser;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -33,7 +33,7 @@ public class AdminAuthService {
         // One branch for "no such user", "deactivated" and "wrong password", so the
         // response never tells a caller which of the three it was.
         if (found.isEmpty() || !found.get().isActive()
-                || !AdminPasswordHasher.verify(found.get().getPasswordHash(), password)) {
+                || !PasswordHasher.verify(found.get().getPasswordHash(), password)) {
             return LoginResult.invalidCredentials();
         }
 
@@ -49,12 +49,12 @@ public class AdminAuthService {
     public LoginResult changeOwnPassword(UUID userId, String currentPassword, String newPassword) {
         Optional<AdminUser> found = users.findById(userId);
         if (found.isEmpty() || !found.get().isActive()
-                || !AdminPasswordHasher.verify(found.get().getPasswordHash(), currentPassword)) {
+                || !PasswordHasher.verify(found.get().getPasswordHash(), currentPassword)) {
             return LoginResult.invalidCredentials();
         }
 
         AdminUser user = found.get();
-        user.changePassword(AdminPasswordHasher.hash(newPassword));
+        user.changePassword(PasswordHasher.hash(newPassword));
         users.save(user);
         return new LoginResult(true, null, null, null);
     }

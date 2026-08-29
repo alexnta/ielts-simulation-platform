@@ -1,6 +1,7 @@
 package com.ielts.attempt.infrastructure;
 
 import com.ielts.attempt.domain.Attempt;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -16,4 +17,6 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
      */
     @Query(value = "SELECT * FROM attempt.attempts WHERE id = :id FOR UPDATE", nativeQuery = true)
     Optional<Attempt> findByIdForUpdate(@Param("id") UUID id);
+
+    List<Attempt> findByCandidateIdOrderByCreatedAtDesc(UUID candidateId);
 }

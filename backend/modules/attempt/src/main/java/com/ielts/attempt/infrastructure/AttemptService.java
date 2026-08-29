@@ -9,6 +9,7 @@ import com.ielts.attempt.domain.AttemptMutations.SubmissionResult;
 import com.ielts.attempt.domain.AttemptOutboxMessage;
 import com.ielts.attempt.domain.AttemptStatus;
 import com.ielts.attempt.infrastructure.AttemptViews.AnswerBatchResult;
+import com.ielts.attempt.infrastructure.AttemptViews.AttemptHistoryEntry;
 import com.ielts.attempt.infrastructure.AttemptViews.AttemptView;
 import com.ielts.attempt.infrastructure.AttemptViews.CreateAttemptCommand;
 import com.ielts.attempt.infrastructure.AttemptViews.SaveAnswersCommand;
@@ -108,8 +109,28 @@ public class AttemptService {
 
         Attempt attempt = Attempt.create(
                 command.candidateName(), snapshot, sectionType, OffsetDateTime.now(ZoneOffset.UTC));
+        if (command.candidateId() != null) {
+            attempt.attachToCandidate(command.candidateId());
+        }
         attempts.save(attempt);
         return Optional.of(toView(attempt, snapshot));
+    }
+
+    /** A candidate's own attempts, newest first. Never another candidate's. */
+    @Transactional(readOnly = true)
+    public List<AttemptHistoryEntry> history(UUID candidateId) {
+        return attempts.findByCandidateIdOrderByCreatedAtDesc(candidateId).stream()
+                .map(attempt -> new AttemptHistoryEntry(
+                        attempt.getId(),
+                        attempt.getExamId(),
+                        attempt.getExamVersionId(),
+                        attempt.getSectionType(),
+                        attempt.getStatus().displayName(),
+                        attempt.getCreatedAt(),
+                        attempt.getStartedAtUtc(),
+                        attempt.getSubmittedAtUtc(),
+                        attempt.getTestSessionId()))
+                .toList();
     }
 
     @Transactional

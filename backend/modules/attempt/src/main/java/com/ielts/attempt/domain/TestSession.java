@@ -54,6 +54,10 @@ public class TestSession implements Persistable<UUID> {
     @Column(name = "candidate_name", length = 200)
     private String candidateName;
 
+    /** The account sitting this session, when there is one. */
+    @Column(name = "candidate_id")
+    private UUID candidateId;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "section_order_json", nullable = false)
     private String sectionOrderJson = "[]";
@@ -176,6 +180,14 @@ public class TestSession implements Persistable<UUID> {
 
     public String getCandidateName() {
         return candidateName;
+    }
+
+    public UUID getCandidateId() {
+        return candidateId;
+    }
+
+    public void attachToCandidate(UUID candidateId) {
+        this.candidateId = candidateId;
     }
 
     public int getCurrentIndex() {

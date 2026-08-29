@@ -25,6 +25,8 @@ const fullTestOrder: Skill[] = ['Listening', 'Reading', 'Writing']
 type Props = {
   exams: ExamSummary[]
   candidateName: string
+  /** Signed in: the name comes from the account, so it is shown but not editable here. */
+  candidateNameLocked?: boolean
   selectedSkill: LauncherMode
   busy: boolean
   message: string
@@ -35,7 +37,7 @@ type Props = {
 }
 
 export function SkillLauncher({
-  exams, candidateName, selectedSkill, busy, message,
+  exams, candidateName, candidateNameLocked = false, selectedSkill, busy, message,
   onCandidateNameChange, onSelectSkill, onStart, onStartFullTest,
 }: Props) {
   const selected = skills.find((skill) => skill.name === selectedSkill) ?? skills[1]
@@ -66,7 +68,18 @@ export function SkillLauncher({
         </div>
         <label>
           Candidate display name <span>(optional)</span>
-          <input value={candidateName} onChange={(event) => onCandidateNameChange(event.target.value)} placeholder="Your name" />
+          <input
+            value={candidateName}
+            onChange={(event) => onCandidateNameChange(event.target.value)}
+            placeholder="Your name"
+            readOnly={candidateNameLocked}
+            aria-describedby={candidateNameLocked ? 'candidate-name-locked' : undefined}
+          />
+          {candidateNameLocked && (
+            <span id="candidate-name-locked" className="candidate-account-hint">
+              From your account. Change it in your account settings.
+            </span>
+          )}
         </label>
       </section>
 

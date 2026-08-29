@@ -27,11 +27,13 @@
     <modules>
         <module>buildingblocks/contracts</module>
         <module>buildingblocks/outbox</module>
+        <module>buildingblocks/security</module>
         <module>modules/catalog</module>
         <module>modules/attempt</module>
         <module>modules/scoring</module>
         <module>modules/report</module>
         <module>modules/admin</module>
+        <module>modules/candidate</module>
         <module>api</module>
     </modules>
 
@@ -45,6 +47,16 @@
             <dependency>
                 <groupId>com.ielts</groupId>
                 <artifactId>ielts-outbox</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.ielts</groupId>
+                <artifactId>ielts-security</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.ielts</groupId>
+                <artifactId>ielts-candidate</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

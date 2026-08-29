@@ -70,6 +70,14 @@ public class Attempt implements Persistable<UUID> {
     @Column(name = "test_session_id")
     private UUID testSessionId;
 
+    /**
+     * Whose attempt it is, when someone signed in to sit it. Null for an
+     * anonymous sitting, which stays supported: an account buys a history, it is
+     * not a condition of taking a test.
+     */
+    @Column(name = "candidate_id")
+    private UUID candidateId;
+
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "snapshot_json", nullable = false)
     private String snapshotJson = "{}";
@@ -143,6 +151,10 @@ public class Attempt implements Persistable<UUID> {
 
     public void attachToSession(UUID testSessionId) {
         this.testSessionId = testSessionId;
+    }
+
+    public void attachToCandidate(UUID candidateId) {
+        this.candidateId = candidateId;
     }
 
     public void start(OffsetDateTime now, int durationSeconds) {
@@ -346,6 +358,10 @@ public class Attempt implements Persistable<UUID> {
         return testSessionId;
     }
 
+    public UUID getCandidateId() {
+        return candidateId;
+    }
+
     public String getSnapshotJson() {
         return snapshotJson;
     }
@@ -368,6 +384,10 @@ public class Attempt implements Persistable<UUID> {
 
     public long getLastAcceptedSequence() {
         return lastAcceptedSequence;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public OffsetDateTime getStartedAtUtc() {

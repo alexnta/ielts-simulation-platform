@@ -14,7 +14,24 @@ public final class AttemptViews {
     private AttemptViews() {
     }
 
-    public record CreateAttemptCommand(UUID examId, UUID examVersionId, String candidateName, String sectionType) {
+    public record CreateAttemptCommand(
+            UUID examId, UUID examVersionId, String candidateName, String sectionType, UUID candidateId) {
+    }
+
+    /**
+     * One line of a candidate's history. Deliberately not the score: the report
+     * is the Report module's to give, and this stays a list of what was sat.
+     */
+    public record AttemptHistoryEntry(
+            UUID attemptId,
+            UUID examId,
+            UUID examVersionId,
+            String sectionType,
+            String status,
+            OffsetDateTime createdAt,
+            OffsetDateTime startedAtUtc,
+            OffsetDateTime submittedAtUtc,
+            UUID testSessionId) {
     }
 
     public record SaveAnswersCommand(

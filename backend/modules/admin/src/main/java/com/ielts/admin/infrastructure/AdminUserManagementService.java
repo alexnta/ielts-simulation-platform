@@ -1,6 +1,6 @@
 package com.ielts.admin.infrastructure;
 
-import com.ielts.admin.domain.AdminPasswordHasher;
+import com.ielts.security.PasswordHasher;
 import com.ielts.admin.domain.AdminRole;
 import com.ielts.admin.domain.AdminUser;
 import java.time.OffsetDateTime;
@@ -49,7 +49,7 @@ public class AdminUserManagementService {
                     "An account with email '" + email.trim() + "' already exists.");
         }
 
-        AdminUser user = new AdminUser(UUID.randomUUID(), normalizedEmail, AdminPasswordHasher.hash(password), role);
+        AdminUser user = new AdminUser(UUID.randomUUID(), normalizedEmail, PasswordHasher.hash(password), role);
         users.save(user);
         return new AdminUserResult("Created", null, toSummary(user));
     }
@@ -62,7 +62,7 @@ public class AdminUserManagementService {
         }
 
         AdminUser user = found.get();
-        user.changePassword(AdminPasswordHasher.hash(newPassword));
+        user.changePassword(PasswordHasher.hash(newPassword));
         users.save(user);
         return new AdminUserResult("Updated", null, toSummary(user));
     }

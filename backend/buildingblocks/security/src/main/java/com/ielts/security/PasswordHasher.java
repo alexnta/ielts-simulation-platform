@@ -1,4 +1,4 @@
-package com.ielts.admin.domain;
+package com.ielts.security;
 
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -9,13 +9,14 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /**
- * PBKDF2-SHA256 password hashing for admin accounts. Hash format:
+ * PBKDF2-SHA256 password hashing. Hash format:
  * v1.{iterations}.{base64Salt}.{base64Hash}. Verification is constant time.
  *
- * <p>The format is byte-compatible with the .NET implementation this was ported
- * from, so hashes written by either host verify under the other.
+ * <p>The format is byte-compatible with the .NET host this platform was ported
+ * from, so hashes already in the database still verify. Shared by every module
+ * that owns accounts, so staff and candidates are protected the same way.
  */
-public final class AdminPasswordHasher {
+public final class PasswordHasher {
 
     private static final int SALT_SIZE_BYTES = 16;
     private static final int KEY_SIZE_BYTES = 32;
@@ -25,7 +26,7 @@ public final class AdminPasswordHasher {
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private AdminPasswordHasher() {
+    private PasswordHasher() {
     }
 
     public static String hash(String password) {

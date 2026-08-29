@@ -11,12 +11,15 @@ import com.ielts.attempt.infrastructure.AttemptViews.SaveAnswersCommand;
 import com.ielts.attempt.infrastructure.AttemptViews.SubmitAttemptCommand;
 import com.ielts.attempt.infrastructure.AttemptViews.SubmitAttemptResult;
 import com.ielts.attempt.infrastructure.AttemptViews.TestSessionView;
+import com.ielts.attempt.infrastructure.AttemptViews.AttemptHistoryEntry;
 import com.ielts.attempt.infrastructure.TestSessionService;
+import com.ielts.contracts.CandidatePrincipal;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -53,6 +56,15 @@ public class AttemptController {
     public record SubmitAttemptRequest(String idempotencyKey) {
     }
 
+    public record HistoryResponse(List<AttemptHistoryEntry> attempts) {
+    }
+
+    private static UUID currentCandidateId(Authentication authentication) {
+        return authentication != null && authentication.getPrincipal() instanceof CandidatePrincipal principal
+                ? principal.candidateId()
+                : null;
+    }
+
     private final AttemptService attempts;
     private final TestSessionService sessions;
 
@@ -67,11 +79,27 @@ public class AttemptController {
     }
 
     @PostMapping("/api/attempts")
-    public ResponseEntity<AttemptView> create(@RequestBody CreateAttemptRequest request) {
+    public ResponseEntity<AttemptView> create(
+            @RequestBody CreateAttemptRequest request, Authentication authentication) {
+        // Signing in is optional. When someone has, the attempt is recorded
+        // against them so it shows up later in their history.
         return attempts.create(new CreateAttemptCommand(
-                        request.examId(), request.examVersionId(), request.candidateName(), request.sectionType()))
+                        request.examId(),
+                        request.examVersionId(),
+                        request.candidateName(),
+                        request.sectionType(),
+                        currentCandidateId(authentication)))
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    /** A candidate's own attempts. Requires an account, because it is a history. */
+    @GetMapping("/api/attempts/mine")
+    public ResponseEntity<HistoryResponse> mine(Authentication authentication) {
+        UUID candidateId = currentCandidateId(authentication);
+        return candidateId == null
+                ? ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+                : ResponseEntity.ok(new HistoryResponse(attempts.history(candidateId)));
     }
 
     @PostMapping("/api/attempts/{attemptId}/start")
@@ -134,9 +162,10 @@ public class AttemptController {
     }
 
     @PostMapping("/api/test-sessions")
-    public ResponseEntity<?> createSession(@RequestBody CreateTestSessionCommand command) {
+    public ResponseEntity<?> createSession(
+            @RequestBody CreateTestSessionCommand command, Authentication authentication) {
         try {
-            return sessions.create(command)
+            return sessions.create(command, currentCandidateId(authentication))
                     .<ResponseEntity<?>>map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.badRequest()
                             .body(new ErrorResponse("The exam version has none of the requested sections.")));

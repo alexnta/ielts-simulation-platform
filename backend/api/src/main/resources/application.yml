@@ -16,6 +16,13 @@ spring:
     enabled: true
     locations: classpath:db/migration
     schemas: public
+    # Modules number their migrations in their own range, so a new one in an
+    # early range (attempt, 2xx) necessarily arrives after later ranges
+    # (scoring 3xx, admin 5xx) have already run. That is not a real ordering
+    # problem: modules own separate schemas and no migration touches another
+    # module's tables, so their relative order carries no meaning. Order still
+    # holds strictly within a module, which is the order that matters.
+    out-of-order: true
 
   jpa:
     # Never let Hibernate touch the schema: it only checks that the mapping and
@@ -65,6 +72,13 @@ ielts:
     seed:
       email: ${ADMIN_SEED_EMAIL:}
       password: ${ADMIN_SEED_PASSWORD:}
+  candidate:
+    jwt:
+      # Its own key, so a leaked candidate token can never be replayed as staff
+      # even if the audience check were ever relaxed.
+      secret-key: ${CANDIDATE_JWT_SECRET_KEY:}
+      issuer: ielts-api
+      audience: ielts-candidate
 
 logging:
   level:

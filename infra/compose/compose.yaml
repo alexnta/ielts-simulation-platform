@@ -13,6 +13,7 @@ services:
       ADMIN_JWT_SECRET_KEY: ${ADMIN_JWT_SECRET_KEY:-local-compose-admin-jwt-secret-key-change-me-32ch}
       ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:-admin@ielts.local}
       ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:-local-admin-password}
+      CANDIDATE_JWT_SECRET_KEY: ${CANDIDATE_JWT_SECRET_KEY:-local-compose-candidate-jwt-secret-change-me-32ch}
     ports: ["8091:8080"]
     depends_on:
       postgres:

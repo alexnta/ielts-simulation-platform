@@ -43,7 +43,7 @@ public class TestSessionService {
     }
 
     @Transactional
-    public Optional<TestSessionView> create(CreateTestSessionCommand command) {
+    public Optional<TestSessionView> create(CreateTestSessionCommand command, UUID candidateId) {
         Optional<PublishedExamSnapshot> found =
                 snapshots.getPublishedExamSnapshot(command.examId(), command.examVersionId());
         if (found.isEmpty()) {
@@ -65,6 +65,9 @@ public class TestSessionService {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         TestSession session = TestSession.create(
                 command.examId(), command.examVersionId(), command.candidateName(), sections, now);
+        if (candidateId != null) {
+            session.attachToCandidate(candidateId);
+        }
         sessions.save(session);
 
         Attempt attempt = startSectionAttempt(session, snapshot, now);
@@ -142,6 +145,11 @@ public class TestSessionService {
 
         Attempt attempt = Attempt.create(session.getCandidateName(), snapshot, section.type(), now);
         attempt.attachToSession(session.getId());
+        // Each section of a sitting belongs to whoever the session belongs to, so
+        // the whole sitting shows up in one history rather than three loose parts.
+        if (session.getCandidateId() != null) {
+            attempt.attachToCandidate(session.getCandidateId());
+        }
         // Started here, not by the client: a sitting's sections run back to back.
         attempt.start(now, section.durationSeconds());
         attempts.save(attempt);
