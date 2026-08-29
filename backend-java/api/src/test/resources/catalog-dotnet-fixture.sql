@@ -1,3 +1,7 @@
+-- Every module's schema, then real .NET content copied into the catalog one.
+-- The whole schema is here, not just catalog, so the background workers a
+-- running host starts have their tables and do not spend the test logging
+-- errors about missing ones.
 -- One PostgreSQL database, one schema per bounded module. Each module owns the
 -- tables in its own schema and reaches other modules only through integration
 -- events, never across a schema boundary.
@@ -6,6 +10,93 @@ CREATE SCHEMA IF NOT EXISTS attempt;
 CREATE SCHEMA IF NOT EXISTS scoring;
 CREATE SCHEMA IF NOT EXISTS report;
 CREATE SCHEMA IF NOT EXISTS admin;
+CREATE TABLE admin.admin_users (
+    id            uuid                     NOT NULL,
+    email         character varying(256)   NOT NULL,
+    -- PBKDF2-SHA256, stored as v1.{iterations}.{base64Salt}.{base64Hash}.
+    password_hash character varying(512)   NOT NULL,
+    -- Matches the .NET enum this was ported from: 1 = Admin, 2 = Editor.
+    role          integer                  NOT NULL DEFAULT 1,
+    is_active     boolean                  NOT NULL DEFAULT true,
+    -- Bumped to revoke every token already issued to this account.
+    token_version integer                  NOT NULL DEFAULT 0,
+    created_at    timestamp with time zone NOT NULL,
+    last_login_at timestamp with time zone,
+    CONSTRAINT pk_admin_users PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX ux_admin_users_email ON admin.admin_users (email);
+CREATE TABLE attempt.attempts (
+    id                     uuid                     NOT NULL,
+    candidate_name         character varying(200),
+    exam_id                uuid                     NOT NULL,
+    exam_version_id        uuid                     NOT NULL,
+    -- Pins the attempt to the exact content it was taken against.
+    content_hash           character varying(128)   NOT NULL,
+    -- The candidate-safe snapshot: no answer keys.
+    snapshot_json          jsonb                    NOT NULL,
+    status                 character varying(32)    NOT NULL,
+    section_type           character varying(32)    NOT NULL DEFAULT 'Listening',
+    answers_json           jsonb                    NOT NULL,
+    review_flags_json      jsonb                    NOT NULL DEFAULT '{}'::jsonb,
+    -- Autosave ordering: the server accepts a batch only if it moves forward.
+    last_accepted_sequence bigint                   NOT NULL,
+    client_sequences_json  jsonb                    NOT NULL DEFAULT '{}'::jsonb,
+    submit_idempotency_key character varying(128),
+    submission_json        jsonb,
+    test_session_id        uuid,
+    created_at             timestamp with time zone NOT NULL,
+    -- The timer is server-authoritative: the client renders these, never sets them.
+    started_at_utc         timestamp with time zone,
+    target_end_at_utc      timestamp with time zone,
+    submitted_at_utc       timestamp with time zone,
+    CONSTRAINT pk_attempts PRIMARY KEY (id),
+    CONSTRAINT ck_attempts_status CHECK (
+        status IN ('Created', 'InProgress', 'Submitted', 'Expired')
+    )
+);
+
+CREATE INDEX ix_attempts_status          ON attempt.attempts (status);
+CREATE INDEX ix_attempts_test_session_id ON attempt.attempts (test_session_id);
+
+CREATE TABLE attempt.test_sessions (
+    id                 uuid                     NOT NULL,
+    exam_id            uuid                     NOT NULL,
+    exam_version_id    uuid                     NOT NULL,
+    candidate_name     character varying(200),
+    section_order_json jsonb                    NOT NULL,
+    attempt_ids_json   jsonb                    NOT NULL,
+    current_index      integer                  NOT NULL,
+    status             character varying(32)    NOT NULL,
+    created_at         timestamp with time zone NOT NULL,
+    completed_at_utc   timestamp with time zone,
+    CONSTRAINT pk_test_sessions PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_test_sessions_status ON attempt.test_sessions (status);
+
+CREATE TABLE attempt.outbox_messages (
+    id                   uuid                     NOT NULL,
+    event_type           character varying(200)   NOT NULL,
+    schema_version       integer                  NOT NULL,
+    aggregate_id         uuid                     NOT NULL,
+    occurred_at_utc      timestamp with time zone NOT NULL,
+    payload_json         jsonb                    NOT NULL,
+    processed_at_utc     timestamp with time zone,
+    attempts             integer                  NOT NULL DEFAULT 0,
+    next_attempt_at_utc  timestamp with time zone,
+    last_error           character varying(2000),
+    correlation_id       character varying(64),
+    causation_id         character varying(64),
+    CONSTRAINT pk_attempt_outbox_messages PRIMARY KEY (id)
+);
+
+-- One event of a given type per aggregate: makes the write idempotent, so a
+-- retried submit cannot enqueue a second grading request.
+CREATE UNIQUE INDEX ux_attempt_outbox_messages_aggregate_id_event_type
+    ON attempt.outbox_messages (aggregate_id, event_type);
+CREATE INDEX ix_attempt_outbox_messages_processed_at_utc
+    ON attempt.outbox_messages (processed_at_utc);
 CREATE TABLE catalog.exams (
     id   uuid                   NOT NULL,
     code character varying(100) NOT NULL,
@@ -100,6 +191,126 @@ CREATE UNIQUE INDEX ux_questions_question_group_id_display_order
     ON catalog.questions (question_group_id, display_order);
 CREATE UNIQUE INDEX ux_questions_question_group_id_number
     ON catalog.questions (question_group_id, number);
+CREATE TABLE report.attempt_reports (
+    id                       uuid                     NOT NULL,
+    exam_id                  uuid                     NOT NULL,
+    exam_version_id          uuid                     NOT NULL,
+    section_type             character varying(32)    NOT NULL,
+    content_hash             character varying(128)   NOT NULL,
+    correct_count            integer                  NOT NULL,
+    objective_question_count integer                  NOT NULL,
+    answered_count           integer                  NOT NULL,
+    band                     numeric(3, 1),
+    band_conversion_version  integer                  NOT NULL,
+    is_band_provisional      boolean                  NOT NULL,
+    graded_at_utc            timestamp with time zone NOT NULL,
+    -- Shows whether each answer was right, never what the right answer was.
+    result_json              jsonb                    NOT NULL,
+    -- Filled once every Writing task of the attempt has been marked.
+    writing_mark_json        jsonb,
+    CONSTRAINT pk_attempt_reports PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_attempt_reports_exam_version_id ON report.attempt_reports (exam_version_id);
+
+CREATE TABLE report.pdf_jobs (
+    id               uuid                     NOT NULL,
+    attempt_id       uuid                     NOT NULL,
+    -- Ordinal, matching the .NET enum this was ported from.
+    status           integer                  NOT NULL,
+    created_at_utc   timestamp with time zone NOT NULL,
+    started_at_utc   timestamp with time zone,
+    completed_at_utc timestamp with time zone,
+    error            character varying(2000),
+    pdf              bytea,
+    CONSTRAINT pk_pdf_jobs PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_pdf_jobs_attempt_id ON report.pdf_jobs (attempt_id);
+-- The worker claims jobs with FOR UPDATE SKIP LOCKED on this index.
+CREATE INDEX ix_pdf_jobs_status     ON report.pdf_jobs (status);
+CREATE TABLE scoring.graded_attempts (
+    id                       uuid                     NOT NULL,
+    exam_id                  uuid                     NOT NULL,
+    exam_version_id          uuid                     NOT NULL,
+    section_type             character varying(32)    NOT NULL,
+    content_hash             character varying(128)   NOT NULL,
+    correct_count            integer                  NOT NULL,
+    objective_question_count integer                  NOT NULL,
+    answered_count           integer                  NOT NULL,
+    band                     numeric(3, 1),
+    band_conversion_version  integer                  NOT NULL,
+    -- Writing is marked by a teacher, so a band can stand as provisional.
+    is_band_provisional      boolean                  NOT NULL,
+    graded_at_utc            timestamp with time zone NOT NULL,
+    result_json              jsonb                    NOT NULL,
+    CONSTRAINT pk_graded_attempts PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_graded_attempts_exam_version_id ON scoring.graded_attempts (exam_version_id);
+
+CREATE TABLE scoring.writing_submissions (
+    id                 uuid                     NOT NULL,
+    attempt_id         uuid                     NOT NULL,
+    exam_id            uuid                     NOT NULL,
+    exam_version_id    uuid                     NOT NULL,
+    question_id        uuid                     NOT NULL,
+    task_number        integer                  NOT NULL,
+    essay_text         text                     NOT NULL,
+    word_count         integer                  NOT NULL,
+    submitted_at_utc   timestamp with time zone NOT NULL,
+    status             character varying(32)    NOT NULL,
+    -- Either the four criteria, or a single overall band.
+    mode               character varying(32),
+    task_achievement   numeric(3, 1),
+    coherence_cohesion numeric(3, 1),
+    lexical_resource   numeric(3, 1),
+    grammatical_range  numeric(3, 1),
+    overall_band       numeric(3, 1),
+    feedback           character varying(4000),
+    marked_by          character varying(256),
+    marked_at_utc      timestamp with time zone,
+    CONSTRAINT pk_writing_submissions PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX ux_writing_submissions_attempt_id_question_id
+    ON scoring.writing_submissions (attempt_id, question_id);
+-- Drives the marking queue at /admin/marking, oldest first.
+CREATE INDEX ix_writing_submissions_status_submitted_at_utc
+    ON scoring.writing_submissions (status, submitted_at_utc);
+
+-- Consumed event ids, so a redelivered event grades an attempt only once.
+CREATE TABLE scoring.inbox_messages (
+    event_id        uuid                     NOT NULL,
+    event_type      character varying(200)   NOT NULL,
+    aggregate_id    uuid                     NOT NULL,
+    consumed_at_utc timestamp with time zone NOT NULL,
+    CONSTRAINT pk_inbox_messages PRIMARY KEY (event_id)
+);
+
+CREATE INDEX ix_inbox_messages_aggregate_id ON scoring.inbox_messages (aggregate_id);
+
+CREATE TABLE scoring.outbox_messages (
+    id                  uuid                     NOT NULL,
+    event_type          character varying(200)   NOT NULL,
+    schema_version      integer                  NOT NULL,
+    aggregate_id        uuid                     NOT NULL,
+    occurred_at_utc     timestamp with time zone NOT NULL,
+    payload_json        jsonb                    NOT NULL,
+    processed_at_utc    timestamp with time zone,
+    attempts            integer                  NOT NULL DEFAULT 0,
+    next_attempt_at_utc timestamp with time zone,
+    last_error          character varying(2000),
+    correlation_id      character varying(64),
+    causation_id        character varying(64),
+    CONSTRAINT pk_scoring_outbox_messages PRIMARY KEY (id)
+);
+
+CREATE UNIQUE INDEX ux_scoring_outbox_messages_aggregate_id_event_type
+    ON scoring.outbox_messages (aggregate_id, event_type);
+CREATE INDEX ix_scoring_outbox_messages_processed_at_utc
+    ON scoring.outbox_messages (processed_at_utc);
+
 INSERT INTO catalog.exams (id, code, name, type) VALUES ('10000000-0000-0000-0000-000000000001', 'ACADEMIC-PRACTICE-001', 'Academic Practice Test 001', 'Academic');
 INSERT INTO catalog.exams (id, code, name, type) VALUES ('b4c378fa-56e4-aeb0-173e-0ddd7aeec9e5', 'CAM-READING-TEST-01', 'Academic Reading Practice Test 1', 'Academic');
 INSERT INTO catalog.exams (id, code, name, type) VALUES ('a20e23f8-2122-8871-f39c-4938f4a96290', 'CAM-READING-TEST-02', 'Academic Reading Practice Test 2', 'Academic');

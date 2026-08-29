@@ -16,6 +16,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -38,6 +39,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
         "ielts.rate-limiting.admin-login-permit-limit=1000",
         "ielts.rate-limiting.public-api-permit-limit=1000"
 })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class AdminPostgreSqlIntegrationTests {
 
     private static final String SEED_EMAIL = "admin@ielts.test";

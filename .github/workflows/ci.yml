@@ -6,6 +6,23 @@ on:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: backend-java }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: 25
+          distribution: temurin
+          cache: maven
+      # Most backend tests start a real PostgreSQL through Testcontainers, which
+      # the GitHub runner's Docker daemon provides.
+      - run: ./mvnw -B verify
+
+  # The host the Java one was ported from. Kept green so the two can still be
+  # compared; it is not where new work goes.
+  backend-dotnet:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v5
@@ -13,6 +30,7 @@ jobs:
       - run: dotnet restore backend/backend.slnx
       - run: dotnet build backend/backend.slnx --configuration Release --no-restore
       - run: dotnet test backend/backend.slnx --configuration Release --no-build
+
   frontend:
     runs-on: ubuntu-latest
     defaults:

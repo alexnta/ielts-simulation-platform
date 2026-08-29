@@ -32,6 +32,14 @@ spring:
   jackson:
     default-property-inclusion: always
 
+  task:
+    scheduling:
+      shutdown:
+        # Let a poll that is already running finish, but do not wait on it: the
+        # work it does is idempotent and the next start picks it up again.
+        await-termination: true
+        await-termination-period: 5s
+
 server:
   port: ${IELTS_PORT:5081}
 

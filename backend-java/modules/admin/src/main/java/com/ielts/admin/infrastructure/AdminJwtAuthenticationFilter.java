@@ -1,5 +1,6 @@
 package com.ielts.admin.infrastructure;
 
+import com.ielts.contracts.AdminPrincipal;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -84,10 +85,12 @@ public class AdminJwtAuthenticationFilter extends OncePerRequestFilter {
         UUID userId;
         Integer tokenVersion;
         String role;
+        String email;
         try {
             userId = UUID.fromString(claims.getSubject());
             tokenVersion = claims.get("tokenVersion", Integer.class);
             role = claims.get("role", String.class);
+            email = claims.get("email", String.class);
         } catch (IllegalArgumentException | NullPointerException ex) {
             return;
         }
@@ -101,7 +104,7 @@ public class AdminJwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         var authentication = new UsernamePasswordAuthenticationToken(
-                userId.toString(), null, List.of(new SimpleGrantedAuthority(role)));
+                new AdminPrincipal(userId, email, role), null, List.of(new SimpleGrantedAuthority(role)));
         authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
         SecurityContextHolder.getContext().setAuthentication(authentication);
     }

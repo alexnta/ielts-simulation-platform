@@ -13,9 +13,11 @@
     <name>IELTS - Building Blocks - Contracts</name>
     <description>Integration event payloads shared between modules. No module may depend on another module's internals; they meet here.</description>
     <dependencies>
+        <!-- Jackson 3: Boot 4 moved databind to tools.jackson. Payloads carry raw
+             JSON nodes, so the contract module needs the type. -->
         <dependency>
-            <groupId>com.fasterxml.jackson.core</groupId>
-            <artifactId>jackson-annotations</artifactId>
+            <groupId>tools.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
         </dependency>
     </dependencies>
 </project>

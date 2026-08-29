@@ -5,7 +5,7 @@
 The platform is a modular monolith with a standalone React SPA. The API host owns process lifecycle, authentication, rate limiting, health checks, and HTTP routing; domain modules own their application and persistence boundaries:
 
 ```text
-React SPA -> Ielts.Api -> Catalog module
+React SPA -> api (Spring Boot host) -> Catalog module
                     -> Attempt module
                     -> Scoring module
                     -> Report module
@@ -52,7 +52,7 @@ Builds read models from grading events, stores history and skill analysis, and g
 
 ## Persistence Decision
 
-- Database schema evolution is code-first with EF Core migrations.
+- Database schema evolution is versioned SQL applied by Flyway on startup. Each module owns its migrations under `modules/<name>/src/main/resources/db/migration`, numbered in its own range (001 schemas, 1xx catalog, 2xx attempt, 3xx scoring, 4xx report, 5xx admin) so two modules cannot claim one version.
 - Each module owns its `DbContext`, entity configurations, migrations, and PostgreSQL schema.
 - The Catalog module owns the `catalog` schema and its initial migration; other modules must not add Catalog tables to their migrations.
 - Development startup may apply pending migrations and seed deterministic practice content. Production deployments must apply migrations as an explicit deployment step before serving traffic.
@@ -68,7 +68,7 @@ Builds read models from grading events, stores history and skill analysis, and g
 
 ### Draft External Content Import
 
-- Local/Development may opt into `Catalog:DraftImportRoot` to import three deterministic, unpublished Academic Reading graphs from the reviewed CC BY 4.0 AI-generated dataset. The path must be readable by the Windows .NET host (a WSL `/mnt/d` path silently skips the import).
+- A fresh database seeds one practice exam so there is something to sit; set `ielts.catalog.seed-enabled=false` in production, where content belongs to editors.
 - Table-completion rows are split into one question per answer-bearing blank; cells without answers become static skeleton text shared through the question definition `table` metadata, keyed by question number.
 - Matching-headings options come from the group `word_bank` (roman-numeral prefixes stripped into stable option IDs). Summary-completion groups distribute a shared template and word bank across per-blank GapFill questions with `blankIndex` ordering.
 - Draft imports are not published or exposed by candidate Catalog routes. Production does not run the seed/import initializer; production content loading remains an explicit deployment operation.

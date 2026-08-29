@@ -1,6 +1,7 @@
 package com.ielts.admin;
 
 import com.ielts.admin.domain.AdminRole;
+import com.ielts.contracts.AdminPrincipal;
 import com.ielts.admin.infrastructure.AdminAuthService;
 import com.ielts.admin.infrastructure.AdminUserManagementService;
 import com.ielts.admin.infrastructure.AdminUserManagementService.AdminUserResult;
@@ -173,14 +174,9 @@ public class AdminController {
     }
 
     private static Optional<UUID> currentUserId(Authentication authentication) {
-        if (authentication == null || authentication.getName() == null) {
-            return Optional.empty();
-        }
-        try {
-            return Optional.of(UUID.fromString(authentication.getName()));
-        } catch (IllegalArgumentException ex) {
-            return Optional.empty();
-        }
+        return authentication != null && authentication.getPrincipal() instanceof AdminPrincipal principal
+                ? Optional.of(principal.userId())
+                : Optional.empty();
     }
 
     private static boolean isBlank(String value) {

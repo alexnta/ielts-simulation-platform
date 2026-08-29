@@ -9,10 +9,14 @@ are practice estimates and are never official IELTS scores.
 
 ## Stack
 
-- **Backend** — ASP.NET Core on .NET 10, a modular monolith with one API host and bounded
-  modules (Catalog, Attempt, Scoring, Report, Admin). One PostgreSQL database with a schema per
-  module; Redis for write-behind autosave buffering.
+- **Backend** — Spring Boot 4.1 on Java 25, a Maven multi-module build: one API host and five
+  bounded modules (Catalog, Attempt, Scoring, Report, Admin) that never reference each other
+  directly. One PostgreSQL database with a schema per module, Flyway owning the schema, and
+  Redis for write-behind autosave buffering.
 - **Frontend** — React 19, TypeScript, Vite, Tailwind. A candidate SPA plus an admin console.
+
+The backend was ported from an ASP.NET Core one, which is still in `backend/` and still runs;
+see [Two backends](#two-backends) for why it is kept and how to run it.
 
 See `.agent/architecture.md` for module boundaries and `.agent/constraints.md` for the rules
 that changes must respect.
@@ -26,7 +30,7 @@ docker compose -f infra/compose/compose.yaml -p ielts-fullstack up -d --build
 | Service | URL | Notes |
 |---|---|---|
 | Candidate SPA | http://localhost:8090 | nginx also proxies `/api` to the API |
-| API | http://localhost:8091 | migrations and seed run on startup outside Production |
+| API | http://localhost:8091 | Flyway migrates and the practice exam seeds on startup |
 | PostgreSQL, Redis | internal only | not published to the host |
 
 Admin console: http://localhost:8090/admin. There is deliberately no link to it from the
@@ -106,8 +110,9 @@ Notes that catch people out:
   `{{gap1}}`, `{{gap2}}` … markers, and every answer must match a word-bank entry exactly.
 - Question numbers must be unique across the exam; the candidate palette numbers them in order.
 
-Answer keys live in server-only `AnswerKeyJson`. They never appear in a candidate snapshot, a
-score report or the post-submission review, which shows only whether each answer was right.
+Answer keys live in a server-only `answer_key_json` column. They never appear in a candidate
+snapshot, a score report or the post-submission review, which shows only whether each answer
+was right.
 
 ## Writing marking
 
@@ -116,27 +121,61 @@ the overall band is their average rounded to the nearest half band — or a sing
 plus feedback. The candidate sees "waiting to be marked" until **every** task of their attempt
 is marked; Task 2 then counts double towards the Writing band.
 
+## Two backends
+
+`backend-java/` is the Spring Boot host and the one the stack runs. `backend/` is the ASP.NET
+Core host it was ported from, kept because running both against the same content is how the
+port was checked — and how the next change to either can be.
+
+```bash
+# both at once: Java on 8091, .NET on 8081, same Postgres and Redis
+docker compose -f infra/compose/compose.yaml -p ielts-fullstack --profile dotnet up -d --build
+```
+
+They cannot share a database. The schema is the same shape, but the Java host spells columns in
+snake_case where the .NET host quoted them in PascalCase, so each has its own: `ielts_java_db`
+and `ielts_db`. Content imported into one does not appear in the other.
+
 ## Development
 
 ```bash
-# backend (needs the .NET 10 SDK and a local PostgreSQL)
-cd backend/src/Api/Ielts.Api && dotnet run          # http://localhost:5080
+# backend: needs a JDK 21+ and a local PostgreSQL; the Maven wrapper brings its own Maven.
+# The first command puts the sibling modules in the local repository; after that the
+# second one alone is enough.
+cd backend-java
+./mvnw install -DskipTests
+./mvnw -pl api spring-boot:run                         # http://localhost:5081
 
-# frontend (proxies /api to 5080)
-cd frontend/ielts-web && npm install && npm run dev  # http://localhost:5173
+# frontend
+cd frontend/ielts-web && npm install
+VITE_API_PROXY_TARGET=http://localhost:5081 npm run dev  # http://localhost:5173
 
 # checks
-dotnet build backend/backend.slnx --configuration Release
-dotnet test  backend/tests/Ielts.Api.Tests/Ielts.Api.Tests.csproj --configuration Release
+cd backend-java && ./mvnw verify
 cd frontend/ielts-web && npm run lint && npm run build
 ```
 
-`appsettings.Local.json` is gitignored; copy `appsettings.Local.example.json` and fill in the
-connection string. The PostgreSQL integration tests need Docker for Testcontainers; without it,
-filter with `--filter "FullyQualifiedName!~PostgreSql"`.
+Configuration is environment variables, listed with their defaults in
+`backend-java/api/src/main/resources/application.yml`. The ones that matter locally:
 
-Migrations are hand-written and applied automatically outside Production. In Production, apply
-them as an explicit deployment step before serving traffic.
+| Variable | Default | |
+|---|---|---|
+| `IELTS_DB_URL` | `jdbc:postgresql://localhost:5432/ielts_java_db` | |
+| `IELTS_DB_USER` / `IELTS_DB_PASSWORD` | `ielts` / `change-me-local-only` | |
+| `SPRING_DATA_REDIS_HOST` | unset | without it, answers are written straight through |
+| `ADMIN_JWT_SECRET_KEY` | unset | at least 32 characters, or admin login cannot issue a token |
+| `ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD` | unset | no seed administrator without both |
+| `ielts.catalog.seed-enabled` | `true` | set `false` in production; content belongs to editors |
+
+Most backend tests start a real PostgreSQL through Testcontainers, so `./mvnw verify` needs
+Docker. Without it, run the unit tests alone: `./mvnw test -pl modules/catalog,modules/scoring,modules/attempt,modules/admin`.
+
+Flyway runs the migrations on startup. Each module owns its own under
+`modules/<name>/src/main/resources/db/migration`, numbered in its own range (1xx catalog,
+2xx attempt, 3xx scoring, 4xx report, 5xx admin) so two modules cannot collide on a version.
+
+Observability is off unless asked for: the image carries the OpenTelemetry Java agent but starts
+it disabled. Set `OTEL_JAVAAGENT_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` to turn it on.
 
 ## Content licensing
 

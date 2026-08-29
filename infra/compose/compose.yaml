@@ -2,15 +2,17 @@ services:
   api:
     build:
       context: ../..
-      dockerfile: backend/Dockerfile
+      dockerfile: backend-java/Dockerfile
     environment:
-      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__Ielts: Host=postgres;Port=5432;Database=${POSTGRES_DB:-ielts_db};Username=${POSTGRES_USER:-ielts};Password=${POSTGRES_PASSWORD:-change-me-local-only}
-      ConnectionStrings__Redis: redis:6379
-      Admin__Jwt__SecretKey: ${ADMIN_JWT_SECRET_KEY:-local-compose-admin-jwt-secret-key-change-me-32ch}
-      Admin__Seed__Email: ${ADMIN_SEED_EMAIL:-admin@ielts.local}
-      Admin__Seed__Password: ${ADMIN_SEED_PASSWORD:-local-admin-password}
+      IELTS_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_JAVA_DB:-ielts_java_db}
+      IELTS_DB_USER: ${POSTGRES_USER:-ielts}
+      IELTS_DB_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      IELTS_PORT: 8080
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      ADMIN_JWT_SECRET_KEY: ${ADMIN_JWT_SECRET_KEY:-local-compose-admin-jwt-secret-key-change-me-32ch}
+      ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:-admin@ielts.local}
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:-local-admin-password}
     ports: ["8091:8080"]
     depends_on:
       postgres:
@@ -23,6 +25,36 @@ services:
       timeout: 5s
       retries: 12
       start_period: 40s
+
+  # The .NET host the Java one was ported from. Started only with
+  # `--profile dotnet`, on its own port, so the two can be compared
+  # request by request against the same content.
+  api-dotnet:
+    profiles: ["dotnet"]
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Ielts: Host=postgres;Port=5432;Database=${POSTGRES_DB:-ielts_db};Username=${POSTGRES_USER:-ielts};Password=${POSTGRES_PASSWORD:-change-me-local-only}
+      ConnectionStrings__Redis: redis:6379
+      Admin__Jwt__SecretKey: ${ADMIN_JWT_SECRET_KEY:-local-compose-admin-jwt-secret-key-change-me-32ch}
+      Admin__Seed__Email: ${ADMIN_SEED_EMAIL:-admin@ielts.local}
+      Admin__Seed__Password: ${ADMIN_SEED_PASSWORD:-local-admin-password}
+    ports: ["8081:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
   web:
     build:
       context: ../..

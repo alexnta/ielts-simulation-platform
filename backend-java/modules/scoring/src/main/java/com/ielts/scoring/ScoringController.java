@@ -1,0 +1,93 @@
+package com.ielts.scoring;
+
+import com.ielts.contracts.AdminPrincipal;
+import com.ielts.scoring.infrastructure.WritingMarkingService;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueItem;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingSubmissionDetails;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * Marking is editorial work, so the queue sits behind the same policy that
+ * guards content editing. Only the essay and the marker's own bands are exposed;
+ * nothing here reveals an objective answer key.
+ */
+@RestController
+public class ScoringController {
+
+    public record ScoringStatus(String status) {
+    }
+
+    public record QueueResponse(List<WritingQueueItem> items) {
+    }
+
+    public record ErrorResponse(String error) {
+    }
+
+    public record OutcomeErrorsResponse(String outcome, List<String> errors) {
+    }
+
+    private final WritingMarkingService marking;
+
+    public ScoringController(WritingMarkingService marking) {
+        this.marking = marking;
+    }
+
+    @GetMapping("/api/scoring/status")
+    public ResponseEntity<ScoringStatus> status() {
+        return ResponseEntity.ok(new ScoringStatus("scoring-module-ready"));
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @GetMapping("/api/admin/marking/writing")
+    public ResponseEntity<QueueResponse> queue(@RequestParam(name = "status", required = false) String status) {
+        return ResponseEntity.ok(new QueueResponse(marking.getQueue(status)));
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @GetMapping("/api/admin/marking/writing/{id}")
+    public ResponseEntity<WritingSubmissionDetails> get(@PathVariable UUID id) {
+        return marking.get(id)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PutMapping("/api/admin/marking/writing/{id}")
+    public ResponseEntity<?> mark(@PathVariable UUID id, @RequestBody WritingMarkCommand command) {
+        WritingMarkResult result = marking.mark(id, command, currentMarker());
+        return switch (result.outcome()) {
+            case "Marked" -> ResponseEntity.ok(result);
+            case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse(result.errors().get(0)));
+            default -> ResponseEntity.badRequest()
+                    .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
+        };
+    }
+
+    /**
+     * Recorded against the mark so a band can be traced to the person who gave it.
+     * The email, not the id, because a human reads this.
+     */
+    private static String currentMarker() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof AdminPrincipal principal
+                && principal.email() != null) {
+            return principal.email();
+        }
+        return "unknown";
+    }
+}
