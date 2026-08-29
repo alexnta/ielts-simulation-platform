@@ -17,6 +17,10 @@ public static class CatalogDraftImport
 {
     private static readonly Guid ImportNamespace = Guid.Parse("bcedf690-b3bb-437f-a8df-ea6889a34f0d");
 
+    private const int DefaultReadingSeconds = 3600;
+    private const int DefaultWritingSeconds = 3600;
+    private const int DefaultListeningSeconds = 1800;
+
     private static readonly Regex WordBankPrefix = new("^[ \t]*([ivxlcdmIVXLCDM]+|\\d+)[.)][ \\t]*(.+)$", RegexOptions.Compiled);
 
     private static readonly DraftSource[] Sources =
@@ -68,11 +72,86 @@ public static class CatalogDraftImport
         var versionId = DeterministicId($"version:{sourceId}");
         var exam = new Exam(examId, source.Code, source.Name, ExamType.Academic);
         var version = new ExamVersion(versionId, examId, 1, ExamVersionStatus.Draft, string.Empty, null);
-        var section = new Section(DeterministicId($"section:{sourceId}"), versionId, ExamSectionType.Reading, 3600, 1);
-        version.Sections.Add(section);
         exam.Versions.Add(version);
 
-        foreach (var sourcePassage in root.GetProperty("passages").EnumerateArray().OrderBy(item => item.GetProperty("passage_number").GetInt32()))
+        if (root.TryGetProperty("sections", out var sourceSections) && sourceSections.ValueKind == JsonValueKind.Array)
+        {
+            var displayOrder = 1;
+            foreach (var sourceSection in sourceSections.EnumerateArray())
+            {
+                BuildSection(version, sourceId, sourceSection, displayOrder);
+                displayOrder++;
+            }
+
+            if (version.Sections.Count == 0)
+            {
+                throw new InvalidOperationException("Source property 'sections' must contain at least one section.");
+            }
+
+            return exam;
+        }
+
+        // Legacy single-skill source: the root itself carries 'passages' and is always Reading.
+        var reading = new Section(DeterministicId($"section:{sourceId}"), versionId, ExamSectionType.Reading, DefaultReadingSeconds, 1);
+        version.Sections.Add(reading);
+        BuildReadingParts(reading, root);
+        return exam;
+    }
+
+    private static void BuildSection(ExamVersion version, string sourceId, JsonElement sourceSection, int displayOrder)
+    {
+        var type = RequiredString(sourceSection, "type").Trim().ToLowerInvariant();
+        var duration = OptionalInt(sourceSection, "duration_seconds");
+        switch (type)
+        {
+            case "reading":
+            {
+                var section = new Section(
+                    DeterministicId($"section:{sourceId}:reading"),
+                    version.Id,
+                    ExamSectionType.Reading,
+                    duration ?? DefaultReadingSeconds,
+                    displayOrder);
+                version.Sections.Add(section);
+                BuildReadingParts(section, sourceSection);
+                break;
+            }
+
+            case "writing":
+            {
+                var section = new Section(
+                    DeterministicId($"section:{sourceId}:writing"),
+                    version.Id,
+                    ExamSectionType.Writing,
+                    duration ?? DefaultWritingSeconds,
+                    displayOrder);
+                version.Sections.Add(section);
+                BuildWritingParts(section, sourceSection, sourceId);
+                break;
+            }
+
+            case "listening":
+            {
+                var section = new Section(
+                    DeterministicId($"section:{sourceId}:listening"),
+                    version.Id,
+                    ExamSectionType.Listening,
+                    duration ?? DefaultListeningSeconds,
+                    displayOrder);
+                version.Sections.Add(section);
+                BuildListeningParts(section, sourceSection);
+                break;
+            }
+
+            default:
+                throw new InvalidOperationException($"Unsupported section type '{type}'. Use Reading, Writing or Listening.");
+        }
+    }
+
+    private static void BuildReadingParts(Section section, JsonElement container)
+    {
+        foreach (var sourcePassage in container.GetProperty("passages").EnumerateArray()
+            .OrderBy(item => item.GetProperty("passage_number").GetInt32()))
         {
             var passageId = RequiredString(sourcePassage, "id");
             var passageNumber = sourcePassage.GetProperty("passage_number").GetInt32();
@@ -84,34 +163,204 @@ public static class CatalogDraftImport
                 passageNumber);
             section.Parts.Add(part);
 
-            foreach (var sourceGroup in sourcePassage.GetProperty("question_groups").EnumerateArray().OrderBy(item => item.GetProperty("group_order").GetInt32()))
+            var content = PassageContent(sourcePassage);
+            foreach (var sourceGroup in sourcePassage.GetProperty("question_groups").EnumerateArray()
+                .OrderBy(item => item.GetProperty("group_order").GetInt32()))
             {
-                var groupId = RequiredString(sourceGroup, "id");
-                var sourceType = RequiredString(sourceGroup, "question_type");
-                var group = new QuestionGroup(
-                    DeterministicId($"group:{groupId}"),
-                    part.Id,
-                    QuestionTypeTitle(sourceType),
-                    RequiredString(sourceGroup, "instructions"),
-                    PassageContent(sourcePassage));
-                part.QuestionGroups.Add(group);
-
-                if (sourceType == "table-completion")
-                {
-                    BuildTableCompletionGroup(sourceGroup, group);
-                }
-                else if (sourceType == "summary-completion")
-                {
-                    BuildSummaryCompletionGroup(sourceGroup, group);
-                }
-                else
-                {
-                    BuildStandardQuestions(sourceGroup, group, MapQuestionType(sourceType));
-                }
+                AddQuestionGroup(part, content, sourceGroup);
             }
         }
+    }
 
-        return exam;
+    private static void BuildListeningParts(Section section, JsonElement sourceSection)
+    {
+        foreach (var sourcePart in sourceSection.GetProperty("parts").EnumerateArray()
+            .OrderBy(item => item.GetProperty("part_number").GetInt32()))
+        {
+            var partId = RequiredString(sourcePart, "id");
+            var partNumber = sourcePart.GetProperty("part_number").GetInt32();
+            var part = new Part(
+                DeterministicId($"part:{partId}"),
+                section.Id,
+                partNumber,
+                RequiredString(sourcePart, "title"),
+                partNumber);
+            section.Parts.Add(part);
+
+            var content = AudioContent(sourcePart);
+            foreach (var sourceGroup in sourcePart.GetProperty("question_groups").EnumerateArray()
+                .OrderBy(item => item.GetProperty("group_order").GetInt32()))
+            {
+                AddQuestionGroup(part, content, sourceGroup);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Writing sections carry one part holding one group per task. Essay questions are always
+    /// scored manually, so they receive an evaluation marker instead of an accepted-answer list.
+    /// </summary>
+    private static void BuildWritingParts(Section section, JsonElement sourceSection, string sourceId)
+    {
+        var part = new Part(
+            DeterministicId($"part:{sourceId}:writing"),
+            section.Id,
+            1,
+            OptionalString(sourceSection, "title") ?? "Writing Tasks",
+            1);
+        section.Parts.Add(part);
+
+        var ordinal = 1;
+        foreach (var sourceTask in sourceSection.GetProperty("tasks").EnumerateArray())
+        {
+            var taskNumber = OptionalInt(sourceTask, "task") ?? ordinal;
+            var taskId = OptionalString(sourceTask, "id") ?? $"{sourceId}:writing:{taskNumber}";
+            var minimumWords = OptionalInt(sourceTask, "minimum_words") ?? (taskNumber == 1 ? 150 : 250);
+            var label = OptionalString(sourceTask, "title") ?? $"Writing Task {taskNumber}";
+            var groupContent = new Dictionary<string, object?>
+            {
+                ["schemaVersion"] = CatalogPublication.ContentSchemaVersion,
+                ["kind"] = "writing",
+                ["taskLabel"] = label,
+                ["task"] = taskNumber,
+                ["minimumWords"] = minimumWords
+            };
+            var taskImage = OptionalImage(sourceTask);
+            if (taskImage is not null)
+            {
+                groupContent["image"] = taskImage;
+            }
+
+            var group = new QuestionGroup(
+                DeterministicId($"group:{taskId}"),
+                part.Id,
+                label,
+                OptionalString(sourceTask, "instructions") ?? $"Complete {label}.",
+                JsonSerializer.Serialize(groupContent));
+            part.QuestionGroups.Add(group);
+            group.Questions.Add(new Question(
+                DeterministicId($"question:{taskId}"),
+                group.Id,
+                taskNumber,
+                QuestionType.Essay,
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = CatalogPublication.ContentSchemaVersion,
+                    prompt = RequiredString(sourceTask, "prompt"),
+                    task = taskNumber,
+                    minimumWords
+                }),
+                JsonSerializer.Serialize(new
+                {
+                    schemaVersion = CatalogPublication.ContentSchemaVersion,
+                    evaluation = "manual"
+                }),
+                taskNumber));
+            ordinal++;
+        }
+    }
+
+    private static void AddQuestionGroup(Part part, string contentJson, JsonElement sourceGroup)
+    {
+        var groupId = RequiredString(sourceGroup, "id");
+        var sourceType = RequiredString(sourceGroup, "question_type");
+        var group = new QuestionGroup(
+            DeterministicId($"group:{groupId}"),
+            part.Id,
+            QuestionTypeTitle(sourceType),
+            RequiredString(sourceGroup, "instructions"),
+            WithGroupImage(contentJson, sourceGroup));
+        part.QuestionGroups.Add(group);
+
+        if (sourceType == "table-completion")
+        {
+            BuildTableCompletionGroup(sourceGroup, group);
+        }
+        else if (sourceType == "summary-completion")
+        {
+            BuildSummaryCompletionGroup(sourceGroup, group);
+        }
+        else
+        {
+            BuildStandardQuestions(sourceGroup, group, MapQuestionType(sourceType));
+        }
+    }
+
+    /// <summary>Copies an optional candidate-safe image reference from a source group or question.</summary>
+    private static Dictionary<string, object?>? OptionalImage(JsonElement element)
+    {
+        if (!element.TryGetProperty("image", out var image) || image.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var url = OptionalString(image, "url");
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+
+        // Alt text is deliberately NOT defaulted: an accessible description is the author's
+        // job, and publication validation rejects a figure that arrives without one.
+        var figure = new Dictionary<string, object?> { ["url"] = url };
+        var alt = OptionalString(image, "alt");
+        if (!string.IsNullOrWhiteSpace(alt))
+        {
+            figure["alt"] = alt;
+        }
+
+        return figure;
+    }
+
+    /// <summary>
+    /// A figure declared on the group wins over one inherited from the part, so a map that
+    /// belongs to one set of questions does not repeat above every group sharing the audio.
+    /// </summary>
+    private static string WithGroupImage(string contentJson, JsonElement sourceGroup)
+    {
+        var image = OptionalImage(sourceGroup);
+        if (image is null)
+        {
+            return contentJson;
+        }
+
+        using var document = JsonDocument.Parse(contentJson);
+        var merged = new Dictionary<string, object?>();
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            merged[property.Name] = property.Value.Clone();
+        }
+
+        merged["image"] = image;
+        return JsonSerializer.Serialize(merged);
+    }
+
+    private static string AudioContent(JsonElement sourcePart)
+    {
+        var audio = sourcePart.TryGetProperty("audio", out var value) && value.ValueKind == JsonValueKind.Object
+            ? value
+            : throw new InvalidOperationException($"Listening part '{RequiredString(sourcePart, "id")}' requires an 'audio' object.");
+        var content = new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = CatalogPublication.ContentSchemaVersion,
+            ["kind"] = "audio",
+            ["media"] = new
+            {
+                url = RequiredString(audio, "url"),
+                mimeType = OptionalString(audio, "mimeType") ?? "audio/mpeg",
+                title = OptionalString(audio, "title") ?? RequiredString(sourcePart, "title"),
+                allowPause = OptionalBool(audio, "allowPause") ?? true,
+                allowSeek = OptionalBool(audio, "allowSeek") ?? true,
+                allowReplay = OptionalBool(audio, "allowReplay") ?? true
+            }
+        };
+        var image = OptionalImage(sourcePart);
+        if (image is not null)
+        {
+            content["image"] = image;
+        }
+
+        return JsonSerializer.Serialize(content);
     }
 
     private static void BuildStandardQuestions(JsonElement sourceGroup, QuestionGroup group, QuestionType type)
@@ -127,7 +376,7 @@ public static class CatalogDraftImport
                 questionNumber,
                 type,
                 StandardDefinition(sourceQuestion, sourceGroup, type, questionNumber, wordBankOptions),
-                AnswerKey(sourceQuestion),
+                type == QuestionType.MultipleSelect ? MultipleSelectAnswerKey(sourceQuestion) : AnswerKey(sourceQuestion),
                 questionNumber));
         }
     }
@@ -262,10 +511,22 @@ public static class CatalogDraftImport
             ["prompt"] = prompt
         };
 
+        var questionImage = OptionalImage(question);
+        if (questionImage is not null)
+        {
+            definition["image"] = questionImage;
+        }
+
         if (type is QuestionType.GapFill or QuestionType.TableCompletion)
         {
             definition["blankId"] = $"blank-{number}";
             definition["blanks"] = CompletionBlanks(question, number);
+        }
+
+        if (type is QuestionType.MultipleSelect)
+        {
+            var combinationSize = CombinationAnswers(question).Count;
+            definition["maxSelections"] = combinationSize > 0 ? combinationSize : 2;
         }
 
         if (type is QuestionType.MultipleChoice or QuestionType.MultipleSelect or QuestionType.Matching or QuestionType.MatchingHeadings)
@@ -325,15 +586,26 @@ public static class CatalogDraftImport
             : (entry.Trim(), entry.Trim());
     }
 
-    private static string PassageContent(JsonElement passage) => JsonSerializer.Serialize(new
+    private static string PassageContent(JsonElement passage)
     {
-        schemaVersion = CatalogPublication.ContentSchemaVersion,
-        kind = "passage",
-        title = RequiredString(passage, "title"),
-        blocks = RequiredString(passage, "content")
-            .Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select((text, index) => new { id = $"paragraph-{index + 1}", type = "paragraph", text })
-    });
+        var content = new Dictionary<string, object?>
+        {
+            ["schemaVersion"] = CatalogPublication.ContentSchemaVersion,
+            ["kind"] = "passage",
+            ["title"] = RequiredString(passage, "title"),
+            ["blocks"] = RequiredString(passage, "content")
+                .Split("\n\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select((text, index) => new { id = $"paragraph-{index + 1}", type = "paragraph", text })
+                .ToList()
+        };
+        var image = OptionalImage(passage);
+        if (image is not null)
+        {
+            content["image"] = image;
+        }
+
+        return JsonSerializer.Serialize(content);
+    }
 
     private static List<object> CandidateOptions(JsonElement question)
     {
@@ -380,6 +652,34 @@ public static class CatalogDraftImport
             }).ToList();
     }
 
+    /// <summary>
+    /// For a MultipleSelect question the source `accepted_answers` list is the one correct
+    /// combination, so it is wrapped into the array-of-arrays shape the grader compares against.
+    /// </summary>
+    private static string MultipleSelectAnswerKey(JsonElement question)
+    {
+        var combination = CombinationAnswers(question);
+        return JsonSerializer.Serialize(new
+        {
+            schemaVersion = CatalogPublication.ContentSchemaVersion,
+            acceptedAnswers = combination.Count > 0 ? new[] { combination.ToArray() } : Array.Empty<string[]>()
+        });
+    }
+
+    private static List<string> CombinationAnswers(JsonElement question)
+    {
+        var answers = new List<string>();
+        if (question.TryGetProperty("accepted_answers", out var accepted) && accepted.ValueKind == JsonValueKind.Array)
+        {
+            answers.AddRange(accepted.EnumerateArray()
+                .Where(item => item.ValueKind == JsonValueKind.String)
+                .Select(item => item.GetString()!)
+                .Where(item => !string.IsNullOrWhiteSpace(item)));
+        }
+
+        return answers;
+    }
+
     private static string AnswerKey(JsonElement question)
     {
         var answers = new List<string>();
@@ -413,6 +713,7 @@ public static class CatalogDraftImport
         "true-false-not-given" => QuestionType.TrueFalseNotGiven,
         "yes-no-not-given" => QuestionType.YesNoNotGiven,
         "multiple-choice" => QuestionType.MultipleChoice,
+        "multiple-select" => QuestionType.MultipleSelect,
         "short-answer" or "summary-completion" => QuestionType.GapFill,
         "table-completion" => QuestionType.TableCompletion,
         "matching-headings" => QuestionType.MatchingHeadings,
@@ -434,6 +735,17 @@ public static class CatalogDraftImport
 
     private static string RequiredString(JsonElement element, string propertyName) =>
         OptionalString(element, propertyName) ?? throw new InvalidOperationException($"Source property '{propertyName}' is required.");
+
+    private static int? OptionalInt(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.Number &&
+        property.TryGetInt32(out var value)
+            ? value
+            : null;
+
+    private static bool? OptionalBool(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var property) && property.ValueKind is JsonValueKind.True or JsonValueKind.False
+            ? property.GetBoolean()
+            : null;
 
     private static string? OptionalString(JsonElement element, string propertyName) =>
         element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String

@@ -58,6 +58,8 @@ public sealed record AdminAnswerKeyUpdateResult(string Outcome, IReadOnlyList<st
 
 public sealed record AdminPublishResult(string Outcome, string? ContentHash, IReadOnlyList<string> Errors);
 
+public sealed record AdminDeleteResult(string Outcome, IReadOnlyList<string> Errors);
+
 public sealed class CatalogAdminService(CatalogDbContext dbContext)
 {
     public async Task<IReadOnlyList<AdminExamSummary>> GetAllExamsAsync(CancellationToken cancellationToken)
@@ -186,6 +188,36 @@ public sealed class CatalogAdminService(CatalogDbContext dbContext)
         return new AdminPublishResult("Published", version.ContentHash, []);
     }
 
+    /// <summary>
+    /// Deletes a draft exam version and its content graph. Published versions are immutable and
+    /// can never be deleted; because attempts may only be created from a published version, a
+    /// draft has no attempt or submission referencing it.
+    /// </summary>
+    public async Task<AdminDeleteResult> DeleteDraftAsync(Guid examId, Guid versionId, CancellationToken cancellationToken)
+    {
+        var version = await LoadVersionAsync(examId, versionId, cancellationToken, tracked: true);
+        if (version is null)
+        {
+            return new AdminDeleteResult("NotFound", ["Exam version not found."]);
+        }
+
+        if (version.Status != ExamVersionStatus.Draft)
+        {
+            return new AdminDeleteResult("Immutable", ["A published exam version cannot be deleted."]);
+        }
+
+        dbContext.ExamVersions.Remove(version);
+        var remainingVersions = await dbContext.ExamVersions
+            .CountAsync(other => other.ExamId == examId && other.Id != versionId, cancellationToken);
+        if (remainingVersions == 0)
+        {
+            dbContext.Exams.Remove(version.Exam);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return new AdminDeleteResult("Deleted", []);
+    }
+
     private async Task<ExamVersion?> LoadVersionAsync(
         Guid examId,
         Guid versionId,
@@ -227,7 +259,7 @@ public sealed class CatalogAdminService(CatalogDbContext dbContext)
                         part.Number,
                         part.Title,
                         part.QuestionGroups
-                            .OrderBy(group => group.Id)
+                            .OrderBy(group => CatalogOrdering.GroupOrder(group))
                             .Select(group => new AdminGroupDetails(
                                 group.Id,
                                 group.Title,

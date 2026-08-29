@@ -40,7 +40,7 @@ public sealed class CatalogReadService(CatalogDbContext dbContext) : ICatalogExa
                                 part.Title,
                                 part.DisplayOrder,
                                 part.QuestionGroups
-                                    .OrderBy(group => group.Id)
+                                    .OrderBy(group => group.Questions.Min(question => question.DisplayOrder))
                                     .Select(group => new ExamQuestionGroupSnapshot(
                                         group.Id,
                                         group.Title,
@@ -125,7 +125,7 @@ public sealed class CatalogReadService(CatalogDbContext dbContext) : ICatalogExa
                                 part.Number,
                                 part.Title,
                                 part.QuestionGroups
-                                    .OrderBy(group => group.Id)
+                                    .OrderBy(group => group.Questions.Min(question => question.DisplayOrder))
                                     .Select(group => new QuestionGroupDetails(
                                         group.Id,
                                         group.Title,

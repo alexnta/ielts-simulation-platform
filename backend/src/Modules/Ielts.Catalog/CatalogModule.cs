@@ -163,6 +163,23 @@ public static class CatalogModule
             })
             .RequireAuthorization(AdminPolicies.Admin)
             .RequireRateLimiting("public-api");
+
+        endpoints.MapDelete("/api/admin/catalog/exams/{examId:guid}/versions/{versionId:guid}", async (
+                Guid examId,
+                Guid versionId,
+                CatalogAdminService catalog,
+                CancellationToken cancellationToken) =>
+            {
+                var result = await catalog.DeleteDraftAsync(examId, versionId, cancellationToken);
+                return result.Outcome switch
+                {
+                    "Deleted" => Results.Ok(result),
+                    "NotFound" => Results.NotFound(new { error = result.Errors[0] }),
+                    _ => Results.Json(new { outcome = result.Outcome, errors = result.Errors }, statusCode: StatusCodes.Status403Forbidden)
+                };
+            })
+            .RequireAuthorization(AdminPolicies.Admin)
+            .RequireRateLimiting("public-api");
     }
 
     private static string? ReadImportSource(JsonElement body)

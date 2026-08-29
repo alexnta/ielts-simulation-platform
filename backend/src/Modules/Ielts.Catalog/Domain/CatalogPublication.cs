@@ -145,6 +145,8 @@ public static class CatalogPublication
         };
         RequireString(root, "kind", path, errors, expectedKind);
 
+        ValidateOptionalImage(root, path, errors);
+
         switch (expectedKind)
         {
             case "passage":
@@ -173,6 +175,7 @@ public static class CatalogPublication
 
         ValidateSchemaVersion(definition, $"{path} definition", errors);
         RequireString(definition, "prompt", $"{path} definition", errors);
+        ValidateOptionalImage(definition, $"{path} definition", errors);
 
         if (question.Type is QuestionType.MultipleChoice or QuestionType.MultipleSelect or
             QuestionType.Matching or QuestionType.MatchingHeadings)
@@ -195,6 +198,27 @@ public static class CatalogPublication
         {
             RequireNonEmptyArray(answerKey, "acceptedAnswers", $"{path} answer key", errors);
         }
+    }
+
+    /// <summary>
+    /// An image is optional everywhere. When present it must be an object carrying a non-empty
+    /// url; alt text is required so a diagram never reaches a candidate without a description.
+    /// </summary>
+    private static void ValidateOptionalImage(JsonElement root, string path, List<string> errors)
+    {
+        if (!root.TryGetProperty("image", out var image))
+        {
+            return;
+        }
+
+        if (image.ValueKind != JsonValueKind.Object)
+        {
+            errors.Add($"{path} image must be an object.");
+            return;
+        }
+
+        RequireString(image, "url", $"{path} image", errors);
+        RequireString(image, "alt", $"{path} image", errors);
     }
 
     private static bool TryParseObject(
