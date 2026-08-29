@@ -55,29 +55,59 @@ type Props = {
   onReview: (outcomes: ReviewOutcome[]) => void
 }
 
+// Grading normally lands in well under a second, so poll fast at first and back off.
+// Backing off matters: a submission whose grading failed would otherwise poll forever, and
+// the public API allows 120 requests a minute.
+const firstPollMs = 300
+const maxPollMs = 3000
+const giveUpAfterMs = 90_000
+
 export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Props) {
   const [report, setReport] = useState<GradedAttemptReport | null>(null)
   const [polling, setPolling] = useState(true)
+  const [gaveUp, setGaveUp] = useState(false)
   const [pdfState, setPdfState] = useState<'idle' | 'requested' | 'ready' | 'failed'>('idle')
   const [pdfHref, setPdfHref] = useState('')
   const fetchReportFromEffect = useEffectEvent(fetchReport)
 
   useEffect(() => {
     if (!polling) return
-    const interval = window.setInterval(() => void fetchReportFromEffect(), 2000)
-    return () => window.clearInterval(interval)
+    let timer = 0
+    let cancelled = false
+    let delay = firstPollMs
+    const deadline = Date.now() + giveUpAfterMs
+
+    const tick = async () => {
+      if (cancelled) return
+      const found = await fetchReportFromEffect()
+      if (cancelled || found) return
+      if (Date.now() >= deadline) { setPolling(false); setGaveUp(true); return }
+      delay = Math.min(Math.round(delay * 1.5), maxPollMs)
+      timer = window.setTimeout(() => void tick(), delay)
+    }
+
+    timer = window.setTimeout(() => void tick(), firstPollMs)
+    return () => { cancelled = true; window.clearTimeout(timer) }
   }, [polling])
 
+  /** Returns true once the report exists, which stops the polling loop. */
   async function fetchReport() {
     try {
       const response = await fetch(`${api}/api/reports/attempts/${attemptId}`)
-      if (!response.ok) return
+      if (!response.ok) return false
       const loaded = await response.json() as GradedAttemptReport
       setReport(loaded)
       setPolling(false)
+      return true
     } catch {
-      // Stay in the polling state; the report may still be grading.
+      // Still grading, or briefly offline; the caller decides whether to retry.
+      return false
     }
+  }
+
+  function retry() {
+    setGaveUp(false)
+    setPolling(true)
   }
 
   async function requestPdf() {
@@ -107,7 +137,16 @@ export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Pr
   }
 
   if (!report) {
-    return (
+    return gaveUp ? (
+      <section className="result-view" aria-live="polite">
+        <h2>Your {sectionType} test has been submitted</h2>
+        <p>Your answers are saved, but the score is taking longer than expected to appear.</p>
+        <div className="result-actions">
+          <button className="admin-primary" onClick={retry}>Check again</button>
+          <button className="result-exit" onClick={onExit}>Back to practice library</button>
+        </div>
+      </section>
+    ) : (
       <section className="result-view" aria-live="polite">
         <Loader2 className="result-spinner" size={28} aria-hidden="true" />
         <h2>Your {sectionType} test has been submitted</h2>
