@@ -39,6 +39,11 @@ public sealed class Attempt
 
     public string SectionType { get; private set; } = string.Empty;
 
+    /// <summary>Set when this attempt is one section of a full-test sitting; null for a standalone attempt.</summary>
+    public Guid? TestSessionId { get; private set; }
+
+    public void AttachToSession(Guid testSessionId) => TestSessionId = testSessionId;
+
     public string SnapshotJson { get; private set; } = "{}";
 
     public AttemptStatus Status { get; private set; }

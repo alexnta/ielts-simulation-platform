@@ -20,6 +20,7 @@ public static class AttemptModule
         services.AddDbContext<AttemptDbContext>(options => options.UseNpgsql(connectionString));
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<AttemptService>();
+        services.AddScoped<TestSessionService>();
         services.AddKeyedScoped<IOutboxStore, AttemptOutboxStore>("attempt");
         services.AddOutboxDispatcher(configuration, "attempt");
         services.Add(ServiceDescriptor.Singleton(typeof(AttemptRedisBuffer), serviceProvider =>
@@ -126,6 +127,45 @@ public static class AttemptModule
                 return result.Outcome is "Conflict" or "Rejected"
                     ? Results.Conflict(result)
                     : Results.Ok(result);
+            })
+            .RequireRateLimiting("public-api");
+
+        endpoints.MapPost("/api/test-sessions", async (
+                CreateTestSessionCommand command,
+                TestSessionService sessions,
+                CancellationToken cancellationToken) =>
+            {
+                try
+                {
+                    var view = await sessions.CreateAsync(command, cancellationToken);
+                    return view is null
+                        ? Results.BadRequest(new { error = "The exam version has none of the requested sections." })
+                        : Results.Ok(view);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+            })
+            .RequireRateLimiting("public-api");
+
+        endpoints.MapGet("/api/test-sessions/{sessionId:guid}", async (
+                Guid sessionId,
+                TestSessionService sessions,
+                CancellationToken cancellationToken) =>
+            {
+                var view = await sessions.GetAsync(sessionId, cancellationToken);
+                return view is null ? Results.NotFound() : Results.Ok(view);
+            })
+            .RequireRateLimiting("public-api");
+
+        endpoints.MapPost("/api/test-sessions/{sessionId:guid}/advance", async (
+                Guid sessionId,
+                TestSessionService sessions,
+                CancellationToken cancellationToken) =>
+            {
+                var view = await sessions.AdvanceAsync(sessionId, cancellationToken);
+                return view is null ? Results.NotFound() : Results.Ok(view);
             })
             .RequireRateLimiting("public-api");
 

@@ -23,6 +23,24 @@ internal sealed class AttemptConfiguration : IEntityTypeConfiguration<AttemptEnt
         builder.Property(attempt => attempt.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
         builder.Property(attempt => attempt.CreatedAt).IsRequired();
         builder.HasIndex(attempt => attempt.Status);
+        builder.HasIndex(attempt => attempt.TestSessionId);
+    }
+}
+
+internal sealed class TestSessionConfiguration : IEntityTypeConfiguration<TestSession>
+{
+    public void Configure(EntityTypeBuilder<TestSession> builder)
+    {
+        builder.ToTable("test_sessions");
+        builder.HasKey(session => session.Id);
+        builder.Property(session => session.CandidateName).HasMaxLength(200);
+        builder.Property(session => session.SectionOrderJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(session => session.AttemptIdsJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(session => session.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Ignore(session => session.SectionOrder);
+        builder.Ignore(session => session.AttemptIds);
+        builder.Ignore(session => session.CurrentSection);
+        builder.HasIndex(session => session.Status);
     }
 }
 
