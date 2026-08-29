@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ielts.BuildingBlocks.Contracts;
+using Ielts.BuildingBlocks.Outbox;
 using Ielts.Scoring.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,6 +9,7 @@ namespace Ielts.Scoring.Infrastructure;
 public sealed class ScoringService(
     ScoringDbContext dbContext,
     ICatalogAnswerKeyProvider catalogAnswerKeys,
+    OutboxSignal outboxSignal,
     TimeProvider timeProvider)
 {
     public async Task<IntegrationEventConsumptionResult> ConsumeAttemptSubmittedAsync(
@@ -70,6 +72,8 @@ public sealed class ScoringService(
             envelope.AggregateId,
             gradedAtUtc));
         await dbContext.SaveChangesAsync(cancellationToken);
+        // Hand AttemptGraded to Report immediately instead of waiting for its idle poll.
+        outboxSignal.Notify(ScoringOutboxStore.StoreKey);
         return IntegrationEventConsumptionResult.Handled;
     }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ielts.BuildingBlocks.Contracts;
+using Ielts.BuildingBlocks.Outbox;
 using Ielts.Scoring.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -52,7 +53,7 @@ public sealed record WritingMarkCommand(
 
 public sealed record WritingMarkResult(string Outcome, WritingSubmissionDetails? Submission, IReadOnlyList<string> Errors);
 
-public sealed class WritingMarkingService(ScoringDbContext dbContext, TimeProvider timeProvider)
+public sealed class WritingMarkingService(ScoringDbContext dbContext, OutboxSignal outboxSignal, TimeProvider timeProvider)
 {
     public async Task<IReadOnlyList<WritingQueueItem>> GetQueueAsync(string? status, CancellationToken cancellationToken)
     {
@@ -138,6 +139,7 @@ public sealed class WritingMarkingService(ScoringDbContext dbContext, TimeProvid
 
         await PublishWhenAttemptCompleteAsync(submission.AttemptId, now, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        outboxSignal.Notify(ScoringOutboxStore.StoreKey);
         return new WritingMarkResult("Marked", Project(submission), []);
     }
 

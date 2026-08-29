@@ -21,8 +21,8 @@ public static class AttemptModule
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<AttemptService>();
         services.AddScoped<TestSessionService>();
-        services.AddKeyedScoped<IOutboxStore, AttemptOutboxStore>("attempt");
-        services.AddOutboxDispatcher(configuration, "attempt");
+        services.AddKeyedScoped<IOutboxStore, AttemptOutboxStore>(AttemptOutboxStore.StoreKey);
+        services.AddOutboxDispatcher(configuration, AttemptOutboxStore.StoreKey);
         services.Add(ServiceDescriptor.Singleton(typeof(AttemptRedisBuffer), serviceProvider =>
             (object)AttemptRedisBuffer.CreateAsync(
                 serviceProvider.GetRequiredService<IConfiguration>().GetConnectionString("Redis")).GetAwaiter().GetResult()));

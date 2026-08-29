@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Ielts.Attempt.Domain;
 using Ielts.BuildingBlocks.Contracts;
+using Ielts.BuildingBlocks.Outbox;
 using Microsoft.EntityFrameworkCore;
 using StackExchange.Redis;
 using AttemptEntity = Ielts.Attempt.Domain.Attempt;
@@ -12,6 +13,7 @@ public sealed class AttemptService(
     ICatalogExamSnapshotProvider catalog,
     AttemptRedisBuffer? redisBuffer,
     AttemptBufferFlusher bufferFlusher,
+    OutboxSignal outboxSignal,
     TimeProvider timeProvider)
 {
     public async Task<AttemptView?> CreateAsync(
@@ -158,6 +160,8 @@ public sealed class AttemptService(
 
         await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        // Grade as soon as the submission is durable, rather than at the next idle poll.
+        outboxSignal.Notify(AttemptOutboxStore.StoreKey);
         return new SubmitAttemptResult(
             submissionResult.ToString(),
             attempt.Status.ToString(),

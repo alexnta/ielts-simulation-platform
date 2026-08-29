@@ -9,6 +9,7 @@ namespace Ielts.BuildingBlocks.Outbox;
 public sealed partial class OutboxDispatcherService(
     IServiceProvider serviceProvider,
     IOptions<OutboxDispatcherOptions> options,
+    OutboxSignal signal,
     ILogger<OutboxDispatcherService> logger) : BackgroundService
 {
     private readonly OutboxDispatcherOptions options = options.Value;
@@ -32,7 +33,16 @@ public sealed partial class OutboxDispatcherService(
                 LogPollFailed(logger, exception, options.StoreKey);
             }
 
-            await Task.Delay(dispatched >= options.BatchSize ? options.PollInterval : options.IdlePollInterval, stoppingToken);
+            if (dispatched > 0)
+            {
+                // More may already be due, so come straight back rather than idling.
+                await Task.Delay(options.PollInterval, stoppingToken);
+            }
+            else
+            {
+                // Nothing pending: sleep until a module writes, or until the next idle poll.
+                await signal.WaitAsync(options.StoreKey, options.IdlePollInterval, stoppingToken);
+            }
         }
     }
 

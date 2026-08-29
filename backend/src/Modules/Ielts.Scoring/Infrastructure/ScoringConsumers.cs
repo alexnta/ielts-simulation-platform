@@ -17,6 +17,9 @@ public sealed class AttemptSubmittedConsumer(ScoringService scoringService) : II
 
 public sealed class ScoringOutboxStore(ScoringDbContext dbContext, TimeProvider timeProvider) : IOutboxStore
 {
+    /// <summary>DI key for this module's outbox store and dispatcher.</summary>
+    public const string StoreKey = "scoring";
+
     public async Task<IReadOnlyList<PendingOutboxMessage>> GetPendingAsync(int batchSize, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();

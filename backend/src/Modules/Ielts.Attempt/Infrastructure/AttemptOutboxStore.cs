@@ -6,6 +6,9 @@ namespace Ielts.Attempt.Infrastructure;
 
 public sealed class AttemptOutboxStore(AttemptDbContext dbContext, TimeProvider timeProvider) : IOutboxStore
 {
+    /// <summary>DI key for this module's outbox store and dispatcher.</summary>
+    public const string StoreKey = "attempt";
+
     public async Task<IReadOnlyList<PendingOutboxMessage>> GetPendingAsync(int batchSize, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();

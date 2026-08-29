@@ -1,6 +1,7 @@
 using Ielts.BuildingBlocks.Outbox;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +18,7 @@ public static class OutboxDispatcherRegistration
         string storeKey,
         Action<OutboxDispatcherOptions>? configure = null)
     {
+        services.TryAddSingleton<OutboxSignal>();
         services.AddOptions<OutboxDispatcherOptions>(storeKey)
             .Configure(options =>
             {
@@ -36,7 +38,8 @@ public static class OutboxDispatcherRegistration
         {
             var options = provider.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<OutboxDispatcherOptions>>().Get(storeKey);
             var logger = provider.GetRequiredService<ILogger<OutboxDispatcherService>>();
-            return new OutboxDispatcherService(provider, Microsoft.Extensions.Options.Options.Create(options), logger);
+            var signal = provider.GetRequiredService<OutboxSignal>();
+            return new OutboxDispatcherService(provider, Microsoft.Extensions.Options.Options.Create(options), signal, logger);
         }));
         return services;
     }

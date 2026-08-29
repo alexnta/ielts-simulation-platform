@@ -23,8 +23,8 @@ public static class ScoringModule
         services.AddScoped<ScoringService>();
         services.AddScoped<WritingMarkingService>();
         services.AddScoped<IIntegrationEventConsumer, AttemptSubmittedConsumer>();
-        services.AddKeyedScoped<IOutboxStore, ScoringOutboxStore>("scoring");
-        services.AddOutboxDispatcher(configuration, "scoring");
+        services.AddKeyedScoped<IOutboxStore, ScoringOutboxStore>(ScoringOutboxStore.StoreKey);
+        services.AddOutboxDispatcher(configuration, ScoringOutboxStore.StoreKey);
         return services;
     }
 
