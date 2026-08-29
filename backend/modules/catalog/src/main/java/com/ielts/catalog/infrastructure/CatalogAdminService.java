@@ -110,7 +110,7 @@ public class CatalogAdminService {
                 continue;
             }
 
-            question.updateAnswerKey(answerKeyJson(acceptedAnswers));
+            question.updateAnswerKey(answerKeyJson(acceptedAnswers, question.getType()));
         }
 
         // All or nothing: one bad row leaves the whole key set untouched, so a
@@ -186,11 +186,22 @@ public class CatalogAdminService {
         return result;
     }
 
-    private static String answerKeyJson(List<String> acceptedAnswers) {
+    /**
+     * Written in the shape the grader expects for the question's type. A
+     * multiple-select answer is one combination that must be selected in full,
+     * so it nests; writing it flat would leave the grader unable to match
+     * anything and the question permanently wrong, with nothing to show for it.
+     */
+    private static String answerKeyJson(List<String> acceptedAnswers, QuestionType type) {
         ObjectNode root = MAPPER.createObjectNode();
         root.put("schemaVersion", CatalogPublication.CONTENT_SCHEMA_VERSION);
         ArrayNode answers = root.putArray("acceptedAnswers");
-        acceptedAnswers.forEach(answers::add);
+        if (type == QuestionType.MULTIPLE_SELECT) {
+            ArrayNode combination = answers.addArray();
+            acceptedAnswers.forEach(combination::add);
+        } else {
+            acceptedAnswers.forEach(answers::add);
+        }
         return root.toString();
     }
 
@@ -261,6 +272,15 @@ public class CatalogAdminService {
         return acceptedAnswers(question).isEmpty() && question.getType() != QuestionType.ESSAY;
     }
 
+    /**
+     * The answers an editor sees and edits.
+     *
+     * <p>A multiple-select key holds combinations rather than single answers —
+     * {@code [["B","E"]]} — so its letters are read out of the first
+     * combination. Reading only the string entries, as this once did, made every
+     * multiple-select question report a missing answer key when it had one, and
+     * invited an editor to "fix" a key that was never broken.
+     */
     private static List<String> acceptedAnswers(Question question) {
         try {
             JsonNode answers = MAPPER.readTree(question.getAnswerKeyJson()).get("acceptedAnswers");
@@ -272,6 +292,15 @@ public class CatalogAdminService {
             for (JsonNode answer : answers) {
                 if (answer.isString() && !answer.stringValue().isBlank()) {
                     result.add(answer.stringValue());
+                } else if (answer.isArray()) {
+                    for (JsonNode letter : answer) {
+                        if (letter.isString() && !letter.stringValue().isBlank()) {
+                            result.add(letter.stringValue());
+                        }
+                    }
+                    // One combination is what an editor works with; a key carrying
+                    // several is left to the importer that wrote it.
+                    break;
                 }
             }
             return result;

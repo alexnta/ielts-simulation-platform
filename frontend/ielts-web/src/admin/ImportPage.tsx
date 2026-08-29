@@ -20,7 +20,7 @@ import {
   validateSource,
 } from './sourceFormat'
 
-type ImportOutcome = { outcome: string; code: string; questionCount: number; examId: string; examVersionId: string }
+type ImportOutcome = { outcome: string; code: string; questionCount: number; versionNumber: number; examId: string; examVersionId: string }
 
 const skills: SourceSkill[] = ['Reading', 'Writing', 'Listening']
 
@@ -85,8 +85,15 @@ export function ImportPage() {
       const result = await response.json() as ImportOutcome & { error?: string }
       if (!response.ok) { setErrors([result.error ?? `Import failed (${response.status}).`]); return }
       if (result.outcome === 'Duplicate') {
-        setMessage(`Exam "${result.code}" already exists (draft) — opening it to edit answer keys.`)
+        setMessage(`Exam "${result.code}" already holds this material — opening the version it is in.`)
         setTimeout(() => { navigate(`/admin/exams/${result.examId}/versions/${result.examVersionId}`) }, 800)
+        return
+      }
+      if (result.outcome === 'Revised') {
+        setMessage(`"${result.code}" already exists and this file differs, so it landed as version `
+          + `${result.versionNumber} (${result.questionCount} questions), a draft. `
+          + 'The published version is untouched until you publish this one.')
+        setTimeout(() => { navigate(`/admin/exams/${result.examId}/versions/${result.examVersionId}`) }, 1600)
         return
       }
       setMessage(`Imported "${result.code}" (${result.questionCount} questions) as a draft.`)

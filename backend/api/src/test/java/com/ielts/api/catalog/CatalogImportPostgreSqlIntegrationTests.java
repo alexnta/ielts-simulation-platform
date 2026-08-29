@@ -2,6 +2,7 @@ package com.ielts.api.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ielts.catalog.domain.CatalogContentHash;
 import com.ielts.catalog.domain.DeterministicId;
 import com.ielts.catalog.infrastructure.CatalogImportService;
 import com.ielts.catalog.infrastructure.CatalogImportService.CatalogImportResult;
@@ -85,6 +86,11 @@ class CatalogImportPostgreSqlIntegrationTests {
         }
     }
 
+    /** The same exam with one answer key corrected, which is what a revision is for. */
+    private static String correctedSource(String examId) {
+        return source(examId).replace("1901", "1902");
+    }
+
     @Test
     @Transactional
     @DisplayName("derives ids from the source, so the same source always lands the same exam")
@@ -136,6 +142,74 @@ class CatalogImportPostgreSqlIntegrationTests {
                     .as("the first exam keeps every part it started with")
                     .isEqualTo(3);
         });
+    }
+
+    @Test
+    @DisplayName("a corrected file for a published exam lands as a new draft version, leaving the published one alone")
+    void reimportingPublishedContentCreatesARevision() {
+        CatalogImportResult first = importer.importSource(null, null, source("SRC-F"));
+        publish(first.examVersionId());
+
+        // The same exam with one answer corrected: exactly the case that used to
+        // be impossible, because a published version cannot be edited.
+        CatalogImportResult revision = importer.importSource(null, null, correctedSource("SRC-F"));
+
+        assertThat(revision.outcome()).isEqualTo("Revised");
+        assertThat(revision.versionNumber()).isEqualTo(2);
+        assertThat(revision.examId())
+                .as("a revision belongs to the same exam, so candidates see one exam and not two")
+                .isEqualTo(first.examId());
+        assertThat(revision.examVersionId())
+                .as("scoping the derived ids by version is what keeps the two versions from colliding")
+                .isNotEqualTo(first.examVersionId());
+
+        inTransaction.executeWithoutResult(status -> {
+            var published = examVersions.findById(first.examVersionId()).orElseThrow();
+            assertThat(published.getStatus().name()).isEqualTo("PUBLISHED");
+            assertThat(answerKeys(published))
+                    .as("the published version is untouched until the revision is published in its place")
+                    .anyMatch(key -> key.contains("1901"));
+
+            var draft = examVersions.findById(revision.examVersionId()).orElseThrow();
+            assertThat(draft.getStatus().name()).isEqualTo("DRAFT");
+            assertThat(answerKeys(draft)).anyMatch(key -> key.contains("1902"));
+        });
+    }
+
+    @Test
+    @DisplayName("re-uploading a published exam unchanged is a duplicate, not a pile of identical versions")
+    void reimportingUnchangedPublishedContentIsADuplicate() {
+        CatalogImportResult first = importer.importSource(null, null, source("SRC-G"));
+        publish(first.examVersionId());
+
+        CatalogImportResult again = importer.importSource(null, null, source("SRC-G"));
+
+        assertThat(again.outcome()).isEqualTo("Duplicate");
+        assertThat(again.versionNumber()).isEqualTo(1);
+        assertThat(again.examVersionId()).isEqualTo(first.examVersionId());
+    }
+
+    /**
+     * Publishes without going through validation: the parity fixture is deliberately
+     * incomplete, and what these tests are about is what a re-import does to a version
+     * that is already published.
+     */
+    private void publish(java.util.UUID versionId) {
+        inTransaction.executeWithoutResult(status -> {
+            var version = examVersions.findById(versionId).orElseThrow();
+            version.setContentHash(CatalogContentHash.compute(version));
+            version.publish(java.time.OffsetDateTime.now());
+        });
+    }
+
+    private static List<String> answerKeys(com.ielts.catalog.domain.ExamVersion version) {
+        return version.getSections().stream()
+                .flatMap(section -> section.getParts().stream())
+                .flatMap(part -> part.getQuestionGroups().stream())
+                .flatMap(group -> group.getQuestions().stream())
+                .map(question -> question.getAnswerKeyJson())
+                .filter(key -> key != null)
+                .toList();
     }
 
     @Test

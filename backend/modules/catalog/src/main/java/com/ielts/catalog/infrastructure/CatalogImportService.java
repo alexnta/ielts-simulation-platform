@@ -1,7 +1,9 @@
 package com.ielts.catalog.infrastructure;
 
+import com.ielts.catalog.domain.CatalogContentHash;
 import com.ielts.catalog.domain.Exam;
 import com.ielts.catalog.domain.ExamVersion;
+import com.ielts.catalog.domain.ExamVersionStatus;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,7 +26,8 @@ public class CatalogImportService {
             UUID examVersionId,
             String code,
             String name,
-            int questionCount) {
+            int questionCount,
+            int versionNumber) {
     }
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -59,20 +62,9 @@ public class CatalogImportService {
         String code = requestedCode == null || requestedCode.isBlank() ? sourceId : requestedCode.trim();
         String name = requestedName == null || requestedName.isBlank() ? sourceTitle : requestedName.trim();
 
-        // Importing the same code twice reports the existing exam rather than
-        // stacking a second copy of the same material.
         Optional<Exam> existing = exams.findByCode(code);
         if (existing.isPresent()) {
-            ExamVersion latest = existing.get().getVersions().stream()
-                    .max(Comparator.comparingInt(ExamVersion::getVersionNumber))
-                    .orElseThrow();
-            return new CatalogImportResult(
-                    "Duplicate",
-                    existing.get().getId(),
-                    latest.getId(),
-                    existing.get().getCode(),
-                    existing.get().getName(),
-                    countQuestions(latest));
+            return importIntoExistingExam(existing.get(), code, name, sourceJson);
         }
 
         Exam exam = CatalogDraftImport.buildDraft(
@@ -87,9 +79,61 @@ public class CatalogImportService {
         }
 
         exams.save(exam);
-        ExamVersion version = exam.getVersions().get(0);
+        return result("Imported", exam, onlyVersion(exam));
+    }
+
+    /**
+     * Re-importing an exam that already exists. A published version is immutable,
+     * so a correction — a mis-keyed answer, a question typed as multiple-choice
+     * that should accept only the full combination — can only arrive as a new
+     * version. Uploading the same material again is not a correction, so it is
+     * reported as a duplicate instead of stacking versions that say the same thing.
+     */
+    private CatalogImportResult importIntoExistingExam(
+            Exam exam, String code, String name, String sourceJson) {
+        ExamVersion latest = exam.getVersions().stream()
+                .max(Comparator.comparingInt(ExamVersion::getVersionNumber))
+                .orElseThrow();
+
+        // A draft is still editable in place, so send the caller there rather than
+        // opening a second draft alongside it.
+        if (latest.getStatus() != ExamVersionStatus.PUBLISHED) {
+            return result("Duplicate", exam, latest);
+        }
+
+        // Rebuild the upload as if it were the published version: same version
+        // number means the same derived ids, so the two content strings are
+        // directly comparable and identical material compares equal.
+        CatalogDraftImport.DraftSource source = new CatalogDraftImport.DraftSource("", code, name);
+        ExamVersion asPublished = onlyVersion(
+                CatalogDraftImport.buildDraft(source, sourceJson, latest.getVersionNumber(), null));
+        if (CatalogContentHash.buildContent(asPublished).equals(CatalogContentHash.buildContent(latest))) {
+            return result("Duplicate", exam, latest);
+        }
+
+        int versionNumber = latest.getVersionNumber() + 1;
+        CatalogDraftImport.buildDraft(source, sourceJson, versionNumber, exam);
+        ExamVersion revision = exam.getVersions().stream()
+                .filter(candidate -> candidate.getVersionNumber() == versionNumber)
+                .findFirst()
+                .orElseThrow();
+        exams.save(exam);
+        return result("Revised", exam, revision);
+    }
+
+    private static ExamVersion onlyVersion(Exam exam) {
+        return exam.getVersions().get(0);
+    }
+
+    private static CatalogImportResult result(String outcome, Exam exam, ExamVersion version) {
         return new CatalogImportResult(
-                "Imported", exam.getId(), version.getId(), exam.getCode(), exam.getName(), countQuestions(version));
+                outcome,
+                exam.getId(),
+                version.getId(),
+                exam.getCode(),
+                exam.getName(),
+                countQuestions(version),
+                version.getVersionNumber());
     }
 
     private static int countQuestions(ExamVersion version) {

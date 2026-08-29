@@ -57,26 +57,52 @@ public final class CatalogDraftImport {
     public record DraftSource(String relativePath, String code, String name) {
     }
 
+    /**
+     * Scopes the derived ids to one version of an exam.
+     *
+     * <p>Ids come from the source, so importing the same file twice would derive
+     * the same part, group and question ids and collide. Version 1 keeps the
+     * unscoped names it has always used — its ids and content hash must not move
+     * — and every later version suffixes them.
+     */
+    private record IdScope(int versionNumber) {
+
+        UUID of(String name) {
+            return DeterministicId.forName(versionNumber <= 1 ? name : name + ":v" + versionNumber);
+        }
+    }
+
     private CatalogDraftImport() {
     }
 
     public static Exam buildDraft(DraftSource source, String sourceJson) {
-        return buildDraft(source, MAPPER.readTree(sourceJson));
+        return buildDraft(source, sourceJson, 1, null);
     }
 
-    private static Exam buildDraft(DraftSource source, JsonNode root) {
+    /**
+     * Builds one version of an exam. Pass the exam when adding a version to one
+     * that already exists, so the new version hangs off it rather than off a
+     * second exam row.
+     */
+    public static Exam buildDraft(DraftSource source, String sourceJson, int versionNumber, Exam existing) {
+        return buildDraft(source, MAPPER.readTree(sourceJson), versionNumber, existing);
+    }
+
+    private static Exam buildDraft(DraftSource source, JsonNode root, int versionNumber, Exam existing) {
         String sourceId = requiredString(root, "id");
-        Exam exam = new Exam(
+        IdScope scope = new IdScope(versionNumber);
+        // The exam id is never scoped: every version belongs to the same exam.
+        Exam exam = existing != null ? existing : new Exam(
                 DeterministicId.forName("exam:" + sourceId), source.code(), source.name(), ExamType.ACADEMIC);
         ExamVersion version = new ExamVersion(
-                DeterministicId.forName("version:" + sourceId), exam, 1, ExamVersionStatus.DRAFT, "", null);
+                scope.of("version:" + sourceId), exam, versionNumber, ExamVersionStatus.DRAFT, "", null);
         exam.getVersions().add(version);
 
         JsonNode sourceSections = root.get("sections");
         if (sourceSections != null && sourceSections.isArray()) {
             int displayOrder = 1;
             for (JsonNode sourceSection : sourceSections) {
-                buildSection(version, sourceId, sourceSection, displayOrder);
+                buildSection(version, sourceId, sourceSection, displayOrder, scope);
                 displayOrder++;
             }
 
@@ -89,57 +115,58 @@ public final class CatalogDraftImport {
 
         // Legacy single-skill source: the root itself carries 'passages', and is always Reading.
         Section reading = new Section(
-                DeterministicId.forName("section:" + sourceId),
+                scope.of("section:" + sourceId),
                 version,
                 ExamSectionType.READING,
                 DEFAULT_READING_SECONDS,
                 1);
         version.getSections().add(reading);
-        buildReadingParts(reading, root);
+        buildReadingParts(reading, root, scope);
         return exam;
     }
 
-    private static void buildSection(ExamVersion version, String sourceId, JsonNode sourceSection, int displayOrder) {
+    private static void buildSection(
+            ExamVersion version, String sourceId, JsonNode sourceSection, int displayOrder, IdScope scope) {
         String type = requiredString(sourceSection, "type").trim().toLowerCase(Locale.ROOT);
         Integer duration = optionalInt(sourceSection, "duration_seconds");
 
         switch (type) {
             case "reading" -> {
                 Section section = new Section(
-                        DeterministicId.forName("section:" + sourceId + ":reading"),
+                        scope.of("section:" + sourceId + ":reading"),
                         version,
                         ExamSectionType.READING,
                         duration != null ? duration : DEFAULT_READING_SECONDS,
                         displayOrder);
                 version.getSections().add(section);
-                buildReadingParts(section, sourceSection);
+                buildReadingParts(section, sourceSection, scope);
             }
             case "writing" -> {
                 Section section = new Section(
-                        DeterministicId.forName("section:" + sourceId + ":writing"),
+                        scope.of("section:" + sourceId + ":writing"),
                         version,
                         ExamSectionType.WRITING,
                         duration != null ? duration : DEFAULT_WRITING_SECONDS,
                         displayOrder);
                 version.getSections().add(section);
-                buildWritingParts(section, sourceSection, sourceId);
+                buildWritingParts(section, sourceSection, sourceId, scope);
             }
             case "listening" -> {
                 Section section = new Section(
-                        DeterministicId.forName("section:" + sourceId + ":listening"),
+                        scope.of("section:" + sourceId + ":listening"),
                         version,
                         ExamSectionType.LISTENING,
                         duration != null ? duration : DEFAULT_LISTENING_SECONDS,
                         displayOrder);
                 version.getSections().add(section);
-                buildListeningParts(section, sourceSection);
+                buildListeningParts(section, sourceSection, scope);
             }
             default -> throw new IllegalStateException(
                     "Unsupported section type '" + type + "'. Use Reading, Writing or Listening.");
         }
     }
 
-    private static void buildReadingParts(Section section, JsonNode container) {
+    private static void buildReadingParts(Section section, JsonNode container, IdScope scope) {
         List<JsonNode> passages = new ArrayList<>(requiredArray(container, "passages"));
         passages.sort(Comparator.comparingInt(item -> requiredInt(item, "passage_number")));
 
@@ -147,7 +174,7 @@ public final class CatalogDraftImport {
             String passageId = requiredString(sourcePassage, "id");
             int passageNumber = requiredInt(sourcePassage, "passage_number");
             Part part = new Part(
-                    DeterministicId.forName("part:" + passageId),
+                    scope.of("part:" + passageId),
                     section,
                     passageNumber,
                     requiredString(sourcePassage, "title"),
@@ -156,12 +183,12 @@ public final class CatalogDraftImport {
 
             String content = passageContent(sourcePassage);
             for (JsonNode sourceGroup : orderedGroups(sourcePassage)) {
-                addQuestionGroup(part, content, sourceGroup);
+                addQuestionGroup(part, content, sourceGroup, scope);
             }
         }
     }
 
-    private static void buildListeningParts(Section section, JsonNode sourceSection) {
+    private static void buildListeningParts(Section section, JsonNode sourceSection, IdScope scope) {
         List<JsonNode> parts = new ArrayList<>(requiredArray(sourceSection, "parts"));
         parts.sort(Comparator.comparingInt(item -> requiredInt(item, "part_number")));
 
@@ -169,7 +196,7 @@ public final class CatalogDraftImport {
             String partId = requiredString(sourcePart, "id");
             int partNumber = requiredInt(sourcePart, "part_number");
             Part part = new Part(
-                    DeterministicId.forName("part:" + partId),
+                    scope.of("part:" + partId),
                     section,
                     partNumber,
                     requiredString(sourcePart, "title"),
@@ -178,7 +205,7 @@ public final class CatalogDraftImport {
 
             String content = audioContent(sourcePart);
             for (JsonNode sourceGroup : orderedGroups(sourcePart)) {
-                addQuestionGroup(part, content, sourceGroup);
+                addQuestionGroup(part, content, sourceGroup, scope);
             }
         }
     }
@@ -188,10 +215,10 @@ public final class CatalogDraftImport {
      * always marked by a person, so they get an evaluation marker instead of an
      * accepted-answer list.
      */
-    private static void buildWritingParts(Section section, JsonNode sourceSection, String sourceId) {
+    private static void buildWritingParts(Section section, JsonNode sourceSection, String sourceId, IdScope scope) {
         String title = optionalString(sourceSection, "title");
         Part part = new Part(
-                DeterministicId.forName("part:" + sourceId + ":writing"),
+                scope.of("part:" + sourceId + ":writing"),
                 section,
                 1,
                 title != null ? title : "Writing Tasks",
@@ -222,7 +249,7 @@ public final class CatalogDraftImport {
 
             String instructions = optionalString(sourceTask, "instructions");
             QuestionGroup group = new QuestionGroup(
-                    DeterministicId.forName("group:" + taskId),
+                    scope.of("group:" + taskId),
                     part,
                     label,
                     instructions != null ? instructions : "Complete " + label + ".",
@@ -240,7 +267,7 @@ public final class CatalogDraftImport {
             answerKey.put("evaluation", "manual");
 
             group.getQuestions().add(new Question(
-                    DeterministicId.forName("question:" + taskId),
+                    scope.of("question:" + taskId),
                     group,
                     taskNumber,
                     QuestionType.ESSAY,
@@ -257,11 +284,11 @@ public final class CatalogDraftImport {
         return groups;
     }
 
-    private static void addQuestionGroup(Part part, String contentJson, JsonNode sourceGroup) {
+    private static void addQuestionGroup(Part part, String contentJson, JsonNode sourceGroup, IdScope scope) {
         String groupId = requiredString(sourceGroup, "id");
         String sourceType = requiredString(sourceGroup, "question_type");
         QuestionGroup group = new QuestionGroup(
-                DeterministicId.forName("group:" + groupId),
+                scope.of("group:" + groupId),
                 part,
                 questionTypeTitle(sourceType),
                 requiredString(sourceGroup, "instructions"),
@@ -269,9 +296,9 @@ public final class CatalogDraftImport {
         part.getQuestionGroups().add(group);
 
         switch (sourceType) {
-            case "table-completion" -> buildTableCompletionGroup(sourceGroup, group);
-            case "summary-completion" -> buildSummaryCompletionGroup(sourceGroup, group);
-            default -> buildStandardQuestions(sourceGroup, group, mapQuestionType(sourceType));
+            case "table-completion" -> buildTableCompletionGroup(sourceGroup, group, scope);
+            case "summary-completion" -> buildSummaryCompletionGroup(sourceGroup, group, scope);
+            default -> buildStandardQuestions(sourceGroup, group, mapQuestionType(sourceType), scope);
         }
     }
 
@@ -374,7 +401,8 @@ public final class CatalogDraftImport {
         return content.toString();
     }
 
-    private static void buildStandardQuestions(JsonNode sourceGroup, QuestionGroup group, QuestionType type) {
+    private static void buildStandardQuestions(
+            JsonNode sourceGroup, QuestionGroup group, QuestionType type, IdScope scope) {
         List<WordBankOption> wordBankOptions = parseWordBankOptions(sourceGroup);
         List<JsonNode> questions = new ArrayList<>(requiredArray(sourceGroup, "questions"));
         questions.sort(Comparator.comparingInt(item -> requiredInt(item, "question_order")));
@@ -383,7 +411,7 @@ public final class CatalogDraftImport {
             String sourceQuestionId = requiredString(sourceQuestion, "id");
             int questionNumber = requiredInt(sourceQuestion, "question_order");
             group.getQuestions().add(new Question(
-                    DeterministicId.forName("question:" + sourceQuestionId),
+                    scope.of("question:" + sourceQuestionId),
                     group,
                     questionNumber,
                     type,
@@ -395,7 +423,7 @@ public final class CatalogDraftImport {
         }
     }
 
-    private static void buildTableCompletionGroup(JsonNode sourceGroup, QuestionGroup group) {
+    private static void buildTableCompletionGroup(JsonNode sourceGroup, QuestionGroup group, IdScope scope) {
         List<JsonNode> rows = new ArrayList<>(requiredArray(sourceGroup, "questions"));
         rows.sort(Comparator.comparingInt(item -> requiredInt(item, "question_order")));
 
@@ -415,8 +443,7 @@ public final class CatalogDraftImport {
                 if (!isBlank(answer)) {
                     String declaredGapId = optionalString(gap, "id");
                     String gapId = declaredGapId != null ? declaredGapId : "gap-" + rowIndex + "-" + cells.size();
-                    UUID questionId = DeterministicId.forName(
-                            "question:" + requiredString(row, "id") + ":" + gapId);
+                    UUID questionId = scope.of("question:" + requiredString(row, "id") + ":" + gapId);
                     cell.put("questionNumber", nextNumber);
                     cell.put("questionId", questionId.toString());
                     cell.put("blankId", gapId);
@@ -462,7 +489,7 @@ public final class CatalogDraftImport {
         return merged.toString();
     }
 
-    private static void buildSummaryCompletionGroup(JsonNode sourceGroup, QuestionGroup group) {
+    private static void buildSummaryCompletionGroup(JsonNode sourceGroup, QuestionGroup group, IdScope scope) {
         List<JsonNode> questions = new ArrayList<>(requiredArray(sourceGroup, "questions"));
 
         String templateText = "";
@@ -494,7 +521,7 @@ public final class CatalogDraftImport {
             answerKey.putArray("acceptedAnswers").add(answer);
 
             group.getQuestions().add(new Question(
-                    DeterministicId.forName("question:" + requiredString(sourceQuestion, "id")),
+                    scope.of("question:" + requiredString(sourceQuestion, "id")),
                     group,
                     nextNumber,
                     QuestionType.GAP_FILL,

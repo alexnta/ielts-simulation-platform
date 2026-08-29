@@ -62,7 +62,8 @@ public class CatalogAdminController {
         try {
             CatalogImportResult result = importer.importSource(
                     readOptionalString(body, "examCode"), readOptionalString(body, "examName"), sourceJson);
-            return "Imported".equals(result.outcome())
+            // A revision is a newly created version too, so it gets the same 201.
+            return "Imported".equals(result.outcome()) || "Revised".equals(result.outcome())
                     ? ResponseEntity
                             .created(URI.create("/api/admin/catalog/exams/" + result.examId()
                                     + "/versions/" + result.examVersionId()))
