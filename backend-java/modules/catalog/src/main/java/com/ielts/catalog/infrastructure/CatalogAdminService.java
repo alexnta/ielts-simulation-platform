@@ -1,0 +1,282 @@
+package com.ielts.catalog.infrastructure;
+
+import com.ielts.catalog.domain.CatalogOrdering;
+import com.ielts.catalog.domain.CatalogPublication;
+import com.ielts.catalog.domain.ExamVersion;
+import com.ielts.catalog.domain.ExamVersionStatus;
+import com.ielts.catalog.domain.Part;
+import com.ielts.catalog.domain.Question;
+import com.ielts.catalog.domain.QuestionGroup;
+import com.ielts.catalog.domain.QuestionType;
+import com.ielts.catalog.domain.Section;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdate;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdateResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminDeleteResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminExamSummary;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminGroupDetails;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPartDetails;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPublishResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminQuestionDetails;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminSectionDetails;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+@Service
+public class CatalogAdminService {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private final ExamVersionRepository examVersions;
+    private final ExamRepository exams;
+
+    public CatalogAdminService(ExamVersionRepository examVersions, ExamRepository exams) {
+        this.examVersions = examVersions;
+        this.exams = exams;
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminExamSummary> getAllExams() {
+        return examVersions.findAll().stream()
+                .sorted(Comparator.comparing((ExamVersion version) -> version.getExam().getCode())
+                        .thenComparingInt(ExamVersion::getVersionNumber))
+                .map(version -> {
+                    List<Question> questions = allQuestions(version);
+                    return new AdminExamSummary(
+                            version.getExam().getId(),
+                            version.getExam().getCode(),
+                            version.getExam().getName(),
+                            version.getId(),
+                            version.getVersionNumber(),
+                            version.getStatus().displayName(),
+                            version.getContentHash(),
+                            version.getPublishedAt(),
+                            questions.size(),
+                            (int) questions.stream().filter(CatalogAdminService::isAnswerKeyMissing).count());
+                })
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<AdminVersionDetails> getVersion(UUID examId, UUID versionId) {
+        return examVersions.findByIdAndExamId(versionId, examId).map(CatalogAdminService::projectVersion);
+    }
+
+    @Transactional
+    public AdminAnswerKeyUpdateResult updateAnswerKeys(
+            UUID examId,
+            UUID versionId,
+            List<AdminAnswerKeyUpdate> updates) {
+        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId);
+        if (found.isEmpty()) {
+            return new AdminAnswerKeyUpdateResult("NotFound", List.of("Exam version not found."), List.of());
+        }
+
+        ExamVersion version = found.get();
+        if (version.getStatus() != ExamVersionStatus.DRAFT) {
+            return new AdminAnswerKeyUpdateResult(
+                    "Immutable", List.of("A published exam version cannot be modified."), List.of());
+        }
+
+        List<Question> questions = allQuestions(version);
+        List<String> errors = new ArrayList<>();
+        for (AdminAnswerKeyUpdate update : updates) {
+            Optional<Question> target = questions.stream()
+                    .filter(question -> question.getId().equals(update.questionId()))
+                    .findFirst();
+            if (target.isEmpty()) {
+                errors.add("Question " + update.questionId() + " does not belong to this exam version.");
+                continue;
+            }
+
+            Question question = target.get();
+            List<String> acceptedAnswers = normalizeAnswers(update.acceptedAnswers());
+            if (acceptedAnswers.isEmpty() && question.getType() != QuestionType.ESSAY) {
+                errors.add("Question " + question.getNumber() + " requires at least one accepted answer.");
+                continue;
+            }
+
+            question.updateAnswerKey(answerKeyJson(acceptedAnswers));
+        }
+
+        // All or nothing: one bad row leaves the whole key set untouched, so a
+        // half-applied correction can never be published.
+        if (!errors.isEmpty()) {
+            return new AdminAnswerKeyUpdateResult("Rejected", errors, List.of());
+        }
+
+        examVersions.save(version);
+        return new AdminAnswerKeyUpdateResult("Updated", List.of(), List.of());
+    }
+
+    @Transactional
+    public AdminPublishResult publish(UUID examId, UUID versionId) {
+        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId);
+        if (found.isEmpty()) {
+            return new AdminPublishResult("NotFound", null, List.of("Exam version not found."));
+        }
+
+        ExamVersion version = found.get();
+        if (version.getStatus() == ExamVersionStatus.PUBLISHED) {
+            return new AdminPublishResult("Duplicate", version.getContentHash(), List.of());
+        }
+
+        List<String> validationErrors = CatalogPublication.validate(version);
+        if (!validationErrors.isEmpty()) {
+            return new AdminPublishResult("Invalid", null, validationErrors);
+        }
+
+        CatalogPublication.publish(version, OffsetDateTime.now(ZoneOffset.UTC));
+        examVersions.save(version);
+        return new AdminPublishResult("Published", version.getContentHash(), List.of());
+    }
+
+    /**
+     * Deletes a draft version and its content. A published version is immutable
+     * and can never be deleted; since an attempt can only be created from a
+     * published version, no attempt can reference a draft.
+     */
+    @Transactional
+    public AdminDeleteResult deleteDraft(UUID examId, UUID versionId) {
+        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId);
+        if (found.isEmpty()) {
+            return new AdminDeleteResult("NotFound", List.of("Exam version not found."));
+        }
+
+        ExamVersion version = found.get();
+        if (version.getStatus() != ExamVersionStatus.DRAFT) {
+            return new AdminDeleteResult("Immutable", List.of("A published exam version cannot be deleted."));
+        }
+
+        examVersions.delete(version);
+        if (examVersions.countByExamIdAndIdNot(examId, versionId) == 0) {
+            exams.delete(version.getExam());
+        }
+
+        return new AdminDeleteResult("Deleted", List.of());
+    }
+
+    /** Trimmed, blanks dropped, and de-duplicated case-insensitively but keeping the first spelling. */
+    private static List<String> normalizeAnswers(List<String> answers) {
+        LinkedHashSet<String> seen = new LinkedHashSet<>();
+        List<String> result = new ArrayList<>();
+        for (String answer : answers) {
+            if (answer == null || answer.isBlank()) {
+                continue;
+            }
+            String trimmed = answer.trim();
+            if (seen.add(trimmed.toLowerCase(Locale.ROOT))) {
+                result.add(trimmed);
+            }
+        }
+        return result;
+    }
+
+    private static String answerKeyJson(List<String> acceptedAnswers) {
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("schemaVersion", CatalogPublication.CONTENT_SCHEMA_VERSION);
+        ArrayNode answers = root.putArray("acceptedAnswers");
+        acceptedAnswers.forEach(answers::add);
+        return root.toString();
+    }
+
+    private static List<Question> allQuestions(ExamVersion version) {
+        return version.getSections().stream()
+                .flatMap(section -> section.getParts().stream())
+                .flatMap(part -> part.getQuestionGroups().stream())
+                .flatMap(group -> group.getQuestions().stream())
+                .toList();
+    }
+
+    private static AdminVersionDetails projectVersion(ExamVersion version) {
+        return new AdminVersionDetails(
+                version.getExam().getId(),
+                version.getExam().getCode(),
+                version.getExam().getName(),
+                version.getId(),
+                version.getVersionNumber(),
+                version.getStatus().displayName(),
+                version.getSections().stream()
+                        .sorted(Comparator.comparingInt(Section::getDisplayOrder))
+                        .map(section -> new AdminSectionDetails(
+                                section.getId(),
+                                section.getType().displayName(),
+                                section.getDurationSeconds(),
+                                section.getParts().stream()
+                                        .sorted(Comparator.comparingInt(Part::getDisplayOrder))
+                                        .map(CatalogAdminService::projectPart)
+                                        .toList()))
+                        .toList());
+    }
+
+    private static AdminPartDetails projectPart(Part part) {
+        return new AdminPartDetails(
+                part.getId(),
+                part.getNumber(),
+                part.getTitle(),
+                part.getQuestionGroups().stream()
+                        .sorted(CatalogOrdering.BY_FIRST_QUESTION)
+                        .map(CatalogAdminService::projectGroup)
+                        .toList());
+    }
+
+    private static AdminGroupDetails projectGroup(QuestionGroup group) {
+        return new AdminGroupDetails(
+                group.getId(),
+                group.getTitle(),
+                group.getInstructions(),
+                group.getContentJson(),
+                group.getQuestions().stream()
+                        .sorted(Comparator.comparingInt(Question::getDisplayOrder))
+                        .map(CatalogAdminService::projectQuestion)
+                        .toList());
+    }
+
+    private static AdminQuestionDetails projectQuestion(Question question) {
+        List<String> acceptedAnswers = acceptedAnswers(question);
+        return new AdminQuestionDetails(
+                question.getId(),
+                question.getNumber(),
+                question.getType().displayName(),
+                question.getDefinitionJson(),
+                acceptedAnswers,
+                acceptedAnswers.isEmpty() && question.getType() != QuestionType.ESSAY);
+    }
+
+    private static boolean isAnswerKeyMissing(Question question) {
+        return acceptedAnswers(question).isEmpty() && question.getType() != QuestionType.ESSAY;
+    }
+
+    private static List<String> acceptedAnswers(Question question) {
+        try {
+            JsonNode answers = MAPPER.readTree(question.getAnswerKeyJson()).get("acceptedAnswers");
+            if (answers == null || !answers.isArray()) {
+                return List.of();
+            }
+
+            List<String> result = new ArrayList<>();
+            for (JsonNode answer : answers) {
+                if (answer.isString() && !answer.stringValue().isBlank()) {
+                    result.add(answer.stringValue());
+                }
+            }
+            return result;
+        } catch (JacksonException exception) {
+            return List.of();
+        }
+    }
+}

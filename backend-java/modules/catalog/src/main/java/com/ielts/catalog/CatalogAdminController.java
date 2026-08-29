@@ -1,0 +1,135 @@
+package com.ielts.catalog;
+
+import com.ielts.catalog.infrastructure.CatalogAdminService;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdate;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdateResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminDeleteResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminExamSummary;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPublishResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
+
+/**
+ * The console's half of the catalog. Editing is open to Admin and Editor;
+ * publishing and deleting are Admin only, because they are what a candidate
+ * ends up sitting.
+ */
+@RestController
+public class CatalogAdminController {
+
+    public record ErrorResponse(String error) {
+    }
+
+    public record ExamsResponse(List<AdminExamSummary> exams) {
+    }
+
+    public record OutcomeErrorsResponse(String outcome, List<String> errors) {
+    }
+
+    private final CatalogAdminService catalog;
+
+    public CatalogAdminController(CatalogAdminService catalog) {
+        this.catalog = catalog;
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @GetMapping("/api/admin/catalog/exams")
+    public ResponseEntity<ExamsResponse> exams() {
+        return ResponseEntity.ok(new ExamsResponse(catalog.getAllExams()));
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @GetMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}")
+    public ResponseEntity<?> version(@PathVariable UUID examId, @PathVariable UUID versionId) {
+        AdminVersionDetails details = catalog.getVersion(examId, versionId).orElse(null);
+        if (details == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        // Answer keys are in this projection, so a published version is refused:
+        // its keys would otherwise be readable for an exam candidates are sitting.
+        return "Draft".equals(details.status())
+                ? ResponseEntity.ok(details)
+                : ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(new ErrorResponse("Answer keys are only exposed for draft versions."));
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PutMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/answer-keys")
+    public ResponseEntity<?> updateAnswerKeys(
+            @PathVariable UUID examId,
+            @PathVariable UUID versionId,
+            @RequestBody JsonNode body) {
+        JsonNode answers = body == null ? null : body.get("answers");
+        if (answers == null || !answers.isArray()) {
+            return ResponseEntity.badRequest().body(new ErrorResponse("Body must contain an 'answers' array."));
+        }
+
+        List<AdminAnswerKeyUpdate> updates = new ArrayList<>();
+        for (JsonNode answer : answers) {
+            updates.add(toAnswerKeyUpdate(answer));
+        }
+
+        AdminAnswerKeyUpdateResult result = catalog.updateAnswerKeys(examId, versionId, updates);
+        return switch (result.outcome()) {
+            case "Updated" -> ResponseEntity.ok(result);
+            case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse(result.errors().get(0)));
+            case "Immutable" -> ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
+            default -> ResponseEntity.badRequest()
+                    .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
+        };
+    }
+
+    @PreAuthorize("hasAuthority('Admin')")
+    @PostMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/publish")
+    public ResponseEntity<?> publish(@PathVariable UUID examId, @PathVariable UUID versionId) {
+        AdminPublishResult result = catalog.publish(examId, versionId);
+        return switch (result.outcome()) {
+            case "Published", "Duplicate" -> ResponseEntity.ok(result);
+            case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse(result.errors().get(0)));
+            default -> ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
+                    .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
+        };
+    }
+
+    @PreAuthorize("hasAuthority('Admin')")
+    @DeleteMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}")
+    public ResponseEntity<?> deleteDraft(@PathVariable UUID examId, @PathVariable UUID versionId) {
+        AdminDeleteResult result = catalog.deleteDraft(examId, versionId);
+        return switch (result.outcome()) {
+            case "Deleted" -> ResponseEntity.ok(result);
+            case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse(result.errors().get(0)));
+            default -> ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
+        };
+    }
+
+    private static AdminAnswerKeyUpdate toAnswerKeyUpdate(JsonNode element) {
+        List<String> acceptedAnswers = new ArrayList<>();
+        JsonNode answers = element.get("acceptedAnswers");
+        if (answers != null && answers.isArray()) {
+            for (JsonNode answer : answers) {
+                acceptedAnswers.add(answer.isString() ? answer.stringValue() : "");
+            }
+        }
+
+        return new AdminAnswerKeyUpdate(UUID.fromString(element.get("questionId").stringValue()), acceptedAnswers);
+    }
+}
