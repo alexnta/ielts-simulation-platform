@@ -142,7 +142,9 @@ public static class ObjectiveGrader
                 .Select(item => Normalize(item.GetString()!))
                 .OrderBy(item => item, StringComparer.Ordinal)
                 .ToList();
-            if (selected.Count == combination.Count && !selected.Except(combination, StringComparer.Ordinal).Any())
+            // Both lists are already sorted, so compare them element by element. Except() is a
+            // set operation and would have accepted ["C","C"] as matching ["C","D"].
+            if (selected.SequenceEqual(combination, StringComparer.Ordinal))
             {
                 return true;
             }
