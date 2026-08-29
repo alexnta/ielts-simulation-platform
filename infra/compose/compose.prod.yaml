@@ -1,0 +1,169 @@
+# Production stack: the same images as compose.yaml, but reachable from the
+# internet. Three things differ and all three matter.
+#
+#   1. Caddy terminates TLS and is the only thing published. The API, the
+#      database and Redis are not on the host network at all, so the admin
+#      console cannot be reached by guessing a port.
+#   2. Every secret is required. `${VAR:?}` makes compose refuse to start rather
+#      than silently fall back to the local development password, which is in
+#      git and therefore public.
+#   3. The database is dumped on a schedule, because a classroom's worth of
+#      results lives in one volume on one machine.
+#
+#   docker compose -f infra/compose/compose.prod.yaml -p ielts up -d --build
+#
+# Needs infra/compose/.env.prod (copy .env.prod.example) passed with --env-file,
+# or the same variables in the environment.
+
+# Docker's default log driver keeps every line for ever. A deployment left
+# running for a term fills the disk with request logs and takes the database
+# down with it, so every service caps what it keeps.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  caddy:
+    logging: *logging
+    image: caddy:2-alpine
+    restart: unless-stopped
+    # The only published ports in the whole stack. 80 stays open because the
+    # certificate challenge and the redirect to HTTPS both need it.
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      IELTS_DOMAIN: ${IELTS_DOMAIN:?set the domain this is served on, e.g. ielts.example.org}
+      IELTS_TLS_EMAIL: ${IELTS_TLS_EMAIL:?set an email for certificate expiry notices}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      web:
+        condition: service_started
+
+  web:
+    logging: *logging
+    build:
+      context: ../..
+      dockerfile: frontend/ielts-web/Dockerfile
+    restart: unless-stopped
+    expose: ["80"]
+    volumes:
+      - ${IELTS_MEDIA_ROOT:?set the directory holding Listening audio and figures}:/usr/share/nginx/html/media:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    logging: *logging
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    expose: ["8080"]
+    environment:
+      IELTS_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ielts_db}
+      IELTS_DB_USER: ${POSTGRES_USER:-ielts}
+      IELTS_DB_PASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      IELTS_PORT: 8080
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      ADMIN_JWT_SECRET_KEY: ${ADMIN_JWT_SECRET_KEY:?set a signing key of at least 32 characters}
+      ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:?set the first administrator's email}
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:?set the first administrator's password}
+      CANDIDATE_JWT_SECRET_KEY: ${CANDIDATE_JWT_SECRET_KEY:?set a signing key of at least 32 characters}
+      # Content belongs to editors here; the built-in practice exam is for local runs.
+      IELTS_CATALOG_SEED_ENABLED: "false"
+      # Two proxies sit in front, and both append, so the chain starts with the
+      # real client. Safe only because nothing but Caddy can reach this port.
+      RATE_LIMIT_CLIENT_ADDRESS_HEADER: X-Forwarded-For
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  postgres:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ielts}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      POSTGRES_DB: ${POSTGRES_DB:-ielts_db}
+    expose: ["5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    logging: *logging
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    expose: ["6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Dumps the whole database on a schedule and keeps the last few. A dump is
+  # taken at start too, so a fresh deployment is not one power cut away from
+  # having no backup at all.
+  backup:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-ielts}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      PGDATABASE: ${POSTGRES_DB:-ielts_db}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ${IELTS_BACKUP_ROOT:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        while true; do
+          file="/backups/ielts-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+          # Write to a temporary name first: a dump interrupted half way through
+          # must not be mistaken later for a usable backup.
+          if pg_dump --clean --if-exists | gzip > "$$file.partial"; then
+            mv "$$file.partial" "$$file"
+            echo "backup written: $$file"
+          else
+            rm -f "$$file.partial"
+            echo "backup FAILED at $$(date -u +%FT%TZ)" >&2
+          fi
+          ls -1t /backups/ielts-*.sql.gz 2>/dev/null | tail -n +$$((BACKUP_KEEP + 1)) | xargs -r rm -f
+          sleep "$$BACKUP_INTERVAL_SECONDS"
+        done
+
+volumes:
+  postgres-data:
+  redis-data:
+  caddy-data:
+  caddy-config:

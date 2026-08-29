@@ -1,0 +1,24 @@
+# Caddy obtains and renews the certificate itself, so there is nothing to put in
+# a cron job and nothing that expires while nobody is looking. Port 80 must stay
+# reachable from the internet for the renewal challenge.
+{
+	email {$IELTS_TLS_EMAIL}
+}
+
+{$IELTS_DOMAIN} {
+	encode zstd gzip
+
+	# Everything goes to the web container: its nginx serves the SPA, proxies
+	# /api to the API and serves /media. Splitting that here as well would mean
+	# two places to keep in step.
+	reverse_proxy web:80
+
+	# HSTS is deliberately not preloaded: a preload entry cannot be undone
+	# quickly, and this is a classroom deployment that may move or go away.
+	header Strict-Transport-Security "max-age=31536000"
+
+	log {
+		output stdout
+		format console
+	}
+}

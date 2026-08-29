@@ -75,6 +75,12 @@ Sign in to `/admin` and either upload a source JSON file or build an exam by han
 lands as a **Draft**: check the answer keys, then publish to release it to candidates. Only a
 Draft can be deleted; a published version is immutable because attempts reference it.
 
+Correcting something already published means importing a **new version**. Re-import the corrected
+file under the same exam code: it lands as a Draft version 2 and the published version stays
+untouched until you publish the new one in its place. Candidates always sit the latest published
+version. Re-importing an unchanged file is reported as a duplicate rather than stacking versions
+that say the same thing.
+
 A source carries either a top-level `passages` array (Reading only) or a `sections` array:
 
 ```jsonc
@@ -132,6 +138,54 @@ the overall band is their average rounded to the nearest half band — or a sing
 plus feedback. The candidate sees "waiting to be marked" until **every** task of their attempt
 is marked; Task 2 then counts double towards the Writing band.
 
+## Deploying it somewhere real
+
+`infra/compose/compose.prod.yaml` runs the same images behind Caddy, which obtains
+and renews the TLS certificate itself:
+
+```bash
+cp infra/compose/.env.prod.example infra/compose/.env.prod   # then fill it in
+docker compose --env-file infra/compose/.env.prod \
+  -f infra/compose/compose.prod.yaml -p ielts up -d --build
+```
+
+Three things differ from the local stack, and all three are the point:
+
+- **Only Caddy is published.** The API, PostgreSQL and Redis are not on the host
+  network, so the admin console cannot be found by scanning ports. Port 80 stays
+  open because the certificate renewal challenge needs it.
+- **Every secret is required.** Compose refuses to start rather than fall back to
+  a development password, because those are in this repository. Generate each one
+  separately with something like `openssl rand -base64 36`.
+- **The database is dumped on a schedule** into `IELTS_BACKUP_ROOT`, keeping the
+  last `BACKUP_KEEP` (default 14 daily). Put that directory on a different disk if
+  there is one. To restore:
+
+  ```bash
+  zcat /srv/ielts/backups/ielts-<timestamp>.sql.gz \
+    | docker compose -f infra/compose/compose.prod.yaml -p ielts exec -T postgres \
+        psql -U ielts -d ielts_db
+  ```
+
+  The dumps carry `--clean --if-exists`, so restoring over a live database replaces
+  it. Practise this once before you need it.
+
+Content seeding is off in production: the built-in practice exam exists for local
+runs, and content belongs to editors. DNS for `IELTS_DOMAIN` must already point at
+the host before the first start, or the certificate cannot be issued.
+
+Rate limiting counts **per caller per minute** — 10 admin logins, and a much larger
+public allowance because a NATed classroom is a single caller. That limit is there to
+stop a script, not to pace candidates; raise it with `RATE_LIMIT_PUBLIC_API_PER_MINUTE`
+if a large group ever sees `429`.
+
+Telling callers apart needs the forwarded header, and that is trusted **only** in the
+production compose, where nothing but Caddy can reach the API — anywhere else a caller
+could set it themselves and pick a fresh bucket. So under the plain `compose.yaml` every
+request arrives from the nginx container and the whole site shares one allowance. That is
+fine for a local run or a small class; a deployment serving real candidates should use
+`compose.prod.yaml`.
+
 ## Development
 
 ```bash
@@ -162,6 +216,8 @@ Configuration is environment variables, listed with their defaults in
 | `ADMIN_JWT_SECRET_KEY` | unset | at least 32 characters, or admin login cannot issue a token |
 | `ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD` | unset | no seed administrator without both |
 | `ielts.catalog.seed-enabled` | `true` | set `false` in production; content belongs to editors |
+| `RATE_LIMIT_PUBLIC_API_PER_MINUTE` | `1200` | per caller; a NATed classroom counts as one |
+| `RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE` | `10` | per caller; what makes password guessing slow |
 
 Most backend tests start a real PostgreSQL through Testcontainers, so `./mvnw verify` needs
 Docker. Without it, run the unit tests alone: `./mvnw test -pl modules/catalog,modules/scoring,modules/attempt,modules/admin`.

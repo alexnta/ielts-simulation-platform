@@ -62,8 +62,14 @@ management:
 
 ielts:
   rate-limiting:
-    public-api-permit-limit: 120
-    admin-login-permit-limit: 10
+    # Both limits are per caller per minute. The public one has to cover a whole
+    # NATed classroom sharing one address, so it is sized to stop a script rather
+    # than to pace candidates; the login one is what makes guessing slow.
+    public-api-permit-limit: ${RATE_LIMIT_PUBLIC_API_PER_MINUTE:1200}
+    admin-login-permit-limit: ${RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE:10}
+    # Only set behind a reverse proxy that overwrites this header, or callers can
+    # choose their own bucket and the limit stops meaning anything.
+    client-address-header: ${RATE_LIMIT_CLIENT_ADDRESS_HEADER:}
   admin:
     jwt:
       secret-key: ${ADMIN_JWT_SECRET_KEY:}
