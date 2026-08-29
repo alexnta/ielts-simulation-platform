@@ -62,6 +62,11 @@ public sealed class AttemptReport
 
     public string ResultJson { get; private set; } = "{}";
 
+    /// <summary>Human Writing marks, set only once every task of the attempt has been marked.</summary>
+    public string? WritingMarkJson { get; private set; }
+
+    public void SetWritingMark(string writingMarkJson) => WritingMarkJson = writingMarkJson;
+
     public void Update(
         int correctCount,
         int objectiveQuestionCount,

@@ -43,6 +43,7 @@ public sealed class ScoringService(
         var gradedAtUtc = timeProvider.GetUtcNow();
         var gradedResult = ObjectiveGrader.Grade(submission, answerKeys, BandConversionTable.V1, gradedAtUtc);
         await UpsertGradedAttemptAsync(gradedResult, cancellationToken);
+        await EnqueueWritingForMarkingAsync(submission, answerKeys, cancellationToken);
 
         var gradedEventId = Guid.NewGuid();
         var gradedEvent = new AttemptGradedEventV1(
@@ -71,6 +72,54 @@ public sealed class ScoringService(
         await dbContext.SaveChangesAsync(cancellationToken);
         return IntegrationEventConsumptionResult.Handled;
     }
+
+    /// <summary>
+    /// Every Essay answer becomes a marking task. Redelivery is safe: an attempt/question pair
+    /// already queued is left alone, so a re-consumed event never duplicates or resets a mark.
+    /// </summary>
+    private async Task EnqueueWritingForMarkingAsync(
+        AttemptSubmissionSnapshotV1 submission,
+        IReadOnlyList<CatalogQuestionAnswerKeyV1> answerKeys,
+        CancellationToken cancellationToken)
+    {
+        var essays = answerKeys
+            .Where(key => string.Equals(key.Type, "Essay", StringComparison.OrdinalIgnoreCase) &&
+                          string.Equals(key.SectionType, submission.SectionType, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (essays.Count == 0)
+        {
+            return;
+        }
+
+        var existing = await dbContext.WritingSubmissions
+            .Where(item => item.AttemptId == submission.AttemptId)
+            .Select(item => item.QuestionId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var essay in essays)
+        {
+            if (existing.Contains(essay.QuestionId))
+            {
+                continue;
+            }
+
+            submission.Answers.TryGetValue(essay.QuestionId.ToString(), out var answer);
+            var text = answer.ValueKind == JsonValueKind.String ? answer.GetString() ?? string.Empty : string.Empty;
+            dbContext.WritingSubmissions.Add(new WritingSubmission(
+                Guid.NewGuid(),
+                submission.AttemptId,
+                submission.ExamId,
+                submission.ExamVersionId,
+                essay.QuestionId,
+                essay.Number,
+                text,
+                CountWords(text),
+                submission.SubmittedAtUtc));
+        }
+    }
+
+    internal static int CountWords(string text) =>
+        text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
 
     private async Task UpsertGradedAttemptAsync(GradedAttemptResultV1 gradedResult, CancellationToken cancellationToken)
     {

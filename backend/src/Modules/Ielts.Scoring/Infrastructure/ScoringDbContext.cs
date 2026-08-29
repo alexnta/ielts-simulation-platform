@@ -7,6 +7,8 @@ public sealed class ScoringDbContext(DbContextOptions<ScoringDbContext> options)
 {
     public DbSet<GradedAttempt> GradedAttempts => Set<GradedAttempt>();
 
+    public DbSet<WritingSubmission> WritingSubmissions => Set<WritingSubmission>();
+
     public DbSet<ScoringInboxMessage> InboxMessages => Set<ScoringInboxMessage>();
 
     public DbSet<ScoringOutboxMessage> OutboxMessages => Set<ScoringOutboxMessage>();

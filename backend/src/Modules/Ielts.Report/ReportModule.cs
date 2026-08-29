@@ -21,6 +21,7 @@ public static class ReportModule
         services.AddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<ReportService>();
         services.AddScoped<IIntegrationEventConsumer, AttemptGradedConsumer>();
+        services.AddScoped<IIntegrationEventConsumer, WritingMarkedConsumer>();
         services.AddHostedService<ReportPdfWorker>();
         return services;
     }

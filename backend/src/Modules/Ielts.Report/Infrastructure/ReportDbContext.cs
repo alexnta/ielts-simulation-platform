@@ -27,6 +27,7 @@ internal sealed class AttemptReportConfiguration : IEntityTypeConfiguration<Atte
         builder.Property(report => report.ContentHash).HasMaxLength(128).IsRequired();
         builder.Property(report => report.Band).HasColumnType("numeric(3,1)");
         builder.Property(report => report.ResultJson).HasColumnType("jsonb").IsRequired();
+        builder.Property(report => report.WritingMarkJson).HasColumnType("jsonb");
         builder.HasIndex(report => report.ExamVersionId);
     }
 }

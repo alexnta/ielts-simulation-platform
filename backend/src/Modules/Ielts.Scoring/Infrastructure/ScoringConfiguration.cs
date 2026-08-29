@@ -18,6 +18,27 @@ internal sealed class GradedAttemptConfiguration : IEntityTypeConfiguration<Grad
     }
 }
 
+internal sealed class WritingSubmissionConfiguration : IEntityTypeConfiguration<WritingSubmission>
+{
+    public void Configure(EntityTypeBuilder<WritingSubmission> builder)
+    {
+        builder.ToTable("writing_submissions");
+        builder.HasKey(submission => submission.Id);
+        builder.Property(submission => submission.EssayText).IsRequired();
+        builder.Property(submission => submission.Status).HasConversion<string>().HasMaxLength(32).IsRequired();
+        builder.Property(submission => submission.Mode).HasConversion<string>().HasMaxLength(32);
+        builder.Property(submission => submission.TaskAchievement).HasColumnType("numeric(3,1)");
+        builder.Property(submission => submission.CoherenceCohesion).HasColumnType("numeric(3,1)");
+        builder.Property(submission => submission.LexicalResource).HasColumnType("numeric(3,1)");
+        builder.Property(submission => submission.GrammaticalRange).HasColumnType("numeric(3,1)");
+        builder.Property(submission => submission.OverallBand).HasColumnType("numeric(3,1)");
+        builder.Property(submission => submission.Feedback).HasMaxLength(4000);
+        builder.Property(submission => submission.MarkedBy).HasMaxLength(256);
+        builder.HasIndex(submission => new { submission.AttemptId, submission.QuestionId }).IsUnique();
+        builder.HasIndex(submission => new { submission.Status, submission.SubmittedAtUtc });
+    }
+}
+
 internal sealed class ScoringInboxMessageConfiguration : IEntityTypeConfiguration<ScoringInboxMessage>
 {
     public void Configure(EntityTypeBuilder<ScoringInboxMessage> builder)

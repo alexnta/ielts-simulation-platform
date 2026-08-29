@@ -5,16 +5,68 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ielts.Report.Infrastructure;
 
+/// <summary>
+/// The candidate-facing report. Objective fields keep their original names so existing clients
+/// are unaffected; `writing` is null until a marker has finished every Writing task.
+/// </summary>
+public sealed record AttemptReportResponse(
+    int SchemaVersion,
+    Guid AttemptId,
+    Guid ExamId,
+    Guid ExamVersionId,
+    string SectionType,
+    string ContentHash,
+    int CorrectCount,
+    int ObjectiveQuestionCount,
+    int AnsweredCount,
+    decimal? Band,
+    int BandConversionVersion,
+    bool IsBandProvisional,
+    DateTimeOffset GradedAtUtc,
+    IReadOnlyList<GradedQuestionOutcomeV1> Questions,
+    JsonElement? Writing);
+
 public sealed class ReportService(ReportDbContext dbContext)
 {
-    public async Task<GradedAttemptResultV1?> GetReportAsync(Guid attemptId, CancellationToken cancellationToken)
+    public async Task<AttemptReportResponse?> GetReportAsync(Guid attemptId, CancellationToken cancellationToken)
     {
         var report = await dbContext.AttemptReports
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == attemptId, cancellationToken);
-        return report is null
-            ? null
-            : JsonSerializer.Deserialize<GradedAttemptResultV1>(report.ResultJson);
+        if (report is null)
+        {
+            return null;
+        }
+
+        var objective = JsonSerializer.Deserialize<GradedAttemptResultV1>(report.ResultJson);
+        if (objective is null)
+        {
+            return null;
+        }
+
+        JsonElement? writing = null;
+        if (!string.IsNullOrWhiteSpace(report.WritingMarkJson))
+        {
+            using var document = JsonDocument.Parse(report.WritingMarkJson);
+            writing = document.RootElement.Clone();
+        }
+
+        return new AttemptReportResponse(
+            objective.SchemaVersion,
+            objective.AttemptId,
+            objective.ExamId,
+            objective.ExamVersionId,
+            objective.SectionType,
+            objective.ContentHash,
+            objective.CorrectCount,
+            objective.ObjectiveQuestionCount,
+            objective.AnsweredCount,
+            objective.Band,
+            objective.BandConversionVersion,
+            objective.IsBandProvisional,
+            objective.GradedAtUtc,
+            objective.Questions,
+            writing);
     }
 
     public async Task<ReportPdfJob?> EnqueuePdfJobAsync(Guid attemptId, CancellationToken cancellationToken)
