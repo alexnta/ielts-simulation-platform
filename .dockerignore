@@ -3,9 +3,6 @@
 .agent
 .env
 .env.*
-**/appsettings.Local.json
-**/bin
-**/obj
 **/node_modules
 **/dist
 **/TestResults

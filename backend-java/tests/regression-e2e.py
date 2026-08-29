@@ -1,13 +1,29 @@
-import json, urllib.request, urllib.error, pathlib, time, uuid, sys
+"""End-to-end regression checks against a running stack.
 
-BASE = "http://localhost:8090"
-TOK = pathlib.Path("/tmp/claude-1000/-home-hihi-ielts-simulation-platform/cd75890a-8148-4063-9401-3ff8b6fe9c41/scratchpad/admin.token").read_text().strip()
+Not part of `mvn verify`: it needs a deployed stack with real content, and it
+checks things the unit tests cannot — that ordering survives the wire, that a
+score comes out right for a known set of answers, and that no response ever
+carries an answer key.
+
+    docker compose -f infra/compose/compose.yaml -p ielts-fullstack up -d
+    python3 backend-java/tests/regression-e2e.py
+
+Override IELTS_BASE_URL, IELTS_ADMIN_EMAIL and IELTS_ADMIN_PASSWORD if the stack
+is not the local one with its seeded administrator.
+"""
+
+import json, os, urllib.request, urllib.error, pathlib, time, uuid, sys
+
+BASE = os.environ.get("IELTS_BASE_URL", "http://localhost:8090")
+ADMIN_EMAIL = os.environ.get("IELTS_ADMIN_EMAIL", "admin@ielts.local")
+ADMIN_PASSWORD = os.environ.get("IELTS_ADMIN_PASSWORD", "local-admin-password")
 results = []
+TOK = None
 
 def call(m, p, b=None, tok=False):
     d = json.dumps(b).encode() if b is not None else None
     r = urllib.request.Request(BASE + p, data=d, method=m); r.add_header("Content-Type", "application/json")
-    if tok: r.add_header("Authorization", "Bearer " + TOK)
+    if tok: r.add_header("Authorization", "Bearer " + sign_in())
     try:
         with urllib.request.urlopen(r, timeout=60) as x:
             raw = x.read().decode(); return x.status, (json.loads(raw) if raw.strip() else {})
@@ -15,6 +31,17 @@ def call(m, p, b=None, tok=False):
         raw = e.read().decode()
         try: return e.code, json.loads(raw)
         except Exception: return e.code, {"raw": raw[:200]}
+
+def sign_in():
+    """Signs in once for the admin checks, rather than expecting a token to be lying around."""
+    global TOK
+    if TOK is None:
+        status, body = call("POST", "/api/admin/auth/login", {"email": ADMIN_EMAIL, "password": ADMIN_PASSWORD})
+        if status != 200:
+            sys.exit(f"admin login failed ({status}): {body}")
+        TOK = body["token"]
+    return TOK
+
 
 def check(name, ok, detail=""):
     results.append((name, ok, detail))

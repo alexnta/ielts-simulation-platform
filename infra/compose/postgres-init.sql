@@ -1,12 +1,8 @@
--- The modular monolith uses one database. Modules own separate table namespaces
--- and must access another module through an application contract, not its tables.
-CREATE SCHEMA IF NOT EXISTS catalog;
-CREATE SCHEMA IF NOT EXISTS attempt;
-CREATE SCHEMA IF NOT EXISTS scoring;
-CREATE SCHEMA IF NOT EXISTS report;
-
--- The Java host keeps its own database. Its schema is the same shape but spells
--- columns in snake_case, so the two hosts cannot share one — which is also what
--- lets them run side by side and have their responses compared.
+-- The application database. It is created here rather than through POSTGRES_DB
+-- because that variable already names the cluster's default database, and this
+-- one has to exist alongside it.
+--
+-- Flyway owns everything inside: modules own separate schemas and reach another
+-- module through an application contract, never its tables.
 SELECT 'CREATE DATABASE ielts_java_db'
 WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'ielts_java_db')\gexec

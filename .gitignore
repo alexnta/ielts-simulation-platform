@@ -1,10 +1,5 @@
-# .NET build and IDE artifacts
-[Bb]in/
-[Oo]bj/
-.vs/
-*.user
-*.suo
-*.rsuser
+# Java build artifacts
+target/
 
 # Node and frontend build artifacts
 node_modules/
@@ -15,12 +10,9 @@ dist/
 .env
 .env.*
 !.env.example
-appsettings.Local.json
 
 # Test and tooling artifacts
-TestResults/
 coverage/
-*.trx
 
 # Build/test scratch output
 .artifacts/
@@ -28,8 +20,10 @@ coverage/
 # Local-only notes (do not commit)
 local-*.md
 
+# IDE
+.idea/
+*.iml
+.vscode/
+
 # Browser automation artifacts
 .playwright-mcp/
-
-# Java build artifacts
-target/

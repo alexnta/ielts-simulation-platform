@@ -9,7 +9,7 @@ This repository builds a computer-delivered IELTS simulation platform. The agent
 - Backend: Spring Boot 4.1 on Java 25, built with Maven. `backend-java/` is the host that runs.
 - Backend shape: Maven multi-module monolith with one API host and bounded domain modules. A module is a Maven module, so a dependency it does not declare is one it cannot take.
 - Persistence: one PostgreSQL database with module-owned schemas; Spring Data JPA for aggregates and Flyway for migrations, each module owning its own under `db/migration` in its own version range.
-- `backend/` holds the ASP.NET Core host this was ported from. It still builds and runs, on a separate database, and exists so a change to either can be checked against the other. Do not add features there.
+- The backend was ported from ASP.NET Core. A few things are written to reproduce .NET behaviour exactly, because stored hashes and derived ids depend on it; `docs/dotnet-compatibility.md` says which and what pins each one. Do not "simplify" them without reading it.
 - State and buffering: Redis 7+ for session cache, distributed locks, and write-behind autosave buffering.
 - Module communication: typed application contracts in-process; gRPC and MassTransit/RabbitMQ are reserved for an explicitly extracted module.
 - Frontend: standalone React 19 SPA, TypeScript, Vite, and Tailwind CSS.

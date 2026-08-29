@@ -19,18 +19,6 @@ jobs:
       # the GitHub runner's Docker daemon provides.
       - run: ./mvnw -B verify
 
-  # The host the Java one was ported from. Kept green so the two can still be
-  # compared; it is not where new work goes.
-  backend-dotnet:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v5
-        with: { dotnet-version: 10.0.x }
-      - run: dotnet restore backend/backend.slnx
-      - run: dotnet build backend/backend.slnx --configuration Release --no-restore
-      - run: dotnet test backend/backend.slnx --configuration Release --no-build
-
   frontend:
     runs-on: ubuntu-latest
     defaults:

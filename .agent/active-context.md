@@ -4,7 +4,7 @@
 
 - Memory layer: initialized and current.
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
-- Workspace baseline: Git repository, `backend-java/` Maven multi-module backend (the one that runs), `backend/` ASP.NET Core host kept for comparison, React SPA, full-stack Docker compose, and CI workflow.
+- Workspace baseline: Git repository, `backend-java/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
 - Current phase: Phase 6 (full skill coverage) complete; Phase 5 hardening still has REL-003/005/007/008 open.
 - Current sprint: Reading, Listening and Writing all runnable end to end; next are load testing, real Listening content beyond Cambridge 16 Test 1, and candidate accounts/history.
 - Last updated: 2026-08-29.
@@ -13,7 +13,7 @@
 
 - Backend is Spring Boot 4.1 on Java 25, Maven multi-module; one API host, modules: Catalog, Attempt, Scoring, Report, Admin. No module declares a dependency on another.
 - Modules communicate through typed in-process contracts only: `CatalogExamSnapshotProvider`, `CatalogAnswerKeyProvider`, `IntegrationEventConsumer`, and the shared outbox dispatcher.
-- One PostgreSQL database with module-owned schemas (`catalog`, `attempt`, `scoring`, `report`, `admin`); Flyway applies each module's migrations on startup. The Java host uses `ielts_java_db`; the .NET host keeps `ielts_db` because its columns are PascalCase.
+- One PostgreSQL database, `ielts_java_db`, with module-owned schemas (`catalog`, `attempt`, `scoring`, `report`, `admin`); Flyway applies each module's migrations on startup.
 - Redis 7 is the write-behind buffer for Attempt answer mutations: per-client namespaced hash (`attempt:latest:*`), bounded mutation stream, index set, and per-attempt flush locks. PostgreSQL remains the only source of truth.
 - Integration events flow Attempt submit → outbox → Scoring (inbox dedup) → `AttemptGraded` → Report read model. Band conversion V1 is provisional and must never be presented as an official IELTS score.
 - Frontend is React 19/TS/Vite/Tailwind; question renderers cover TFNG, YNNG, MCQ, matching (drag/click/keyboard), table-completion, summary word-bank, gap fill, and essay editing.
@@ -33,7 +33,7 @@
 - PLAT-013/PLAT-015 (MassTransit/Protobuf) remain reserved for module extraction per AGENTS.md.
 - The Listening audio asset is a 90-second silence placeholder; real recordings must replace it before any Listening release.
 - Two behaviours that a Java port gets wrong by default and that are now pinned by tests: Spring Data turns `save` into a merge for an entity with an assigned id (silently overwriting another exam's rows on an id collision), and `@Transactional` does nothing when the method is called from another method of the same bean (releasing the `FOR UPDATE` row lock immediately). Both were found by comparison against the .NET host, not by reading the code.
-- Three .NET behaviours the port had to reproduce exactly, all of them invisible until a hash or a byte differed: Guid ordering is unsigned (Java's is signed), `Utf8JsonWriter` escapes eight ASCII characters and everything non-ASCII in uppercase hex, and `Guid.ToByteArray` is mixed-endian.
+- Four .NET behaviours the code still reproduces because stored hashes and ids depend on them: unsigned Guid ordering, `Utf8JsonWriter`'s escape set, mixed-endian `Guid.ToByteArray`, and decimal division keeping the minimal scale. All are pinned by test and explained in `docs/dotnet-compatibility.md`; the .NET host is gone, so those tests are the only thing holding the line.
 
 ## Last Session Summary
 
@@ -70,7 +70,7 @@ on its own question group.
 ### How to run (quick reference)
 
 - Full stack in Docker (WSL): `docker compose -f infra/compose/compose.yaml -p ielts-fullstack up -d --build` → SPA http://localhost:8090 (nginx proxies `/api`), API http://localhost:8080, own postgres/redis containers. Stop with the same command + `down` (add `-v` to wipe data volumes). RabbitMQ only runs with `--profile deps`.
-- Local dev (Windows): open `backend/backend.slnx` in Visual Studio, set `Ielts.Api` as startup, profile `Ielts.Api` (env `Local`, http://localhost:5080). Needs local PostgreSQL `ielts_db` (credentials in ignored `appsettings.Local.json`); Redis optional — without it the Attempt module falls back to the transactional PostgreSQL path. Then `cd frontend/ielts-web && npm run dev` → http://localhost:5173 (Vite proxies `/api` to 5080).
+- Local dev: `cd backend-java && ./mvnw install -DskipTests` once, then `./mvnw -pl api spring-boot:run` (http://localhost:5081). Needs a local PostgreSQL and a JDK 21+; configuration is environment variables, defaults in `api/src/main/resources/application.yml`. Redis is optional — without it the Attempt module writes answers straight to PostgreSQL. Then `cd frontend/ielts-web && VITE_API_PROXY_TARGET=http://localhost:5081 npm run dev` → http://localhost:5173.
 - Rebuilding while the jar is running corrupts the running process's classpath: stop the app, or run a copy of the jar, before `./mvnw install`.
 
 ### Next actions

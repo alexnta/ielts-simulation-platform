@@ -15,8 +15,8 @@ are practice estimates and are never official IELTS scores.
   Redis for write-behind autosave buffering.
 - **Frontend** — React 19, TypeScript, Vite, Tailwind. A candidate SPA plus an admin console.
 
-The backend was ported from an ASP.NET Core one, which is still in `backend/` and still runs;
-see [Two backends](#two-backends) for why it is kept and how to run it.
+The backend was ported from ASP.NET Core, which is why a few things are written the way they
+are; `docs/dotnet-compatibility.md` explains which and why.
 
 See `.agent/architecture.md` for module boundaries and `.agent/constraints.md` for the rules
 that changes must respect.
@@ -121,21 +121,6 @@ the overall band is their average rounded to the nearest half band — or a sing
 plus feedback. The candidate sees "waiting to be marked" until **every** task of their attempt
 is marked; Task 2 then counts double towards the Writing band.
 
-## Two backends
-
-`backend-java/` is the Spring Boot host and the one the stack runs. `backend/` is the ASP.NET
-Core host it was ported from, kept because running both against the same content is how the
-port was checked — and how the next change to either can be.
-
-```bash
-# both at once: Java on 8091, .NET on 8081, same Postgres and Redis
-docker compose -f infra/compose/compose.yaml -p ielts-fullstack --profile dotnet up -d --build
-```
-
-They cannot share a database. The schema is the same shape, but the Java host spells columns in
-snake_case where the .NET host quoted them in PascalCase, so each has its own: `ielts_java_db`
-and `ielts_db`. Content imported into one does not appear in the other.
-
 ## Development
 
 ```bash
@@ -176,6 +161,14 @@ Flyway runs the migrations on startup. Each module owns its own under
 
 Observability is off unless asked for: the image carries the OpenTelemetry Java agent but starts
 it disabled. Set `OTEL_JAVAAGENT_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` to turn it on.
+
+`backend-java/tests/regression-e2e.py` drives a running stack end to end — content ordering,
+grading against known answers, the full three-skill sitting, Writing marking, media. It is not
+part of `mvn verify` because it needs a deployed stack with real content:
+
+```bash
+python3 backend-java/tests/regression-e2e.py
+```
 
 ## Content licensing
 
