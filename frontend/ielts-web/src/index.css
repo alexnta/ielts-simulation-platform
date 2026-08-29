@@ -2131,6 +2131,18 @@ input:focus-visible {
   border-color: #e3b8bd;
 }
 
+.admin-row-links {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  white-space: nowrap;
+}
+
+.admin-row-links button {
+  font-size: 0.82rem;
+  padding: 0.25rem 0.6rem;
+}
+
 .admin-table {
   width: 100%;
   border-collapse: collapse;
@@ -2445,3 +2457,217 @@ input:focus-visible {
   white-space: nowrap;
   border: 0;
 }
+
+.exam-figure {
+  margin: 1rem 0;
+  padding: 0;
+}
+
+.exam-figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid #d8dde2;
+  border-radius: 6px;
+  background: #ffffff;
+}
+
+.exam-figure figcaption {
+  margin-top: 0.4rem;
+  font-size: 0.82rem;
+  color: #5a6470;
+}
+
+.writing-figure img { max-height: 46vh; object-fit: contain; }
+
+/* Inspera-style answer options: letter chip + label, selected row highlighted. */
+.answer-options label,
+.answer-options-multi label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #d8dde2;
+  border-radius: 5px;
+  background: #ffffff;
+  cursor: pointer;
+  margin-bottom: 0.4rem;
+  line-height: 1.45;
+}
+
+.answer-options label:hover,
+.answer-options-multi label:hover { background: #f2f6fb; }
+
+.answer-options label.option-selected,
+.answer-options-multi label.option-selected {
+  border-color: #1f6feb;
+  background: #eef4fd;
+  box-shadow: inset 3px 0 0 #1f6feb;
+}
+
+.answer-options label input[disabled],
+.answer-options-multi label input[disabled] { cursor: not-allowed; }
+
+.answer-options-multi label:has(input[disabled]:not(:checked)) { opacity: 0.55; cursor: not-allowed; }
+
+.option-letter {
+  flex: 0 0 auto;
+  min-width: 1.4rem;
+  font-weight: 700;
+  color: #35404d;
+}
+
+.answer-options-multi {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.multi-select-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  padding: 0 0 0.45rem;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #35404d;
+}
+
+.multi-count {
+  font-weight: 500;
+  color: #6b7684;
+}
+
+.multi-count.complete { color: #1a7f45; }
+
+/* Post-submission review: Inspera keeps the exam typography, so this reuses the same scale. */
+.review-view { max-width: 68rem; margin: 0 auto; padding: 1.25rem 1.5rem 3rem; }
+
+.review-toolbar {
+  display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+  padding-bottom: 0.85rem; margin-bottom: 1.25rem; border-bottom: 1px solid #d8dde2;
+}
+
+.review-toolbar button {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  padding: 0.45rem 0.8rem; border: 1px solid #c3ccd6; border-radius: 5px; background: #ffffff;
+}
+
+.review-note { margin: 0; font-size: 0.86rem; color: #5a6470; }
+
+.review-part { margin-bottom: 2rem; }
+.review-part-header { display: flex; align-items: baseline; gap: 1rem; }
+.review-part-header h3 { margin: 0 0 0.6rem; font-size: 1.05rem; }
+
+.review-passage-toggle {
+  border: 0; background: none; color: #1f6feb; text-decoration: underline; cursor: pointer; font-size: 0.86rem;
+}
+
+.review-passage {
+  background: #f7f9fc; border: 1px solid #e2e8f0; border-radius: 6px;
+  padding: 0.9rem 1.1rem; margin-bottom: 1rem; max-height: 24rem; overflow-y: auto;
+}
+.review-passage p { margin: 0 0 0.7rem; line-height: 1.6; }
+
+.review-questions { list-style: none; margin: 0; padding: 0; }
+
+.review-row {
+  display: grid; grid-template-columns: 2.2rem 1fr auto; gap: 0.75rem; align-items: start;
+  padding: 0.75rem 0.85rem; border: 1px solid #e2e8f0; border-radius: 6px;
+  margin-bottom: 0.5rem; background: #ffffff;
+}
+.review-row.outcome-correct { border-left: 4px solid #1a7f45; }
+.review-row.outcome-incorrect { border-left: 4px solid #b3261e; }
+.review-row.outcome-unanswered { border-left: 4px solid #98a2b3; }
+.review-row.outcome-pendingmanual { border-left: 4px solid #b26a00; }
+
+.review-number { font-weight: 700; color: #35404d; }
+.review-prompt { margin: 0 0 0.4rem; line-height: 1.5; }
+.review-answer { margin: 0; font-size: 0.9rem; color: #35404d; }
+.review-answer span { color: #6b7684; }
+
+.review-badge {
+  display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap;
+  font-size: 0.8rem; font-weight: 600; padding: 0.2rem 0.55rem; border-radius: 999px;
+}
+.badge-correct { background: #e4f4ea; color: #1a7f45; }
+.badge-incorrect { background: #fbe9e7; color: #b3261e; }
+.badge-unanswered { background: #eef1f4; color: #5a6470; }
+.badge-pendingmanual { background: #fdf1de; color: #8a5300; }
+
+.result-review {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+}
+
+@media (max-width: 640px) {
+  .review-row { grid-template-columns: 1.8rem 1fr; }
+  .review-badge { grid-column: 2; justify-self: start; }
+}
+
+/* Writing marking: essay on the left, bands on the right, like a marker's desk. */
+.marking-layout { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.5rem; align-items: start; }
+
+.marking-essay { background: #ffffff; border: 1px solid #d8dde2; border-radius: 6px; padding: 1.1rem 1.3rem; }
+.marking-essay header h2 { margin: 0 0 0.2rem; font-size: 1.05rem; }
+
+.marking-prompt {
+  margin: 0.9rem 0; padding: 0.7rem 0.9rem; border-left: 3px solid #1f6feb;
+  background: #f2f6fb; font-size: 0.9rem; line-height: 1.55;
+}
+
+.marking-text {
+  max-height: 30rem; overflow-y: auto; padding-right: 0.4rem;
+  font-size: 0.95rem; line-height: 1.7; white-space: pre-wrap;
+}
+.marking-text p { margin: 0 0 0.8rem; }
+
+.marking-panel {
+  position: sticky; top: 1rem;
+  background: #ffffff; border: 1px solid #d8dde2; border-radius: 6px; padding: 1rem 1.1rem;
+}
+
+.marking-derived {
+  margin: 0.4rem 0 0.9rem; padding: 0.6rem 0.75rem;
+  background: #eef4fd; border: 1px solid #cfe0fa; border-radius: 5px; font-size: 0.9rem;
+}
+.marking-derived strong { font-size: 1.15rem; }
+.marking-derived span { display: block; color: #5a6470; font-size: 0.78rem; margin-top: 0.15rem; }
+
+@media (max-width: 900px) {
+  .marking-layout { grid-template-columns: 1fr; }
+  .marking-panel { position: static; }
+}
+
+/* Candidate view of a Writing mark. */
+.writing-result { margin-top: 1.25rem; text-align: left; }
+.writing-result h3 { margin: 0 0 0.6rem; font-size: 1rem; }
+
+.writing-pending {
+  display: flex; align-items: center; gap: 0.5rem;
+  padding: 0.8rem 1rem; border-radius: 6px;
+  background: #fdf1de; border: 1px solid #f0d9ae; color: #8a5300;
+}
+
+.writing-task {
+  border: 1px solid #d8dde2; border-radius: 6px; padding: 0.85rem 1rem; margin-bottom: 0.7rem; background: #ffffff;
+}
+.writing-task-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+.writing-task-head strong { font-size: 1.15rem; }
+.writing-criteria { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.writing-criteria li { font-size: 0.8rem; background: #eef1f4; border-radius: 999px; padding: 0.15rem 0.6rem; }
+.writing-feedback { margin: 0.6rem 0 0; font-size: 0.9rem; line-height: 1.6; white-space: pre-wrap; }
+
+/* Full-test sitting: progress in the top bar, hand-off between sections below the workspace. */
+.session-progress {
+  margin: 0.15rem 0 0;
+  font-size: 0.75rem;
+  color: #5a6470;
+  letter-spacing: 0.01em;
+}
+
+.session-next {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  margin: 1rem auto; max-width: 60rem; padding: 0.9rem 1.15rem;
+  background: #eef4fd; border: 1px solid #cfe0fa; border-radius: 6px;
+}
+.session-next p { margin: 0; font-size: 0.95rem; }

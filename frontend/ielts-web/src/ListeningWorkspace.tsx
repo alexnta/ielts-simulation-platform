@@ -1,7 +1,8 @@
 import { Flag, FlagOff, Pause, Play, RotateCcw, Volume2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Group, Part, Section } from './examTypes'
-import { parseJson } from './examTypes'
+import { ExamImage } from './ExamImage'
+import { parseJson, readImage, type AnswerValue } from './examTypes'
 import { QuestionInput } from './ReadingWorkspace'
 import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
 import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
@@ -18,10 +19,10 @@ type MediaMeta = {
 
 type Props = {
   section: Section
-  answers: Record<string, string>
+  answers: Record<string, AnswerValue>
   reviewFlags: Record<string, boolean>
   disabled: boolean
-  onAnswer: (questionId: string, value: string) => void
+  onAnswer: (questionId: string, value: AnswerValue) => void
   onReview: (questionId: string, flagged: boolean) => void
   onPlaybackChange?: (playing: boolean, title: string) => void
 }
@@ -54,6 +55,11 @@ export function ListeningWorkspace({ section, answers, reviewFlags, disabled, on
     window.setTimeout(() => questionRefs.current[question.id]?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0)
   }
 
+  // One recording per part: the audio player belongs to the part, not to each question group.
+  const partMedia = part?.questionGroups
+    .map((group) => parseJson<{ kind?: string; media?: MediaMeta }>(group.contentJson, {}))
+    .find((content) => content.kind === 'audio' && content.media)?.media
+
   return (
     <>
       <div className="listening-workspace">
@@ -66,8 +72,11 @@ export function ListeningWorkspace({ section, answers, reviewFlags, disabled, on
             ))}
           </div>
         )}
+        {partMedia && (
+          <AudioController media={partMedia} disabled={disabled} partTitle={part?.title ?? ''} onPlaybackChange={onPlaybackChange} />
+        )}
         {part?.questionGroups.map((group) => (
-          <PartBlock key={group.id} part={part} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} currentQuestionId={currentQuestionId} onAnswer={onAnswer} onReview={onReview} onPlaybackChange={onPlaybackChange} onCurrentQuestion={setSelectedQuestionId} registerQuestionRef={registerQuestionRef} />
+          <PartBlock key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} currentQuestionId={currentQuestionId} onAnswer={onAnswer} onReview={onReview} onCurrentQuestion={setSelectedQuestionId} registerQuestionRef={registerQuestionRef} />
         ))}
       </div>
       <QuestionNavBar groups={navGroups} answers={answers} reviewFlags={reviewFlags} currentQuestionId={currentQuestionId} onQuestion={goToQuestion} />
@@ -76,26 +85,22 @@ export function ListeningWorkspace({ section, answers, reviewFlags, disabled, on
 }
 
 type PartBlockProps = {
-  part: Part
   group: Group
-  answers: Record<string, string>
+  answers: Record<string, AnswerValue>
   reviewFlags: Record<string, boolean>
   disabled: boolean
   currentQuestionId: string
-  onAnswer: (questionId: string, value: string) => void
+  onAnswer: (questionId: string, value: AnswerValue) => void
   onReview: (questionId: string, flagged: boolean) => void
-  onPlaybackChange?: (playing: boolean, title: string) => void
   onCurrentQuestion: (questionId: string) => void
   registerQuestionRef: (questionId: string, element: HTMLElement | null) => void
 }
 
-function PartBlock({ part, group, answers, reviewFlags, disabled, currentQuestionId, onAnswer, onReview, onPlaybackChange, onCurrentQuestion, registerQuestionRef }: PartBlockProps) {
-  const content = parseJson<{ kind?: string; media?: MediaMeta }>(group.contentJson, {})
-  const isAudioGroup = content.kind === 'audio'
+function PartBlock({ group, answers, reviewFlags, disabled, currentQuestionId, onAnswer, onReview, onCurrentQuestion, registerQuestionRef }: PartBlockProps) {
+  const groupImage = readImage(group.contentJson)
 
   return (
-    <section className="listening-part" aria-label={`${part.title} questions`}>
-      {isAudioGroup && <AudioController media={content.media} disabled={disabled} partTitle={part.title} onPlaybackChange={onPlaybackChange} />}
+    <section className="listening-part" aria-label={`${group.title} questions`}>
       {isTableCompletionGroup(group) ? (
         <TableCompletionGroup group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
       ) : isMatchingGroup(group) ? (
@@ -106,6 +111,7 @@ function PartBlock({ part, group, answers, reviewFlags, disabled, currentQuestio
         <div className="question-group">
           <h2>{group.title}</h2>
           <p className="instructions">{group.instructions}</p>
+          <ExamImage image={groupImage} className="group-figure" />
           {group.questions.map((question) => (
             <article
               key={question.id}
@@ -120,7 +126,7 @@ function PartBlock({ part, group, answers, reviewFlags, disabled, currentQuestio
                   {reviewFlags[question.id] ? 'Flagged' : 'Review'}
                 </button>
               </div>
-              <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
+              <QuestionInput question={question} value={answers[question.id]} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
             </article>
           ))}
         </div>

@@ -1,12 +1,14 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AdminUnauthorizedError, adminFetch, type AdminExamSummary } from './api'
+import { AdminUnauthorizedError, adminFetch, getAdminClaims, type AdminExamSummary } from './api'
 
 export function ExamListPage() {
   const navigate = useNavigate()
   const [exams, setExams] = useState<AdminExamSummary[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [deletingId, setDeletingId] = useState('')
+  const isAdmin = getAdminClaims()?.role === 'Admin'
   const loadFromEffect = useEffectEvent(load)
 
   useEffect(() => {
@@ -26,6 +28,28 @@ export function ExamListPage() {
       setError('Could not load the exam list.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  async function deleteDraft(exam: AdminExamSummary) {
+    const confirmed = window.confirm(
+      `Delete draft "${exam.code}" v${exam.versionNumber} and its ${exam.questionCount} questions? This cannot be undone.`)
+    if (!confirmed) return
+    setDeletingId(exam.examVersionId)
+    setError('')
+    try {
+      const response = await adminFetch(`/api/admin/catalog/exams/${exam.examId}/versions/${exam.examVersionId}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { errors?: string[]; error?: string } | null
+        setError(body?.errors?.[0] ?? body?.error ?? `Delete failed (${response.status}).`)
+        return
+      }
+      await load()
+    } catch (exception) {
+      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
+      setError('Could not reach the server.')
+    } finally {
+      setDeletingId('')
     }
   }
 
@@ -54,7 +78,16 @@ export function ExamListPage() {
                 <td>{exam.questionCount}</td>
                 <td>{exam.missingAnswerKeyCount > 0 ? <span className="admin-badge missing">{exam.missingAnswerKeyCount} questions</span> : '—'}</td>
                 <td>{exam.publishedAt ? new Date(exam.publishedAt).toLocaleString('en-US') : '—'}</td>
-                <td><Link to={`/admin/exams/${exam.examId}/versions/${exam.examVersionId}`}>{exam.status === 'Draft' ? 'Edit answer keys' : 'View'}</Link></td>
+                <td className="admin-row-links">
+                  <Link to={`/admin/exams/${exam.examId}/versions/${exam.examVersionId}`}>{exam.status === 'Draft' ? 'Edit answer keys' : 'View'}</Link>
+                  {isAdmin && exam.status === 'Draft' && (
+                    <button
+                      className="admin-danger"
+                      onClick={() => void deleteDraft(exam)}
+                      disabled={deletingId === exam.examVersionId}
+                    >{deletingId === exam.examVersionId ? 'Deleting...' : 'Delete draft'}</button>
+                  )}
+                </td>
               </tr>
             ))}
             {exams.length === 0 && <tr><td colSpan={8}>No exams yet.</td></tr>}

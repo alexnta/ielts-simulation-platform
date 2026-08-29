@@ -5,10 +5,12 @@ import { countWords } from './wordCount'
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
 import { ResultView } from './ResultView'
-import { SkillLauncher } from './SkillLauncher'
+import { ReviewView, type ReviewOutcome } from './ReviewView'
+import { ExamImage } from './ExamImage'
+import { SkillLauncher, type LauncherMode } from './SkillLauncher'
 import { AdminApp } from './admin/AdminApp'
-import type { Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
-import { parseJson } from './examTypes'
+import type { AnswerValue, Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
+import { answerText, parseJson, readImage } from './examTypes'
 import { getQueuedMutationBatches, queueMutationBatch, removeQueuedMutationBatch, type PendingMutationBatch } from './indexedDbAttemptQueue'
 import { deleteHighlight, deleteNote, getHighlights, getNotes, putHighlight, putNote, type AttemptNote, type PassageHighlight } from './annotationsDb'
 import { ResizableSplit } from './ResizableSplit'
@@ -24,6 +26,7 @@ type SubmitResult = { outcome: string; status: string; acceptedSequence: number 
 type WritingTask = { group: Group; question: Question; task: number; minimumWords: number; prompt: string }
 
 const attemptStorageKey = 'ielts-prototype-attempt-id'
+const sessionStorageKey = 'ielts-test-session-id'
 const clientInstanceStorageKey = 'ielts-client-instance-id'
 const submitKeyPrefix = 'ielts-submit-key-'
 
@@ -62,6 +65,16 @@ function getWritingTasks(attempt: Attempt | null): WritingTask[] {
     .sort((left, right) => left.task - right.task)
 }
 
+type TestSessionView = {
+  sessionId: string
+  sections: string[]
+  currentIndex: number
+  currentSection: string | null
+  status: 'InProgress' | 'Completed'
+  attemptIds: string[]
+  currentAttemptId: string | null
+}
+
 function App() {
   return (
     <Routes>
@@ -75,8 +88,8 @@ function CandidateApp() {
   const [exams, setExams] = useState<ExamSummary[]>([])
   const [attempt, setAttempt] = useState<Attempt | null>(null)
   const [candidateName, setCandidateName] = useState('')
-  const [selectedSkill, setSelectedSkill] = useState<Skill>('Reading')
-  const [answers, setAnswers] = useState<Record<string, string>>({})
+  const [selectedSkill, setSelectedSkill] = useState<LauncherMode>('Reading')
+  const [answers, setAnswers] = useState<Record<string, AnswerValue>>({})
   const [reviewFlags, setReviewFlags] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('Loading practice tests...')
@@ -90,6 +103,8 @@ function CandidateApp() {
   const [notes, setNotes] = useState<AttemptNote[]>([])
   const [audioNowPlaying, setAudioNowPlaying] = useState('')
   const [clientInstanceId] = useState(getClientInstanceId)
+  const [reviewing, setReviewing] = useState<ReviewOutcome[] | null>(null)
+  const [session, setSession] = useState<TestSessionView | null>(null)
   const api = import.meta.env.VITE_API_URL ?? ''
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
   const saveChangesFromEffect = useEffectEvent(saveChanges)
@@ -194,6 +209,8 @@ function CandidateApp() {
 
   async function startExam(exam: ExamSummary, skill: Skill) {
     if (skill !== 'Reading' && skill !== 'Writing' && skill !== 'Listening') return
+    setSession(null)
+    localStorage.removeItem(sessionStorageKey)
     setBusy(true)
     setMessage(`Creating ${skill} attempt...`)
     try {
@@ -217,7 +234,61 @@ function CandidateApp() {
     }
   }
 
-  function updateAnswer(questionId: string, value: string) {
+  async function startFullTest(exam: ExamSummary, sections: Skill[]) {
+    setBusy(true)
+    setMessage('Preparing your full test...')
+    try {
+      const response = await fetch(`${api}/api/test-sessions`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: candidateName || null, sections }),
+      })
+      if (!response.ok) throw new Error('Session failed')
+      const created = await response.json() as TestSessionView
+      await enterSessionAttempt(created)
+    } catch {
+      setConnectionState('Offline')
+      setMessage('Could not start the full test.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Loads the attempt the session is currently on and remembers both for refresh recovery. */
+  async function enterSessionAttempt(view: TestSessionView) {
+    setSession(view)
+    localStorage.setItem(sessionStorageKey, view.sessionId)
+    if (!view.currentAttemptId) { setMessage('Full test complete.'); return }
+    const response = await fetch(`${api}/api/attempts/${view.currentAttemptId}`)
+    if (!response.ok) { setMessage('Could not open the next section.'); return }
+    const loaded = await response.json() as Attempt
+    localStorage.setItem(attemptStorageKey, loaded.attemptId)
+    setReviewing(null)
+    loadAttempt(loaded)
+    setMessage(`${loaded.sectionType} section started.`)
+  }
+
+  async function advanceSession() {
+    if (!session) return
+    setBusy(true)
+    try {
+      const response = await fetch(`${api}/api/test-sessions/${session.sessionId}/advance`, { method: 'POST' })
+      if (!response.ok) { setMessage('Could not move to the next section.'); return }
+      const next = await response.json() as TestSessionView
+      if (next.status === 'Completed' || !next.currentAttemptId) {
+        setSession(next)
+        localStorage.removeItem(sessionStorageKey)
+        exitAttempt()
+        setMessage('Full test complete. Well done.')
+        return
+      }
+
+      await enterSessionAttempt(next)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function updateAnswer(questionId: string, value: AnswerValue) {
     setAnswers((current) => ({ ...current, [questionId]: value }))
     setSequence((current) => current + 1)
     setMessage('Changes pending')
@@ -229,7 +300,7 @@ function CandidateApp() {
     setMessage('Changes pending')
   }
 
-  async function saveChanges(batchSequence: number, batchAnswers: Record<string, string>, batchReviewFlags: Record<string, boolean>) {
+  async function saveChanges(batchSequence: number, batchAnswers: Record<string, AnswerValue>, batchReviewFlags: Record<string, boolean>) {
     if (!attempt || attempt.status !== 'InProgress') return false
     const batch: PendingMutationBatch = {
       attemptId: attempt.attemptId,
@@ -338,6 +409,9 @@ function CandidateApp() {
 
   function exitAttempt() {
     localStorage.removeItem(attemptStorageKey)
+    localStorage.removeItem(sessionStorageKey)
+    setSession(null)
+    setReviewing(null)
     setAttempt(null)
     setAnswers({})
     setReviewFlags({})
@@ -348,8 +422,10 @@ function CandidateApp() {
     setMessage('Choose a skill to begin.')
   }
 
-  if (!attempt) return <SkillLauncher exams={exams} candidateName={candidateName} selectedSkill={selectedSkill} busy={busy} message={message} onCandidateNameChange={setCandidateName} onSelectSkill={setSelectedSkill} onStart={(exam, skill) => void startExam(exam, skill)} />
+  if (!attempt) return <SkillLauncher exams={exams} candidateName={candidateName} selectedSkill={selectedSkill} busy={busy} message={message} onCandidateNameChange={setCandidateName} onSelectSkill={setSelectedSkill} onStart={(exam, skill) => void startExam(exam, skill)} onStartFullTest={(exam, sections) => void startFullTest(exam, sections)} />
 
+  // Between sections of a full test the score is not shown; results come after the last section.
+  const midSession = Boolean(session) && session!.currentIndex + 1 < session!.sections.length
   const section = attempt.snapshot.sections.find((item) => item.type === attempt.sectionType)
   const secondsLeft = attempt.targetEndAtUtc ? Math.max(0, Math.ceil((Date.parse(attempt.targetEndAtUtc) - now) / 1000)) : 0
   const warning = secondsLeft <= 300 && secondsLeft > 0
@@ -362,6 +438,7 @@ function CandidateApp() {
       <header className="exam-topbar">
         <div className="topbar-left" title={attempt.snapshot.examName}>
           <p className="exam-kicker">IELTS {attempt.sectionType}</p>
+          {session && <p className="session-progress">Full test · section {session.currentIndex + 1} of {session.sections.length} · {session.sections.join(' → ')}</p>}
           <p className="topbar-candidate">{attempt.candidateName || 'Anonymous'}</p>
           {audioNowPlaying && (
             <p className="audio-live" role="status"><Volume2 size={14} className="audio-live-icon" aria-hidden="true" />Audio is playing: {audioNowPlaying}</p>
@@ -395,8 +472,22 @@ function CandidateApp() {
         {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} onAnswer={updateAnswer} />}
         {!section && <div className="workspace-message">This section is unavailable.</div>}
       </div>
-      {attempt.status === 'Submitted'
-        ? <ResultView attemptId={attempt.attemptId} sectionType={attempt.sectionType} api={api} onExit={exitAttempt} />
+      {session && attempt.status !== 'InProgress' && (
+        <div className="session-next" role="status">
+          <p>
+            {session.currentIndex + 1 < session.sections.length
+              ? `${attempt.sectionType} finished. Next up: ${session.sections[session.currentIndex + 1]}.`
+              : `${attempt.sectionType} finished. That was the last section.`}
+          </p>
+          <button className="admin-primary" onClick={() => void advanceSession()} disabled={busy}>
+            {busy ? 'Loading...' : session.currentIndex + 1 < session.sections.length ? `Continue to ${session.sections[session.currentIndex + 1]}` : 'Finish full test'}
+          </button>
+        </div>
+      )}
+      {midSession ? null : attempt.status === 'Submitted'
+        ? reviewing
+          ? <ReviewView attempt={attempt} outcomes={reviewing} onBack={() => setReviewing(null)} />
+          : <ResultView attemptId={attempt.attemptId} sectionType={attempt.sectionType} api={api} onExit={exitAttempt} onReview={setReviewing} />
         : attempt.status !== 'InProgress' && <div className="completion-banner" role="status">This {attempt.sectionType} test is {attempt.status.toLowerCase()}.</div>}
 
       {submitOpen && (
@@ -414,7 +505,7 @@ function CandidateApp() {
   )
 }
 
-function WritingWorkspace({ attempt, answers, onAnswer }: { attempt: Attempt; answers: Record<string, string>; onAnswer: (id: string, value: string) => void }) {
+function WritingWorkspace({ attempt, answers, onAnswer }: { attempt: Attempt; answers: Record<string, AnswerValue>; onAnswer: (id: string, value: AnswerValue) => void }) {
   const tasks = useMemo(() => getWritingTasks(attempt), [attempt])
   const [activeTask, setActiveTask] = useState(0)
   const [mobilePane, setMobilePane] = useState<'prompt' | 'editor'>('prompt')
@@ -428,20 +519,20 @@ function WritingWorkspace({ attempt, answers, onAnswer }: { attempt: Attempt; an
           ariaLabel="Writing task and answer editor"
           left={(
             <section className={mobilePane === 'prompt' ? 'prompt-pane active' : 'prompt-pane'} aria-label="Writing task prompt">
-              {task && <article><p className="task-label">Writing Task {task.task}</p><h2>{task.group.title}</h2><p className="instructions">{task.group.instructions}</p><div className="question-card"><p>{task.prompt}</p></div><p className="minimum-note">Write at least {task.minimumWords} words.</p></article>}
+              {task && <article><p className="task-label">Writing Task {task.task}</p><h2>{task.group.title}</h2><p className="instructions">{task.group.instructions}</p><ExamImage image={readImage(task.group.contentJson)} className="writing-figure" /><div className="question-card"><p>{task.prompt}</p></div><p className="minimum-note">Write at least {task.minimumWords} words.</p></article>}
             </section>
           )}
           right={(
             <section className={mobilePane === 'editor' ? 'editor-pane active' : 'editor-pane'} aria-label="Writing answer editor">
               <div className="editor-column">
-                {task && <textarea value={answers[task.question.id] ?? ''} onChange={(event) => onAnswer(task.question.id, event.target.value)} className="writing-editor" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" aria-label={`Writing Task ${task.task} answer`} disabled={attempt.status !== 'InProgress'} />}
-                <div className="editor-statusbar" role="status">Word count: <strong>{task ? countWords(answers[task.question.id] ?? '') : 0}</strong>{task && <span> — Minimum: {task.minimumWords}</span>}</div>
+                {task && <textarea value={answerText(answers[task.question.id])} onChange={(event) => onAnswer(task.question.id, event.target.value)} className="writing-editor" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" aria-label={`Writing Task ${task.task} answer`} disabled={attempt.status !== 'InProgress'} />}
+                <div className="editor-statusbar" role="status">Word count: <strong>{task ? countWords(answerText(answers[task.question.id])) : 0}</strong>{task && <span> — Minimum: {task.minimumWords}</span>}</div>
               </div>
             </section>
           )}
         />
       </div>
-      <footer className="exam-footer"><nav className="task-nav" aria-label="Writing task navigation">{tasks.map((item, index) => <button key={item.question.id} className={index === activeTask ? 'active' : ''} onClick={() => { setActiveTask(index); setMobilePane('prompt') }} aria-current={index === activeTask ? 'step' : undefined}>Task {item.task}<span>{countWords(answers[item.question.id] ?? '') > 0 ? ' answered' : ' not answered'}</span></button>)}</nav></footer>
+      <footer className="exam-footer"><nav className="task-nav" aria-label="Writing task navigation">{tasks.map((item, index) => <button key={item.question.id} className={index === activeTask ? 'active' : ''} onClick={() => { setActiveTask(index); setMobilePane('prompt') }} aria-current={index === activeTask ? 'step' : undefined}>Task {item.task}<span>{countWords(answerText(answers[item.question.id])) > 0 ? ' answered' : ' not answered'}</span></button>)}</nav></footer>
     </>
   )
 }

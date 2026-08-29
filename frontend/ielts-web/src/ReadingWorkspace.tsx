@@ -2,15 +2,16 @@ import { Flag, FlagOff, Highlighter, StickyNote } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import type { AttemptNote, PassageHighlight } from './annotationsDb'
 import type { Part, Question, Section } from './examTypes'
-import { parseJson } from './examTypes'
+import { parseJson, readImage, answerText, answerList, type AnswerValue } from './examTypes'
 import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
 import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
+import { ExamImage } from './ExamImage'
 import { QuestionNavBar } from './QuestionNavBar'
 import { ResizableSplit } from './ResizableSplit'
 import { NotesPanel } from './NotesPanel'
 
 type Option = { id: string; label: string }
-type Definition = { prompt?: string; options?: Option[]; blankId?: string }
+type Definition = { prompt?: string; options?: Option[]; blankId?: string; maxSelections?: number }
 type PassageBlock = { id?: string; type: 'heading' | 'paragraph'; text: string }
 
 export type HighlightSeed = {
@@ -23,12 +24,12 @@ export type HighlightSeed = {
 
 type Props = {
   section: Section
-  answers: Record<string, string>
+  answers: Record<string, AnswerValue>
   reviewFlags: Record<string, boolean>
   disabled: boolean
   highlights: PassageHighlight[]
   notes: AttemptNote[]
-  onAnswer: (questionId: string, value: string) => void
+  onAnswer: (questionId: string, value: AnswerValue) => void
   onReview: (questionId: string, flagged: boolean) => void
   onCreateHighlight: (seed: HighlightSeed) => void
   onRemoveHighlight: (id: string) => void
@@ -115,6 +116,7 @@ export function ReadingWorkspace({ section, answers, reviewFlags, disabled, high
                   <div className="question-group" key={group.id}>
                     <h2>{group.title}</h2>
                     <p className="instructions">{group.instructions}</p>
+                    <ExamImage image={readImage(group.contentJson)} className="group-figure" />
                     {group.questions.map((question) => (
                       <article
                         key={question.id}
@@ -129,7 +131,7 @@ export function ReadingWorkspace({ section, answers, reviewFlags, disabled, high
                             {reviewFlags[question.id] ? 'Flagged' : 'Review'}
                           </button>
                         </div>
-                        <QuestionInput question={question} value={answers[question.id] ?? ''} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
+                        <QuestionInput question={question} value={answers[question.id]} disabled={disabled} onChange={(value) => onAnswer(question.id, value)} />
                       </article>
                     ))}
                   </div>
@@ -219,6 +221,7 @@ function Passage({ className, part, highlights, disabled, onCreateHighlight, onR
       <article className="passage-content">
         <p className="passage-label">{part?.title}</p>
         <h1>{content.title ?? group?.title}</h1>
+        <ExamImage image={readImage(group?.contentJson)} className="passage-figure" />
         {content.blocks?.map((block, index) => {
           const blockKey = block.id ?? `block-${index}`
           const blockHighlights = highlights.filter((highlight) => highlight.blockKey === blockKey)
@@ -305,7 +308,7 @@ function renderMarkedText(text: string, highlights: PassageHighlight[], disabled
   return nodes
 }
 
-export function QuestionInput({ question, value, disabled, onChange }: { question: Question; value: string; disabled: boolean; onChange: (value: string) => void }) {
+export function QuestionInput({ question, value, disabled, onChange }: { question: Question; value: AnswerValue | undefined; disabled: boolean; onChange: (value: AnswerValue) => void }) {
   const definition = parseJson<Definition>(question.definitionJson, {})
   const promptId = `question-${question.id}-prompt`
   const options = question.type === 'TrueFalseNotGiven'
@@ -314,34 +317,74 @@ export function QuestionInput({ question, value, disabled, onChange }: { questio
       ? [{ id: 'Yes', label: 'YES' }, { id: 'No', label: 'NO' }, { id: 'Not Given', label: 'NOT GIVEN' }]
       : definition.options
 
+  const selected = answerList(value)
+  const maxSelections = definition.maxSelections ?? 2
+  const atLimit = selected.length >= maxSelections
+
+  function toggle(optionId: string) {
+    if (disabled) return
+    onChange(selected.includes(optionId)
+      ? selected.filter((item) => item !== optionId)
+      : atLimit ? selected : [...selected, optionId])
+  }
+
   return (
     <div className="question-body">
       <p id={promptId}>{definition.prompt ?? 'Answer this question.'}</p>
+      <ExamImage image={readImage(question.definitionJson)} className="question-figure" />
       {question.type === 'GapFill' ? (
         <label className="gap-answer">
           <span>Answer</span>
-          <input value={value} onChange={(event) => onChange(event.target.value)} disabled={disabled} aria-describedby={promptId} autoComplete="off" />
+          <input value={answerText(value)} onChange={(event) => onChange(event.target.value)} disabled={disabled} aria-describedby={promptId} autoComplete="off" />
         </label>
+      ) : question.type === 'MultipleSelect' && options ? (
+        <fieldset className="answer-options answer-options-multi" aria-describedby={promptId}>
+          <legend className="multi-select-hint">
+            Choose {maxSelections === 2 ? 'TWO' : maxSelections} answers
+            <span className={selected.length === maxSelections ? 'multi-count complete' : 'multi-count'}>{selected.length} of {maxSelections} selected</span>
+          </legend>
+          {options.map((option) => {
+            const checked = selected.includes(option.id)
+            return (
+              <label key={option.id} className={checked ? 'option-selected' : undefined}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => toggle(option.id)}
+                  disabled={disabled || (!checked && atLimit)}
+                  aria-label={`${option.id}. ${option.label}`}
+                />
+                <span className="option-letter" aria-hidden="true">{option.id}</span>
+                <span>{option.label}</span>
+              </label>
+            )
+          })}
+        </fieldset>
       ) : options ? (
         <div className="answer-options" role="radiogroup" aria-labelledby={promptId}>
-          {options.map((option) => (
-            <label key={option.id}>
-              <input
-                type="radio"
-                name={`question-${question.id}`}
-                value={option.id}
-                checked={value === option.id}
-                onClick={() => onChange(value === option.id ? '' : option.id)}
-                onKeyDown={(event) => {
-                  if (value !== option.id || (event.key !== ' ' && event.key !== 'Enter')) return
-                  event.preventDefault()
-                  onChange('')
-                }}
-                disabled={disabled}
-              />
-              <span>{option.label}</span>
-            </label>
-          ))}
+          {options.map((option) => {
+            const checked = answerText(value) === option.id
+            return (
+              <label key={option.id} className={checked ? 'option-selected' : undefined}>
+                <input
+                  type="radio"
+                  name={`question-${question.id}`}
+                  value={option.id}
+                  checked={checked}
+                  onClick={() => onChange(checked ? '' : option.id)}
+                  onKeyDown={(event) => {
+                    if (!checked || (event.key !== ' ' && event.key !== 'Enter')) return
+                    event.preventDefault()
+                    onChange('')
+                  }}
+                  onChange={() => undefined}
+                  disabled={disabled}
+                />
+                <span className="option-letter" aria-hidden="true">{option.id}</span>
+                <span>{option.label}</span>
+              </label>
+            )
+          })}
         </div>
       ) : <p className="unsupported-question">This question type is not available.</p>}
     </div>

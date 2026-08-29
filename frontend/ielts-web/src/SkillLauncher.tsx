@@ -1,37 +1,46 @@
-import { BookOpenText, Clock3, Headphones, Mic2, PenLine } from 'lucide-react'
+import { BookOpenText, Clock3, Headphones, LayoutList, Mic2, PenLine } from 'lucide-react'
 import type { ExamSummary, Skill } from './examTypes'
 
-const skills: { name: Skill; label: string; description: string }[] = [
+/** "Full" runs Listening, Reading and Writing back to back as one sitting. */
+export type LauncherMode = Skill | 'Full'
+
+const skills: { name: LauncherMode; label: string; description: string }[] = [
   { name: 'Listening', label: 'Listening', description: 'Listen and answer questions across each part.' },
   { name: 'Reading', label: 'Reading', description: 'Read Academic passages and complete the questions.' },
   { name: 'Writing', label: 'Writing', description: 'Complete Task 1 and Task 2 in one timed workspace.' },
+  { name: 'Full', label: 'Full test', description: 'Sit Listening, Reading and Writing back to back, each with its own timer.' },
   { name: 'Speaking', label: 'Speaking', description: 'Speaking practice will be added after the current MVP.' },
 ]
 
-const skillIcons = {
+const skillIcons: Record<LauncherMode, typeof Headphones> = {
   Listening: Headphones,
   Reading: BookOpenText,
   Writing: PenLine,
   Speaking: Mic2,
+  Full: LayoutList,
 }
+
+const fullTestOrder: Skill[] = ['Listening', 'Reading', 'Writing']
 
 type Props = {
   exams: ExamSummary[]
   candidateName: string
-  selectedSkill: Skill
+  selectedSkill: LauncherMode
   busy: boolean
   message: string
   onCandidateNameChange: (value: string) => void
-  onSelectSkill: (skill: Skill) => void
+  onSelectSkill: (skill: LauncherMode) => void
   onStart: (exam: ExamSummary, skill: Skill) => void
+  onStartFullTest: (exam: ExamSummary, sections: Skill[]) => void
 }
 
-export function SkillLauncher({ exams, candidateName, selectedSkill, busy, message, onCandidateNameChange, onSelectSkill, onStart }: Props) {
-  const activeExam = exams[0]
-  const section = activeExam?.sections.find((item) => item.type === selectedSkill)
-  const available = (selectedSkill === 'Reading' || selectedSkill === 'Writing' || selectedSkill === 'Listening') && Boolean(section)
+export function SkillLauncher({
+  exams, candidateName, selectedSkill, busy, message,
+  onCandidateNameChange, onSelectSkill, onStart, onStartFullTest,
+}: Props) {
   const selected = skills.find((skill) => skill.name === selectedSkill) ?? skills[1]
   const SelectedIcon = skillIcons[selectedSkill]
+  const isFull = selectedSkill === 'Full'
 
   return (
     <main className="library-shell">
@@ -46,7 +55,6 @@ export function SkillLauncher({ exams, candidateName, selectedSkill, busy, messa
         </div>
         <div className="library-header-actions">
           <p>Computer-delivered exam practice</p>
-          <a className="library-admin-link" href="/admin">Admin</a>
         </div>
       </header>
 
@@ -79,37 +87,87 @@ export function SkillLauncher({ exams, candidateName, selectedSkill, busy, messa
         <div className="skill-summary">
           <SelectedIcon size={22} aria-hidden="true" />
           <div>
-            <h2>{selected.label} practice tests</h2>
+            <h2>{selected.label}{isFull ? '' : ' practice tests'}</h2>
             <p>{selected.description}</p>
           </div>
         </div>
 
-        {activeExam ? (
-          <article className={`exam-list-item${available ? '' : ' unavailable'}`}>
-            <div className="exam-number" aria-hidden="true">01</div>
-            <div className="exam-copy">
-              <p className="exam-type">IELTS Academic</p>
-              <h3>{activeExam.name}</h3>
-              {section ? (
-                <div className="exam-metadata">
-                  <span><Clock3 size={16} aria-hidden="true" />{Math.round(section.durationSeconds / 60)} minutes</span>
-                  <span>{section.partCount} {section.partCount === 1 ? 'part' : 'parts'}</span>
-                  <span>{section.questionCount} {section.questionCount === 1 ? 'question' : 'questions'}</span>
-                </div>
-              ) : <p className="availability-note">This skill is not available in the current practice release.</p>}
-              {section && !available && <p className="availability-note">The exam content is ready. The candidate workspace is coming next.</p>}
-            </div>
-            <button className="start-button" disabled={!available || busy} onClick={() => onStart(activeExam, selectedSkill)}>
-              {busy ? 'Preparing...' : available ? `Start ${selectedSkill}` : 'Coming soon'}
-            </button>
-          </article>
-        ) : (
-          <div className="empty-library">No published practice exam is available.</div>
-        )}
+        {exams.length === 0
+          ? <div className="empty-library">No published practice exam is available.</div>
+          : exams.map((exam, index) => (
+              <ExamCard
+                key={exam.examVersionId}
+                exam={exam}
+                index={index + 1}
+                mode={selectedSkill}
+                busy={busy}
+                onStart={onStart}
+                onStartFullTest={onStartFullTest}
+              />
+            ))}
 
         <p className="library-status" role="status">{message}</p>
         <p className="disclaimer">Independent practice software. Not affiliated with or endorsed by IELTS test partners. Scores are not official IELTS scores.</p>
       </section>
     </main>
+  )
+}
+
+function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
+  exam: ExamSummary
+  index: number
+  mode: LauncherMode
+  busy: boolean
+  onStart: (exam: ExamSummary, skill: Skill) => void
+  onStartFullTest: (exam: ExamSummary, sections: Skill[]) => void
+}) {
+  const available = exam.sections.map((section) => section.type)
+  const fullSections = fullTestOrder.filter((skill) => available.includes(skill))
+
+  if (mode === 'Full') {
+    const totalMinutes = exam.sections
+      .filter((section) => fullSections.includes(section.type as Skill))
+      .reduce((sum, section) => sum + section.durationSeconds, 0) / 60
+    const canRun = fullSections.length >= 2
+    return (
+      <article className={`exam-list-item${canRun ? '' : ' unavailable'}`}>
+        <div className="exam-number" aria-hidden="true">{String(index).padStart(2, '0')}</div>
+        <div className="exam-copy">
+          <p className="exam-type">IELTS Academic — full test</p>
+          <h3>{exam.name}</h3>
+          {canRun ? (
+            <div className="exam-metadata">
+              <span><Clock3 size={16} aria-hidden="true" />{Math.round(totalMinutes)} minutes total</span>
+              <span>{fullSections.join(' → ')}</span>
+            </div>
+          ) : <p className="availability-note">This exam does not have enough sections for a full test.</p>}
+        </div>
+        <button className="start-button" disabled={!canRun || busy} onClick={() => onStartFullTest(exam, fullSections)}>
+          {busy ? 'Preparing...' : 'Start full test'}
+        </button>
+      </article>
+    )
+  }
+
+  const section = exam.sections.find((item) => item.type === mode)
+  const runnable = (mode === 'Reading' || mode === 'Writing' || mode === 'Listening') && Boolean(section)
+  return (
+    <article className={`exam-list-item${runnable ? '' : ' unavailable'}`}>
+      <div className="exam-number" aria-hidden="true">{String(index).padStart(2, '0')}</div>
+      <div className="exam-copy">
+        <p className="exam-type">IELTS Academic</p>
+        <h3>{exam.name}</h3>
+        {section ? (
+          <div className="exam-metadata">
+            <span><Clock3 size={16} aria-hidden="true" />{Math.round(section.durationSeconds / 60)} minutes</span>
+            <span>{section.partCount} {section.partCount === 1 ? 'part' : 'parts'}</span>
+            <span>{section.questionCount} {section.questionCount === 1 ? 'question' : 'questions'}</span>
+          </div>
+        ) : <p className="availability-note">This exam has no {mode} section.</p>}
+      </div>
+      <button className="start-button" disabled={!runnable || busy} onClick={() => onStart(exam, mode as Skill)}>
+        {busy ? 'Preparing...' : runnable ? `Start ${mode}` : 'Not available'}
+      </button>
+    </article>
   )
 }

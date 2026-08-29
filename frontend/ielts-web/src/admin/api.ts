@@ -114,3 +114,31 @@ export type AdminUserSummary = {
   createdAt: string
   lastLoginAt: string | null
 }
+
+export type WritingQueueItem = {
+  id: string
+  attemptId: string
+  examId: string
+  examVersionId: string
+  questionId: string
+  taskNumber: number
+  wordCount: number
+  submittedAtUtc: string
+  status: 'PendingReview' | 'Marked'
+  overallBand: number | null
+  markedAtUtc: string | null
+  markedBy: string | null
+}
+
+export type WritingSubmissionDetails = WritingQueueItem & {
+  essayText: string
+  mode: 'Criteria' | 'Overall' | null
+  taskAchievement: number | null
+  coherenceCohesion: number | null
+  lexicalResource: number | null
+  grammaticalRange: number | null
+  feedback: string | null
+}
+
+/** Half-band steps from 0 to 9, the only values IELTS reports. */
+export const bandOptions = Array.from({ length: 19 }, (_, index) => index * 0.5)

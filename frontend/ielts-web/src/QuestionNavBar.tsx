@@ -1,11 +1,12 @@
 import { Flag } from 'lucide-react'
+import { isAnswered, type AnswerValue } from './examTypes'
 
 export type NavQuestion = { id: string; number: number }
 export type NavGroup = { id: string; label: string; questions: NavQuestion[] }
 
 type Props = {
   groups: NavGroup[]
-  answers: Record<string, string>
+  answers: Record<string, AnswerValue>
   reviewFlags: Record<string, boolean>
   currentQuestionId: string
   onQuestion: (questionId: string) => void
@@ -25,7 +26,7 @@ export function QuestionNavBar({ groups, answers, reviewFlags, currentQuestionId
             <span className="question-nav-label">{group.label}</span>
             <div className="question-nav-numbers" role="group" aria-label={`${group.label} questions`}>
               {group.questions.map((question) => {
-                const answered = Boolean(answers[question.id]?.trim())
+                const answered = isAnswered(answers[question.id])
                 const flagged = Boolean(reviewFlags[question.id])
                 const current = currentQuestionId === question.id
                 return (

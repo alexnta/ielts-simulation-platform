@@ -1,8 +1,10 @@
+import type { AnswerValue } from './examTypes'
+
 export type PendingMutationBatch = {
   attemptId: string
   clientInstanceId: string
   sequence: number
-  answerMutations: { questionId: string; value: string }[]
+  answerMutations: { questionId: string; value: AnswerValue }[]
   reviewMutations: { questionId: string; isFlagged: boolean }[]
   createdAt: string
 }

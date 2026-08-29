@@ -1,6 +1,7 @@
 import { useEffectEvent } from 'react'
 import { useEffect, useState } from 'react'
-import { Award, Download, FileText, Loader2 } from 'lucide-react'
+import { Award, Download, FileText, ListChecks, Loader2, PenLine } from 'lucide-react'
+import type { ReviewOutcome } from './ReviewView'
 
 type GradedQuestionOutcome = {
   questionId: string
@@ -9,6 +10,27 @@ type GradedQuestionOutcome = {
   answered: boolean
   isCorrect: boolean | null
   outcome: 'Correct' | 'Incorrect' | 'Unanswered' | 'PendingManual'
+}
+
+type WritingTaskMark = {
+  questionId: string
+  taskNumber: number
+  wordCount: number
+  mode: 'Criteria' | 'Overall'
+  taskAchievement: number | null
+  coherenceCohesion: number | null
+  lexicalResource: number | null
+  grammaticalRange: number | null
+  overallBand: number
+  feedback: string | null
+  markedAtUtc: string
+}
+
+type WritingMark = {
+  schemaVersion: number
+  overallBand: number
+  markedAtUtc: string
+  tasks: WritingTaskMark[]
 }
 
 type GradedAttemptReport = {
@@ -22,6 +44,7 @@ type GradedAttemptReport = {
   isBandProvisional: boolean
   gradedAtUtc: string
   questions: GradedQuestionOutcome[]
+  writing: WritingMark | null
 }
 
 type Props = {
@@ -29,9 +52,10 @@ type Props = {
   sectionType: string
   api: string
   onExit: () => void
+  onReview: (outcomes: ReviewOutcome[]) => void
 }
 
-export function ResultView({ attemptId, sectionType, api, onExit }: Props) {
+export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Props) {
   const [report, setReport] = useState<GradedAttemptReport | null>(null)
   const [polling, setPolling] = useState(true)
   const [pdfState, setPdfState] = useState<'idle' | 'requested' | 'ready' | 'failed'>('idle')
@@ -103,8 +127,14 @@ export function ResultView({ attemptId, sectionType, api, onExit }: Props) {
           <strong>{report.band.toFixed(1)}</strong>
           <span>band</span>
         </div>
+      ) : report.writing ? (
+        <div className="result-band">
+          <Award size={34} aria-hidden="true" />
+          <strong>{report.writing.overallBand.toFixed(1)}</strong>
+          <span>band</span>
+        </div>
       ) : (
-        <p className="result-pending">This section is marked manually, so no band is available yet.</p>
+        <p className="result-pending">This section is marked by a teacher, so no band is available yet.</p>
       )}
       {report.band !== null && report.isBandProvisional && (
         <p className="result-disclaimer">Band conversion version {report.bandConversionVersion} is provisional practice feedback, not an official IELTS result.</p>
@@ -115,6 +145,7 @@ export function ResultView({ attemptId, sectionType, api, onExit }: Props) {
         <div><strong>{report.answeredCount}</strong><span>answered</span></div>
       </div>
       <p className="result-answered-note">{answeredLabel}.</p>
+      {isWritingSection(report) && <WritingResult report={report} />}
       <h3>Question outcomes</h3>
       <ul className="result-questions">
         {report.questions.map((question) => (
@@ -132,6 +163,9 @@ export function ResultView({ attemptId, sectionType, api, onExit }: Props) {
               {pdfState === 'requested' ? <Loader2 className="result-spinner-inline" size={15} aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
               {pdfState === 'requested' ? 'Preparing PDF...' : 'Download PDF report'}
             </button>}
+        <button className="result-review" onClick={() => onReview(report.questions.map((question) => ({ questionId: question.questionId, number: question.number, outcome: question.outcome })))}>
+          <ListChecks size={15} aria-hidden="true" />Review your answers
+        </button>
         {pdfState === 'failed' && <p className="result-pdf-error" role="status">The PDF could not be generated. Please try again.</p>}
         <button className="result-exit" onClick={onExit}>Back to practice library</button>
       </div>
@@ -146,4 +180,46 @@ function outcomeLabel(outcome: GradedQuestionOutcome['outcome']) {
     case 'PendingManual': return 'Marked manually'
     default: return 'Not answered'
   }
+}
+
+function isWritingSection(report: GradedAttemptReport) {
+  return report.sectionType === 'Writing' || report.questions.some((question) => question.outcome === 'PendingManual')
+}
+
+function WritingResult({ report }: { report: GradedAttemptReport }) {
+  if (!report.writing) {
+    return (
+      <section className="writing-result">
+        <h3>Writing</h3>
+        <p className="writing-pending" role="status">
+          <PenLine size={16} aria-hidden="true" />
+          Your writing has been submitted and is waiting for a teacher to mark it. Your band and feedback will appear here once marking is finished.
+        </p>
+      </section>
+    )
+  }
+
+  return (
+    <section className="writing-result">
+      <h3>Writing feedback</h3>
+      {report.writing.tasks.map((task) => (
+        <article className="writing-task" key={task.questionId}>
+          <div className="writing-task-head">
+            <span>Task {task.taskNumber} · {task.wordCount} words</span>
+            <strong>{task.overallBand.toFixed(1)}</strong>
+          </div>
+          {task.mode === 'Criteria' && (
+            <ul className="writing-criteria">
+              <li>Task Achievement {task.taskAchievement?.toFixed(1)}</li>
+              <li>Coherence &amp; Cohesion {task.coherenceCohesion?.toFixed(1)}</li>
+              <li>Lexical Resource {task.lexicalResource?.toFixed(1)}</li>
+              <li>Grammatical Range {task.grammaticalRange?.toFixed(1)}</li>
+            </ul>
+          )}
+          {task.feedback && <p className="writing-feedback">{task.feedback}</p>}
+        </article>
+      ))}
+      <p className="result-disclaimer">Writing is marked by a teacher. Task 2 counts double towards the Writing band.</p>
+    </section>
+  )
 }

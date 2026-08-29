@@ -1,7 +1,8 @@
 import { Flag, FlagOff, GripVertical, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import type { Group, Question } from './examTypes'
-import { parseJson } from './examTypes'
+import { parseJson, readImage, answerText, type AnswerValue } from './examTypes'
+import { ExamImage } from './ExamImage'
 
 type Option = { id: string; label: string }
 type TableCell = { text?: string; questionNumber?: number; questionId?: string; blankId?: string }
@@ -11,17 +12,17 @@ type Definition = { prompt?: string; options?: Option[]; table?: TableSkeleton }
 
 type SharedProps = {
   group: Group
-  answers: Record<string, string>
+  answers: Record<string, AnswerValue>
   reviewFlags: Record<string, boolean>
   disabled: boolean
-  onAnswer: (questionId: string, value: string) => void
+  onAnswer: (questionId: string, value: AnswerValue) => void
   onReview: (questionId: string, flagged: boolean) => void
 }
 
 export function MatchingGroup({ group, answers, reviewFlags, disabled, onAnswer, onReview }: SharedProps) {
   const options = parseJson<Definition>(group.questions[0]?.definitionJson ?? '', {}).options ?? []
   const [activeQuestionId, setActiveQuestionId] = useState('')
-  const usedOptionIds = new Set(group.questions.map((question) => answers[question.id]).filter(Boolean))
+  const usedOptionIds = new Set(group.questions.map((question) => answerText(answers[question.id])).filter(Boolean))
 
   function assign(questionId: string, optionId: string) {
     if (disabled) return
@@ -37,6 +38,7 @@ export function MatchingGroup({ group, answers, reviewFlags, disabled, onAnswer,
     <div className="question-group matching-group">
       <h2>{group.title}</h2>
       <p className="instructions">{group.instructions}</p>
+      <ExamImage image={readImage(group.contentJson)} className="group-figure" />
       <ul className="matching-pool" aria-label="Answer options">
         {options.map((option) => {
           const used = usedOptionIds.has(option.id)
@@ -62,7 +64,7 @@ export function MatchingGroup({ group, answers, reviewFlags, disabled, onAnswer,
       <ol className="matching-questions">
         {group.questions.map((question) => {
           const definition = parseJson<Definition>(question.definitionJson, {})
-          const assigned = answers[question.id] ?? ''
+          const assigned = answerText(answers[question.id])
           const assignedOption = options.find((option) => option.id === assigned)
           return (
             <li
@@ -131,6 +133,7 @@ export function TableCompletionGroup({ group, answers, reviewFlags, disabled, on
     <div className="question-group table-group">
       <h2>{group.title}</h2>
       <p className="instructions">{group.instructions}</p>
+      <ExamImage image={readImage(group.contentJson)} className="group-figure" />
       <table className="completion-table">
         <tbody>
           {rows.map((row, rowIndex) => {
@@ -148,7 +151,7 @@ export function TableCompletionGroup({ group, answers, reviewFlags, disabled, on
                       {cell.text && <span className="cell-prefix">{cell.text}</span>}
                       <span className="cell-input">
                         <input
-                          value={answers[question.id] ?? ''}
+                          value={answerText(answers[question.id])}
                           onChange={(event) => onAnswer(question.id, event.target.value)}
                           disabled={disabled}
                           autoComplete="off"
@@ -193,6 +196,7 @@ export function SummaryCompletionGroup({ group, answers, reviewFlags, disabled, 
     <div className="question-group summary-group">
       <h2>{group.title}</h2>
       <p className="instructions">{group.instructions}</p>
+      <ExamImage image={readImage(group.contentJson)} className="group-figure" />
       <ul className="matching-pool summary-bank" aria-label="Word box">
         {wordBank.map((word) => <li key={word} className="word-chip">{word}</li>)}
       </ul>
@@ -206,7 +210,7 @@ export function SummaryCompletionGroup({ group, answers, reviewFlags, disabled, 
               return (
                 <span className="summary-blank">
                   <select
-                    value={answers[question.id] ?? ''}
+                    value={answerText(answers[question.id])}
                     onChange={(event) => onAnswer(question.id, event.target.value)}
                     disabled={disabled}
                     aria-label={`Blank ${question.number}`}

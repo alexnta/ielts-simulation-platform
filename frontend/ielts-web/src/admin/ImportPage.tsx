@@ -1,10 +1,41 @@
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { AdminUnauthorizedError, adminFetch } from './api'
-import type { SourceExam } from './sourceFormat'
-import { createEmptySourceExam } from './sourceFormat'
+import type {
+  SourceExam,
+  SourceGroup,
+  SourceListeningPart,
+  SourcePassage,
+  SourceSection,
+  SourceSkill,
+  SourceImage,
+  SourceWritingTask,
+} from './sourceFormat'
+import {
+  createEmptyListeningPart,
+  createEmptyPassage,
+  createEmptySection,
+  createEmptySourceExam,
+  createEmptyWritingTask,
+  validateSource,
+} from './sourceFormat'
 
 type ImportOutcome = { outcome: string; code: string; questionCount: number; examId: string; examVersionId: string }
+
+const skills: SourceSkill[] = ['Reading', 'Writing', 'Listening']
+
+const questionTypes = [
+  ['true-false-not-given', 'True/False/Not Given'],
+  ['yes-no-not-given', 'Yes/No/Not Given'],
+  ['multiple-choice', 'Multiple Choice'],
+  ['multiple-select', 'Multiple Select (choose TWO or more)'],
+  ['short-answer', 'Short Answer / Gap Fill'],
+  ['summary-completion', 'Summary Completion (word bank)'],
+  ['table-completion', 'Table Completion'],
+  ['matching-headings', 'Matching Headings'],
+  ['matching-information', 'Matching Information'],
+  ['matching-sentence-endings', 'Matching Sentence Endings'],
+] as const
 
 export function ImportPage() {
   const navigate = useNavigate()
@@ -12,7 +43,7 @@ export function ImportPage() {
   const [examCode, setExamCode] = useState('')
   const [examName, setExamName] = useState('')
   const [fileJson, setFileJson] = useState('')
-  const [manual, setManual] = useState<SourceExam>(createEmptySourceExam())
+  const [manual, setManual] = useState<SourceExam>(() => createEmptySourceExam('Reading'))
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -29,7 +60,10 @@ export function ImportPage() {
       const parsed = JSON.parse(text) as SourceExam
       setExamCode((current) => current || parsed.id || '')
       setExamName((current) => current || parsed.title || '')
-      setMessage(`Read "${file.name}" (${parsed.passages?.length ?? 0} passages).`)
+      const summary = parsed.sections
+        ? `${parsed.sections.length} section(s): ${parsed.sections.map((section) => section.type).join(', ')}`
+        : `${parsed.passages?.length ?? 0} passages`
+      setMessage(`Read "${file.name}" (${summary}).`)
     } catch {
       setMessage(`Read "${file.name}" but it is not valid JSON.`)
     }
@@ -79,12 +113,12 @@ export function ImportPage() {
   return (
     <section className="admin-content">
       <div className="admin-toolbar">
-        <div><p className="section-eyebrow">Content import</p><h1>Import exam</h1></div>
+        <div><p className="section-eyebrow">Content import</p><h1>Create exam</h1></div>
         <div className="admin-toolbar-actions"><Link to="/admin" role="button">Back to exam list</Link></div>
       </div>
       <div className="admin-tabs" role="tablist" aria-label="Import method">
         <button role="tab" aria-selected={mode === 'file'} className={mode === 'file' ? 'active' : ''} onClick={() => setMode('file')}>Upload JSON file</button>
-        <button role="tab" aria-selected={mode === 'manual'} className={mode === 'manual' ? 'active' : ''} onClick={() => setMode('manual')}>Manual entry</button>
+        <button role="tab" aria-selected={mode === 'manual'} className={mode === 'manual' ? 'active' : ''} onClick={() => setMode('manual')}>Build by hand</button>
       </div>
       <div className="admin-import-form">
         <div className="admin-field-row">
@@ -94,10 +128,10 @@ export function ImportPage() {
         {mode === 'file' ? (
           <>
             <div className="admin-field">
-              <label htmlFor="import-file">Exam JSON file (dataset format)</label>
+              <label htmlFor="import-file">Exam JSON file</label>
               <input id="import-file" ref={fileInput} type="file" accept=".json,application/json" onChange={(event) => void onFile(event)} />
             </div>
-            <p className="admin-hint">Imported exams start as <strong>Draft</strong>: edit the answer keys and publish to make the exam available to candidates.</p>
+            <p className="admin-hint">Accepts a Reading-only file (top-level <code>passages</code>) or a multi-skill file with a <code>sections</code> array of Reading, Writing and Listening. Imported exams start as <strong>Draft</strong>: check the answer keys, then publish to release them to candidates.</p>
             <button className="admin-primary" onClick={submitFile} disabled={busy || !fileJson}>{busy ? 'Importing...' : 'Import exam'}</button>
           </>
         ) : (
@@ -115,145 +149,379 @@ export function ImportPage() {
 }
 
 function ManualExamForm({ source, onChange, onSubmit, busy }: { source: SourceExam; onChange: (next: SourceExam) => void; onSubmit: () => void; busy: boolean }) {
+  const sections = source.sections ?? []
+  const present = new Set(sections.map((section) => section.type))
+
+  function patchSection(index: number, next: SourceSection) {
+    onChange({ ...source, sections: sections.map((section, i) => i === index ? next : section) })
+  }
+
+  function addSection(skill: SourceSkill) {
+    onChange({ ...source, sections: [...sections, createEmptySection(skill)] })
+  }
+
+  function removeSection(index: number) {
+    onChange({ ...source, sections: sections.filter((_, i) => i !== index) })
+  }
+
   return (
     <div className="admin-manual">
       <div className="admin-field-row">
-        <div className="admin-field"><label htmlFor="manual-id">Source id</label><input id="manual-id" value={source.id} onChange={(event) => onChange({ ...source, id: event.target.value })} /></div>
+        <div className="admin-field"><label htmlFor="manual-id">Source id</label><input id="manual-id" value={source.id} onChange={(event) => onChange({ ...source, id: event.target.value })} placeholder="e.g. CAM-READING-TEST-04" /></div>
         <div className="admin-field"><label htmlFor="manual-title">Exam title</label><input id="manual-title" value={source.title} onChange={(event) => onChange({ ...source, title: event.target.value })} /></div>
       </div>
-      {source.passages.map((passage, passageIndex) => (
-        <fieldset key={`passage-${passageIndex}`} className="admin-passage">
-          <legend>Passage {passageIndex + 1}</legend>
+
+      <div className="admin-row-actions">
+        <span className="admin-hint">Add a skill:</span>
+        {skills.map((skill) => (
+          <button key={skill} onClick={() => addSection(skill)} disabled={present.has(skill)} title={present.has(skill) ? `${skill} is already in this exam` : `Add a ${skill} section`}>
+            {skill}
+          </button>
+        ))}
+      </div>
+
+      {sections.map((section, sectionIndex) => (
+        <fieldset key={`${section.type}-${sectionIndex}`} className="admin-passage">
+          <legend>{section.type} section</legend>
           <div className="admin-field-row">
-            <div className="admin-field"><label htmlFor={`passage-title-${passageIndex}`}>Passage title</label><input id={`passage-title-${passageIndex}`} value={passage.title} onChange={(event) => updatePassage(onChange, source, passageIndex, { title: event.target.value })} /></div>
+            <div className="admin-field">
+              <label htmlFor={`section-duration-${sectionIndex}`}>Duration (seconds)</label>
+              <input
+                id={`section-duration-${sectionIndex}`}
+                type="number"
+                min={60}
+                value={section.duration_seconds ?? ''}
+                onChange={(event) => patchSection(sectionIndex, { ...section, duration_seconds: Number(event.target.value) || undefined })}
+              />
+            </div>
+            <div className="admin-row-actions">
+              <button className="admin-danger" onClick={() => removeSection(sectionIndex)}>Remove {section.type}</button>
+            </div>
           </div>
-          <div className="admin-field">
-            <label htmlFor={`passage-content-${passageIndex}`}>Passage content (separate paragraphs with a blank line)</label>
-            <textarea id={`passage-content-${passageIndex}`} rows={6} value={passage.content} onChange={(event) => updatePassage(onChange, source, passageIndex, { content: event.target.value })} />
-          </div>
-          {passage.question_groups.map((group, groupIndex) => (
-            <fieldset key={`group-${passageIndex}-${groupIndex}`} className="admin-group">
-              <legend>Question group {groupIndex + 1}</legend>
-              <div className="admin-field-row">
-                <div className="admin-field">
-                  <label htmlFor={`group-type-${passageIndex}-${groupIndex}`}>Question type</label>
-                  <select id={`group-type-${passageIndex}-${groupIndex}`} value={group.question_type} onChange={(event) => updateGroup(onChange, source, passageIndex, groupIndex, { question_type: event.target.value })}>
-                    <option value="true-false-not-given">True/False/Not Given</option>
-                    <option value="yes-no-not-given">Yes/No/Not Given</option>
-                    <option value="multiple-choice">Multiple Choice</option>
-                    <option value="short-answer">Short Answer</option>
-                    <option value="summary-completion">Summary Completion</option>
-                    <option value="table-completion">Table Completion</option>
-                    <option value="matching-headings">Matching Headings</option>
-                    <option value="matching-information">Matching Information</option>
-                    <option value="matching-sentence-endings">Matching Sentence Endings</option>
-                  </select>
-                </div>
-                <div className="admin-field"><label htmlFor={`group-instructions-${passageIndex}-${groupIndex}`}>Instructions</label><input id={`group-instructions-${passageIndex}-${groupIndex}`} value={group.instructions} onChange={(event) => updateGroup(onChange, source, passageIndex, groupIndex, { instructions: event.target.value })} /></div>
-              </div>
-              {group.questions.map((question, questionIndex) => (
-                <div key={`question-${passageIndex}-${groupIndex}-${questionIndex}`} className="admin-question">
-                  <div className="admin-field">
-                    <label htmlFor={`question-text-${passageIndex}-${groupIndex}-${questionIndex}`}>Question {questionIndex + 1}</label>
-                    <input id={`question-text-${passageIndex}-${groupIndex}-${questionIndex}`} value={question.text ?? ''} onChange={(event) => updateQuestion(onChange, source, passageIndex, groupIndex, questionIndex, { text: event.target.value })} placeholder="Question text" />
-                  </div>
-                  <div className="admin-field">
-                    <label htmlFor={`question-answer-${passageIndex}-${groupIndex}-${questionIndex}`}>Answer(s) (separate multiple answers with ;)</label>
-                    <input id={`question-answer-${passageIndex}-${groupIndex}-${questionIndex}`} value={(question.accepted_answers ?? []).join('; ')} onChange={(event) => updateQuestion(onChange, source, passageIndex, groupIndex, questionIndex, { accepted_answers: event.target.value.split(';').map((item) => item.trim()).filter(Boolean) })} placeholder="e.g. True" />
-                  </div>
-                  {(group.question_type === 'multiple-choice') && (
-                    <div className="admin-field">
-                      <label htmlFor={`question-options-${passageIndex}-${groupIndex}-${questionIndex}`}>Options (one option per line)</label>
-                      <textarea id={`question-options-${passageIndex}-${groupIndex}-${questionIndex}`} rows={3} value={(question.options ?? []).map((option) => option.text).join('\n')} onChange={(event) => updateQuestion(onChange, source, passageIndex, groupIndex, questionIndex, { options: event.target.value.split('\n').map((text, index) => ({ id: `option-${index + 1}`, text: text.trim() })).filter((option) => option.text) })} />
-                    </div>
-                  )}
-                </div>
-              ))}
-              <div className="admin-row-actions">
-                <button onClick={() => addQuestion(onChange, source, passageIndex, groupIndex)}>Add question</button>
-                <button className="admin-danger" onClick={() => removeQuestion(onChange, source, passageIndex, groupIndex)}>Remove last question</button>
-              </div>
-            </fieldset>
-          ))}
-          <div className="admin-row-actions">
-            <button onClick={() => addGroup(onChange, source, passageIndex)}>Add question group</button>
-            <button onClick={() => addPassage(onChange, source)}>Add passage</button>
-            <button className="admin-danger" onClick={() => onChange({ ...source, passages: source.passages.slice(0, -1) })} disabled={source.passages.length <= 1}>Remove last passage</button>
-          </div>
+
+          {section.type === 'Reading' && (
+            <PassagesEditor
+              passages={section.passages}
+              onChange={(passages) => patchSection(sectionIndex, { ...section, passages })}
+              keyPrefix={`s${sectionIndex}`}
+            />
+          )}
+          {section.type === 'Writing' && (
+            <WritingEditor
+              tasks={section.tasks}
+              onChange={(tasks) => patchSection(sectionIndex, { ...section, tasks })}
+              keyPrefix={`s${sectionIndex}`}
+            />
+          )}
+          {section.type === 'Listening' && (
+            <ListeningEditor
+              parts={section.parts}
+              onChange={(parts) => patchSection(sectionIndex, { ...section, parts })}
+              keyPrefix={`s${sectionIndex}`}
+            />
+          )}
         </fieldset>
       ))}
-      <button className="admin-primary" onClick={onSubmit} disabled={busy}>{busy ? 'Importing...' : 'Import manually entered exam'}</button>
+
+      <button className="admin-primary" onClick={onSubmit} disabled={busy}>{busy ? 'Importing...' : 'Create exam as draft'}</button>
     </div>
   )
 }
 
-function updatePassage(setSource: (next: SourceExam) => void, source: SourceExam, index: number, patch: Partial<SourceExam['passages'][number]>) {
-  const passages = source.passages.map((passage, i) => i === index ? { ...passage, ...patch } : passage)
-  setSource({ ...source, passages })
-}
-
-function updateGroup(setSource: (next: SourceExam) => void, source: SourceExam, passageIndex: number, groupIndex: number, patch: Partial<SourceExam['passages'][number]['question_groups'][number]>) {
-  const passages = source.passages.map((passage, i) => i === passageIndex
-    ? { ...passage, question_groups: passage.question_groups.map((group, j) => j === groupIndex ? { ...group, ...patch } : group) }
-    : passage)
-  setSource({ ...source, passages })
-}
-
-function updateQuestion(setSource: (next: SourceExam) => void, source: SourceExam, passageIndex: number, groupIndex: number, questionIndex: number, patch: Partial<SourceExam['passages'][number]['question_groups'][number]['questions'][number]>) {
-  const passages = source.passages.map((passage, i) => i === passageIndex
-    ? { ...passage, question_groups: passage.question_groups.map((group, j) => j === groupIndex
-      ? { ...group, questions: group.questions.map((question, k) => k === questionIndex ? { ...question, ...patch } : question) }
-      : group) }
-    : passage)
-  setSource({ ...source, passages })
-}
-
-function addQuestion(setSource: (next: SourceExam) => void, source: SourceExam, passageIndex: number, groupIndex: number) {
-  const passages = source.passages.map((passage, i) => i === passageIndex
-    ? { ...passage, question_groups: passage.question_groups.map((group, j) => j === groupIndex
-      ? { ...group, questions: [...group.questions, { id: `q-${Date.now()}-${passageIndex}${groupIndex}${group.questions.length}`, question_order: group.questions.length + 1, text: '', accepted_answers: [] }] }
-      : group) }
-    : passage)
-  setSource({ ...source, passages })
-}
-
-function removeQuestion(setSource: (next: SourceExam) => void, source: SourceExam, passageIndex: number, groupIndex: number) {
-  const passages = source.passages.map((passage, i) => i === passageIndex
-    ? { ...passage, question_groups: passage.question_groups.map((group, j) => j === groupIndex
-      ? { ...group, questions: group.questions.slice(0, -1) }
-      : group) }
-    : passage)
-  setSource({ ...source, passages })
-}
-
-function addGroup(setSource: (next: SourceExam) => void, source: SourceExam, passageIndex: number) {
-  const passages = source.passages.map((passage, i) => i === passageIndex
-    ? { ...passage, question_groups: [...passage.question_groups, { id: `group-${Date.now()}-${passageIndex}${passage.question_groups.length}`, group_order: passage.question_groups.length + 1, question_type: 'true-false-not-given', instructions: '', questions: [] }] }
-    : passage)
-  setSource({ ...source, passages })
-}
-
-function addPassage(setSource: (next: SourceExam) => void, source: SourceExam) {
-  setSource({ ...source, passages: [...source.passages, { id: `passage-${Date.now()}-${source.passages.length}`, passage_number: source.passages.length + 1, title: '', content: '', question_groups: [] }] })
-}
-
-function validateSource(source: SourceExam) {
-  const errors: string[] = []
-  if (!source.id.trim()) errors.push('Source id is required.')
-  if (!source.title.trim()) errors.push('Exam title is required.')
-  if (source.passages.length === 0) errors.push('At least one passage is required.')
-  for (const [passageIndex, passage] of source.passages.entries()) {
-    if (!passage.title.trim()) errors.push(`Passage ${passageIndex + 1}: title is required.`)
-    if (!passage.content.trim()) errors.push(`Passage ${passageIndex + 1}: content is required.`)
-    if (passage.question_groups.length === 0) errors.push(`Passage ${passageIndex + 1}: at least one question group is required.`)
-    for (const [groupIndex, group] of passage.question_groups.entries()) {
-      if (!group.instructions.trim()) errors.push(`Passage ${passageIndex + 1}, group ${groupIndex + 1}: instructions are required.`)
-      if (group.questions.length === 0) errors.push(`Passage ${passageIndex + 1}, group ${groupIndex + 1}: at least one question is required.`)
-      for (const [questionIndex, question] of group.questions.entries()) {
-        if (!question.text?.trim()) errors.push(`Passage ${passageIndex + 1}, group ${groupIndex + 1}, question ${questionIndex + 1}: question text is required.`)
-        if ((question.accepted_answers ?? []).length === 0) errors.push(`Passage ${passageIndex + 1}, group ${groupIndex + 1}, question ${questionIndex + 1}: answer is required.`)
-      }
-    }
+function WritingEditor({ tasks, onChange, keyPrefix }: { tasks: SourceWritingTask[]; onChange: (next: SourceWritingTask[]) => void; keyPrefix: string }) {
+  function patch(index: number, changes: Partial<SourceWritingTask>) {
+    onChange(tasks.map((task, i) => i === index ? { ...task, ...changes } : task))
   }
-  return errors
+
+  return (
+    <>
+      {tasks.map((task, index) => {
+        const id = `${keyPrefix}-task-${index}`
+        return (
+          <fieldset key={id} className="admin-group">
+            <legend>Task {task.task}</legend>
+            <div className="admin-field-row">
+              <div className="admin-field">
+                <label htmlFor={`${id}-title`}>Task title</label>
+                <input id={`${id}-title`} value={task.title ?? ''} onChange={(event) => patch(index, { title: event.target.value })} />
+              </div>
+              <div className="admin-field">
+                <label htmlFor={`${id}-words`}>Minimum words</label>
+                <input id={`${id}-words`} type="number" min={1} value={task.minimum_words ?? ''} onChange={(event) => patch(index, { minimum_words: Number(event.target.value) || undefined })} />
+              </div>
+            </div>
+            <div className="admin-field">
+              <label htmlFor={`${id}-prompt`}>Task prompt</label>
+              <textarea id={`${id}-prompt`} rows={5} value={task.prompt} onChange={(event) => patch(index, { prompt: event.target.value })} placeholder="The chart below shows..." />
+            </div>
+            <ImageFields image={task.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Task 1 usually needs a chart, table or diagram." />
+          </fieldset>
+        )
+      })}
+      <p className="admin-hint">Writing tasks are always marked by hand, so they carry no answer key and produce no band score.</p>
+      <div className="admin-row-actions">
+        <button onClick={() => onChange([...tasks, createEmptyWritingTask(tasks.length + 1)])}>Add task</button>
+        <button className="admin-danger" onClick={() => onChange(tasks.slice(0, -1))} disabled={tasks.length <= 1}>Remove last task</button>
+      </div>
+    </>
+  )
+}
+
+function ListeningEditor({ parts, onChange, keyPrefix }: { parts: SourceListeningPart[]; onChange: (next: SourceListeningPart[]) => void; keyPrefix: string }) {
+  function patch(index: number, changes: Partial<SourceListeningPart>) {
+    onChange(parts.map((part, i) => i === index ? { ...part, ...changes } : part))
+  }
+
+  return (
+    <>
+      {parts.map((part, index) => {
+        const id = `${keyPrefix}-lpart-${index}`
+        return (
+          <fieldset key={id} className="admin-group">
+            <legend>Part {part.part_number}</legend>
+            <div className="admin-field-row">
+              <div className="admin-field">
+                <label htmlFor={`${id}-title`}>Part title</label>
+                <input id={`${id}-title`} value={part.title} onChange={(event) => patch(index, { title: event.target.value })} />
+              </div>
+              <div className="admin-field">
+                <label htmlFor={`${id}-audio`}>Audio URL</label>
+                <input id={`${id}-audio`} value={part.audio.url} onChange={(event) => patch(index, { audio: { ...part.audio, url: event.target.value } })} placeholder="/media/listening-part-1.mp3" />
+              </div>
+            </div>
+            <div className="admin-row-actions">
+              <label><input type="checkbox" checked={part.audio.allowPause ?? true} onChange={(event) => patch(index, { audio: { ...part.audio, allowPause: event.target.checked } })} /> Allow pause</label>
+              <label><input type="checkbox" checked={part.audio.allowSeek ?? true} onChange={(event) => patch(index, { audio: { ...part.audio, allowSeek: event.target.checked } })} /> Allow seek</label>
+              <label><input type="checkbox" checked={part.audio.allowReplay ?? true} onChange={(event) => patch(index, { audio: { ...part.audio, allowReplay: event.target.checked } })} /> Allow replay</label>
+            </div>
+            <ImageFields image={part.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Add a map or plan when this part has labelling questions." />
+            <GroupsEditor
+              groups={part.question_groups}
+              onChange={(question_groups) => patch(index, { question_groups })}
+              keyPrefix={id}
+            />
+          </fieldset>
+        )
+      })}
+      <div className="admin-row-actions">
+        <button onClick={() => onChange([...parts, createEmptyListeningPart(parts.length + 1)])}>Add part</button>
+        <button className="admin-danger" onClick={() => onChange(parts.slice(0, -1))} disabled={parts.length <= 1}>Remove last part</button>
+      </div>
+    </>
+  )
+}
+
+function PassagesEditor({ passages, onChange, keyPrefix }: { passages: SourcePassage[]; onChange: (next: SourcePassage[]) => void; keyPrefix: string }) {
+  function patch(index: number, changes: Partial<SourcePassage>) {
+    onChange(passages.map((passage, i) => i === index ? { ...passage, ...changes } : passage))
+  }
+
+  return (
+    <>
+      {passages.map((passage, index) => {
+        const id = `${keyPrefix}-passage-${index}`
+        return (
+          <fieldset key={id} className="admin-group">
+            <legend>Passage {passage.passage_number}</legend>
+            <div className="admin-field">
+              <label htmlFor={`${id}-title`}>Passage title</label>
+              <input id={`${id}-title`} value={passage.title} onChange={(event) => patch(index, { title: event.target.value })} />
+            </div>
+            <div className="admin-field">
+              <label htmlFor={`${id}-content`}>Passage content (separate paragraphs with a blank line)</label>
+              <textarea id={`${id}-content`} rows={8} value={passage.content} onChange={(event) => patch(index, { content: event.target.value })} />
+            </div>
+            <ImageFields image={passage.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Optional figure shown beside the passage." />
+            <GroupsEditor
+              groups={passage.question_groups}
+              onChange={(question_groups) => patch(index, { question_groups })}
+              keyPrefix={id}
+            />
+          </fieldset>
+        )
+      })}
+      <div className="admin-row-actions">
+        <button onClick={() => onChange([...passages, createEmptyPassage(passages.length + 1)])}>Add passage</button>
+        <button className="admin-danger" onClick={() => onChange(passages.slice(0, -1))} disabled={passages.length <= 1}>Remove last passage</button>
+      </div>
+    </>
+  )
+}
+
+function GroupsEditor({ groups, onChange, keyPrefix }: { groups: SourceGroup[]; onChange: (next: SourceGroup[]) => void; keyPrefix: string }) {
+  function patchGroup(index: number, changes: Partial<SourceGroup>) {
+    onChange(groups.map((group, i) => i === index ? { ...group, ...changes } : group))
+  }
+
+  function addGroup() {
+    onChange([...groups, {
+      id: `${keyPrefix}-group-${groups.length + 1}`,
+      group_order: groups.length + 1,
+      question_type: 'true-false-not-given',
+      instructions: '',
+      questions: [],
+    }])
+  }
+
+  return (
+    <>
+      {groups.map((group, groupIndex) => {
+        const id = `${keyPrefix}-g${groupIndex}`
+        const summary = group.question_type === 'summary-completion'
+        const multi = group.question_type === 'multiple-select'
+        const choices = group.question_type === 'multiple-choice' || multi ||
+          group.question_type.startsWith('matching-')
+        return (
+          <fieldset key={id} className="admin-group">
+            <legend>Question group {groupIndex + 1}</legend>
+            <div className="admin-field-row">
+              <div className="admin-field">
+                <label htmlFor={`${id}-type`}>Question type</label>
+                <select id={`${id}-type`} value={group.question_type} onChange={(event) => patchGroup(groupIndex, { question_type: event.target.value })}>
+                  {questionTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </div>
+              <div className="admin-field">
+                <label htmlFor={`${id}-instructions`}>Instructions (shown above the questions)</label>
+                <textarea id={`${id}-instructions`} rows={3} value={group.instructions} onChange={(event) => patchGroup(groupIndex, { instructions: event.target.value })} />
+              </div>
+            </div>
+
+            {summary && (
+              <div className="admin-field">
+                <label htmlFor={`${id}-bank`}>Word bank (one phrase per line)</label>
+                <textarea id={`${id}-bank`} rows={4} value={(group.word_bank ?? []).join('\n')} onChange={(event) => patchGroup(groupIndex, { word_bank: event.target.value.split('\n').map((word) => word.trim()).filter(Boolean) })} />
+                <p className="admin-hint">Put the summary text with <code>{'{{gap1}}'}</code>, <code>{'{{gap2}}'}</code> … markers into the first question below. Each answer must match a word bank entry exactly.</p>
+              </div>
+            )}
+
+            {group.questions.map((question, questionIndex) => {
+              const qid = `${id}-q${questionIndex}`
+              return (
+                <div key={qid} className="admin-question">
+                  <div className="admin-field">
+                    <label htmlFor={`${qid}-number`}>Question number (must be unique across the whole exam)</label>
+                    <input
+                      id={`${qid}-number`}
+                      type="number"
+                      min={1}
+                      value={question.question_order}
+                      onChange={(event) => patchGroup(groupIndex, {
+                        questions: group.questions.map((item, i) => i === questionIndex
+                          ? { ...item, question_order: Number(event.target.value) || item.question_order }
+                          : item),
+                      })}
+                    />
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor={`${qid}-text`}>{summary && questionIndex === 0 ? 'Summary template' : `Question ${questionIndex + 1}`}</label>
+                    <textarea
+                      id={`${qid}-text`}
+                      rows={summary && questionIndex === 0 ? 5 : 2}
+                      value={question.text ?? ''}
+                      onChange={(event) => patchGroup(groupIndex, {
+                        questions: group.questions.map((item, i) => i === questionIndex ? { ...item, text: event.target.value } : item),
+                      })}
+                      placeholder={summary && questionIndex === 0 ? 'The writer argues that {{gap1}} led to {{gap2}}...' : 'Question text'}
+                    />
+                  </div>
+                  <div className="admin-field">
+                    <label htmlFor={`${qid}-answer`}>{summary ? 'Answer (must match a word bank entry)' : multi ? 'Correct letters — list every letter of the one correct set, separated by ;' : 'Answer(s) — separate alternatives with ;'}</label>
+                    <input
+                      id={`${qid}-answer`}
+                      value={summary ? (question.answer ?? '') : (question.accepted_answers ?? []).join('; ')}
+                      onChange={(event) => patchGroup(groupIndex, {
+                        questions: group.questions.map((item, i) => i === questionIndex
+                          ? summary
+                            ? { ...item, answer: event.target.value }
+                            : { ...item, accepted_answers: event.target.value.split(';').map((answer) => answer.trim()).filter(Boolean) }
+                          : item),
+                      })}
+                      placeholder={summary ? 'strategic alliance' : multi ? 'C; D' : 'e.g. True'}
+                    />
+                  </div>
+                  {choices && (
+                    <div className="admin-field">
+                      <label htmlFor={`${qid}-options`}>Options (one per line, written as <code>A. Label</code>)</label>
+                      <textarea
+                        id={`${qid}-options`}
+                        rows={4}
+                        value={(question.options ?? []).map((option) => `${option.id}. ${option.text}`).join('\n')}
+                        onChange={(event) => patchGroup(groupIndex, {
+                          questions: group.questions.map((item, i) => i === questionIndex
+                            ? { ...item, options: parseOptions(event.target.value) }
+                            : item),
+                        })}
+                        placeholder={'A. Section A\nB. Section B'}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+
+            <div className="admin-row-actions">
+              <button onClick={() => patchGroup(groupIndex, {
+                questions: [...group.questions, {
+                  id: `${id}-q-${group.questions.length + 1}`,
+                  question_order: nextQuestionOrder(groups),
+                  text: '',
+                  ...(summary ? { answer: '' } : { accepted_answers: [] }),
+                }],
+              })}>Add question</button>
+              <button className="admin-danger" onClick={() => patchGroup(groupIndex, { questions: group.questions.slice(0, -1) })} disabled={group.questions.length === 0}>Remove last question</button>
+            </div>
+          </fieldset>
+        )
+      })}
+      <div className="admin-row-actions">
+        <button onClick={addGroup}>Add question group</button>
+        <button className="admin-danger" onClick={() => onChange(groups.slice(0, -1))} disabled={groups.length === 0}>Remove last group</button>
+      </div>
+    </>
+  )
+}
+
+/** Optional figure fields. Alt text is mandatory once a URL is entered, matching the publisher. */
+function ImageFields({ image, onChange, idPrefix, hint }: { image?: SourceImage; onChange: (next: SourceImage | undefined) => void; idPrefix: string; hint: string }) {
+  if (!image) {
+    return (
+      <div className="admin-row-actions">
+        <button onClick={() => onChange({ url: '', alt: '' })}>Add image</button>
+        <span className="admin-hint">{hint}</span>
+      </div>
+    )
+  }
+
+  return (
+    <div className="admin-field-row">
+      <div className="admin-field">
+        <label htmlFor={`${idPrefix}-img-url`}>Image URL</label>
+        <input id={`${idPrefix}-img-url`} value={image.url} onChange={(event) => onChange({ ...image, url: event.target.value })} placeholder="/media/chart-task1.png" />
+      </div>
+      <div className="admin-field">
+        <label htmlFor={`${idPrefix}-img-alt`}>Image description (alt text)</label>
+        <input id={`${idPrefix}-img-alt`} value={image.alt} onChange={(event) => onChange({ ...image, alt: event.target.value })} placeholder="Bar chart of household internet use, 2010-2020" />
+      </div>
+      <div className="admin-row-actions">
+        <button className="admin-danger" onClick={() => onChange(undefined)}>Remove image</button>
+      </div>
+    </div>
+  )
+}
+
+/** Parses `A. Label` lines into stable option ids; a line without a prefix falls back to its index. */
+function parseOptions(value: string) {
+  return value.split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line, index) => {
+      const match = /^([A-Za-z0-9]+)[.)]\s*(.+)$/.exec(line)
+      return match ? { id: match[1], text: match[2] } : { id: `option-${index + 1}`, text: line }
+    })
+}
+
+function nextQuestionOrder(groups: SourceGroup[]) {
+  const used = groups.flatMap((group) => group.questions.map((question) => question.question_order))
+  return used.length === 0 ? 1 : Math.max(...used) + 1
 }
