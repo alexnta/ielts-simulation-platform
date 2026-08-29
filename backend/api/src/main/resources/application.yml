@@ -3,7 +3,7 @@ spring:
     name: ielts-api
 
   datasource:
-    url: ${IELTS_DB_URL:jdbc:postgresql://localhost:5432/ielts_java_db}
+    url: ${IELTS_DB_URL:jdbc:postgresql://localhost:5432/ielts_db}
     username: ${IELTS_DB_USER:ielts}
     password: ${IELTS_DB_PASSWORD:change-me-local-only}
 

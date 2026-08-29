@@ -127,7 +127,7 @@ is marked; Task 2 then counts double towards the Writing band.
 # backend: needs a JDK 21+ and a local PostgreSQL; the Maven wrapper brings its own Maven.
 # The first command puts the sibling modules in the local repository; after that the
 # second one alone is enough.
-cd backend-java
+cd backend
 ./mvnw install -DskipTests
 ./mvnw -pl api spring-boot:run                         # http://localhost:5081
 
@@ -136,16 +136,16 @@ cd frontend/ielts-web && npm install
 VITE_API_PROXY_TARGET=http://localhost:5081 npm run dev  # http://localhost:5173
 
 # checks
-cd backend-java && ./mvnw verify
+cd backend && ./mvnw verify
 cd frontend/ielts-web && npm run lint && npm run build
 ```
 
 Configuration is environment variables, listed with their defaults in
-`backend-java/api/src/main/resources/application.yml`. The ones that matter locally:
+`backend/api/src/main/resources/application.yml`. The ones that matter locally:
 
 | Variable | Default | |
 |---|---|---|
-| `IELTS_DB_URL` | `jdbc:postgresql://localhost:5432/ielts_java_db` | |
+| `IELTS_DB_URL` | `jdbc:postgresql://localhost:5432/ielts_db` | |
 | `IELTS_DB_USER` / `IELTS_DB_PASSWORD` | `ielts` / `change-me-local-only` | |
 | `SPRING_DATA_REDIS_HOST` | unset | without it, answers are written straight through |
 | `ADMIN_JWT_SECRET_KEY` | unset | at least 32 characters, or admin login cannot issue a token |
@@ -162,12 +162,12 @@ Flyway runs the migrations on startup. Each module owns its own under
 Observability is off unless asked for: the image carries the OpenTelemetry Java agent but starts
 it disabled. Set `OTEL_JAVAAGENT_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` to turn it on.
 
-`backend-java/tests/regression-e2e.py` drives a running stack end to end — content ordering,
+`backend/tests/regression-e2e.py` drives a running stack end to end — content ordering,
 grading against known answers, the full three-skill sitting, Writing marking, media. It is not
 part of `mvn verify` because it needs a deployed stack with real content:
 
 ```bash
-python3 backend-java/tests/regression-e2e.py
+python3 backend/tests/regression-e2e.py
 ```
 
 ## Content licensing

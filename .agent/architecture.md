@@ -76,7 +76,7 @@ Builds read models from grading events, stores history and skill analysis, and g
 ### Full-Stack Docker Compose
 
 - `infra/compose/compose.yaml` is the single-command stack: `postgres` 17, `redis` 7 (AOF), `api` (Development environment so migrations/seed run on startup), and `web` (nginx serving the SPA, proxying `/api` and `/health` to the API, CSP and security headers, SPA fallback). RabbitMQ moved behind the `deps` profile.
-- The API image (`backend-java/Dockerfile`) builds with Maven and runs on a JRE, carrying the OpenTelemetry Java agent disabled by default; the container healthcheck uses a bash `/dev/tcp` probe rather than adding a HTTP client to the runtime layer.
+- The API image (`backend/Dockerfile`) builds with Maven and runs on a JRE, carrying the OpenTelemetry Java agent disabled by default; the container healthcheck uses a bash `/dev/tcp` probe rather than adding a HTTP client to the runtime layer.
 
 ### Candidate Skill Launcher
 

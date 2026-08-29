@@ -2,9 +2,9 @@ services:
   api:
     build:
       context: ../..
-      dockerfile: backend-java/Dockerfile
+      dockerfile: backend/Dockerfile
     environment:
-      IELTS_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_JAVA_DB:-ielts_java_db}
+      IELTS_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ielts_db}
       IELTS_DB_USER: ${POSTGRES_USER:-ielts}
       IELTS_DB_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
       IELTS_PORT: 8080
@@ -46,7 +46,6 @@ services:
     expose: ["5432"]
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./postgres-init.sql:/docker-entrypoint-initdb.d/01-create-database.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
       interval: 5s

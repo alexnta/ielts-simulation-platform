@@ -2,19 +2,19 @@
 # edit reuses this layer instead of re-resolving the whole tree.
 FROM maven:3.9-eclipse-temurin-25 AS deps
 WORKDIR /src
-COPY backend-java/pom.xml ./
-COPY backend-java/buildingblocks/contracts/pom.xml buildingblocks/contracts/
-COPY backend-java/buildingblocks/outbox/pom.xml buildingblocks/outbox/
-COPY backend-java/modules/catalog/pom.xml modules/catalog/
-COPY backend-java/modules/attempt/pom.xml modules/attempt/
-COPY backend-java/modules/scoring/pom.xml modules/scoring/
-COPY backend-java/modules/report/pom.xml modules/report/
-COPY backend-java/modules/admin/pom.xml modules/admin/
-COPY backend-java/api/pom.xml api/
+COPY backend/pom.xml ./
+COPY backend/buildingblocks/contracts/pom.xml buildingblocks/contracts/
+COPY backend/buildingblocks/outbox/pom.xml buildingblocks/outbox/
+COPY backend/modules/catalog/pom.xml modules/catalog/
+COPY backend/modules/attempt/pom.xml modules/attempt/
+COPY backend/modules/scoring/pom.xml modules/scoring/
+COPY backend/modules/report/pom.xml modules/report/
+COPY backend/modules/admin/pom.xml modules/admin/
+COPY backend/api/pom.xml api/
 RUN mvn -B -q dependency:go-offline -DskipTests
 
 FROM deps AS build
-COPY backend-java/ ./
+COPY backend/ ./
 RUN mvn -B -q package -DskipTests
 
 FROM eclipse-temurin:25-jre AS runtime
