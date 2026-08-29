@@ -1,0 +1,327 @@
+{
+  "id": "PORT-PARITY-CHECK-01",
+  "title": "Port Parity Check",
+  "test_type": "Academic",
+  "sections": [
+    {
+      "type": "Reading",
+      "duration_seconds": 3600,
+      "passages": [
+        {
+          "id": "pp1",
+          "passage_number": 1,
+          "title": "The Ma's & Co. <Study> of Tides – 2.50m",
+          "content": "First paragraph with an apostrophe's twist.\n\nSecond paragraph — em dash & ampersand.\n\n\n  Third paragraph trimmed.  ",
+          "image": {
+            "url": "/media/tides.png",
+            "alt": "Tide chart"
+          },
+          "question_groups": [
+            {
+              "id": "g-tfng",
+              "group_order": 1,
+              "question_type": "true-false-not-given",
+              "instructions": "Do the following statements agree?",
+              "questions": [
+                {
+                  "id": "q1",
+                  "question_order": 1,
+                  "text": "Tides are caused by the moon.",
+                  "accepted_answers": [
+                    "TRUE"
+                  ]
+                },
+                {
+                  "id": "q2",
+                  "question_order": 2,
+                  "text": "Tides never change.",
+                  "answer": "FALSE"
+                }
+              ]
+            },
+            {
+              "id": "g-mc",
+              "group_order": 2,
+              "question_type": "multiple-choice",
+              "instructions": "Choose the correct letter.",
+              "image": {
+                "url": "/media/group.png",
+                "alt": "Group figure"
+              },
+              "questions": [
+                {
+                  "id": "q3",
+                  "question_order": 3,
+                  "text": "Which is true?",
+                  "options": [
+                    {
+                      "id": "A",
+                      "label": "First"
+                    },
+                    {
+                      "label": "Second"
+                    },
+                    {
+                      "id": "C",
+                      "text": "Third"
+                    }
+                  ],
+                  "accepted_answers": [
+                    "A"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-ms",
+              "group_order": 3,
+              "question_type": "multiple-select",
+              "instructions": "Choose TWO letters.",
+              "questions": [
+                {
+                  "id": "q4",
+                  "question_order": 4,
+                  "text": "Which two?",
+                  "options": [
+                    {
+                      "id": "A",
+                      "label": "a"
+                    },
+                    {
+                      "id": "B",
+                      "label": "b"
+                    },
+                    {
+                      "id": "C",
+                      "label": "c"
+                    }
+                  ],
+                  "accepted_answers": [
+                    "C",
+                    "D"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-mh",
+              "group_order": 4,
+              "question_type": "matching-headings",
+              "instructions": "Choose the correct heading.",
+              "word_bank": [
+                "i. Coastal erosion",
+                "ii) Tidal power",
+                "3. Plain entry",
+                "no prefix here"
+              ],
+              "questions": [
+                {
+                  "id": "q5",
+                  "question_order": 5,
+                  "accepted_answers": [
+                    "i"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-mi",
+              "group_order": 5,
+              "question_type": "matching-information",
+              "instructions": "Match the information.",
+              "questions": [
+                {
+                  "id": "q6",
+                  "question_order": 6,
+                  "text": "Which paragraph?",
+                  "matching_pairs": [
+                    {
+                      "left": "x",
+                      "right": "Paragraph A"
+                    },
+                    {
+                      "left": "y",
+                      "right": ""
+                    }
+                  ],
+                  "accepted_answers": [
+                    "Paragraph A"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-sa",
+              "group_order": 6,
+              "question_type": "short-answer",
+              "instructions": "Answer in no more than two words.",
+              "questions": [
+                {
+                  "id": "q7",
+                  "question_order": 7,
+                  "text": "What rises?",
+                  "completion_gaps": [
+                    {
+                      "id": "gapA",
+                      "gap_text": "the ____"
+                    }
+                  ],
+                  "accepted_answers": [
+                    "water",
+                    "Water",
+                    "sea"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-tc",
+              "group_order": 7,
+              "question_type": "table-completion",
+              "instructions": "Complete the table.",
+              "questions": [
+                {
+                  "id": "r1",
+                  "question_order": 8,
+                  "completion_gaps": [
+                    {
+                      "id": "c1",
+                      "gap_text": "Year",
+                      "answer": "1901"
+                    },
+                    {
+                      "gap_text": "no answer here"
+                    }
+                  ]
+                },
+                {
+                  "id": "r2",
+                  "question_order": 9,
+                  "completion_gaps": [
+                    {
+                      "gap_text": "Depth",
+                      "answer": "12m"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-sc",
+              "group_order": 8,
+              "question_type": "summary-completion",
+              "instructions": "Complete the summary.",
+              "word_bank": [
+                "alpha",
+                "beta"
+              ],
+              "questions": [
+                {
+                  "id": "t0",
+                  "question_order": 10,
+                  "text": "Template with {{gap1}} and {{gap2}}."
+                },
+                {
+                  "id": "s1",
+                  "question_order": 11,
+                  "answer": "alpha"
+                },
+                {
+                  "id": "s2",
+                  "question_order": 12,
+                  "answer": "beta"
+                }
+              ]
+            },
+            {
+              "id": "g-mse",
+              "group_order": 9,
+              "question_type": "matching-sentence-endings",
+              "instructions": "Complete each sentence.",
+              "questions": [
+                {
+                  "id": "q13",
+                  "question_order": 13,
+                  "accepted_answers": [
+                    "B"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "g-ynng",
+              "group_order": 10,
+              "question_type": "yes-no-not-given",
+              "instructions": "Do the following agree with the writer?",
+              "questions": [
+                {
+                  "id": "q14",
+                  "question_order": 14,
+                  "text": "The writer agrees.",
+                  "accepted_answers": [
+                    "YES"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "Listening",
+      "duration_seconds": 1800,
+      "parts": [
+        {
+          "id": "lp1",
+          "part_number": 1,
+          "title": "Part 1",
+          "audio": {
+            "url": "/media/p1.mp3",
+            "allowSeek": false
+          },
+          "question_groups": [
+            {
+              "id": "g-l1",
+              "group_order": 1,
+              "question_type": "short-answer",
+              "instructions": "Complete the form.",
+              "image": {
+                "url": "/media/map.png",
+                "alt": "Map"
+              },
+              "questions": [
+                {
+                  "id": "lq1",
+                  "question_order": 1,
+                  "text": "Name?",
+                  "accepted_answers": [
+                    "Smith"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "Writing",
+      "duration_seconds": 3600,
+      "tasks": [
+        {
+          "task": 1,
+          "minimum_words": 150,
+          "prompt": "Describe the chart.",
+          "image": {
+            "url": "/media/chart.png",
+            "alt": "Bar chart"
+          }
+        },
+        {
+          "prompt": "Discuss both views."
+        }
+      ]
+    }
+  ]
+}

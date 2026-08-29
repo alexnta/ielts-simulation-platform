@@ -1,12 +1,15 @@
 package com.ielts.catalog;
 
 import com.ielts.catalog.infrastructure.CatalogAdminService;
+import com.ielts.catalog.infrastructure.CatalogImportService;
+import com.ielts.catalog.infrastructure.CatalogImportService.CatalogImportResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdate;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdateResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminDeleteResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminExamSummary;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPublishResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -40,9 +43,58 @@ public class CatalogAdminController {
     }
 
     private final CatalogAdminService catalog;
+    private final CatalogImportService importer;
 
-    public CatalogAdminController(CatalogAdminService catalog) {
+    public CatalogAdminController(CatalogAdminService catalog, CatalogImportService importer) {
         this.catalog = catalog;
+        this.importer = importer;
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PostMapping("/api/admin/catalog/imports")
+    public ResponseEntity<?> importSource(@RequestBody JsonNode body) {
+        String sourceJson = readImportSource(body);
+        if (sourceJson == null) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("Body must contain 'source' (object) or 'sourceJson' (string)."));
+        }
+
+        try {
+            CatalogImportResult result = importer.importSource(
+                    readOptionalString(body, "examCode"), readOptionalString(body, "examName"), sourceJson);
+            return "Imported".equals(result.outcome())
+                    ? ResponseEntity
+                            .created(URI.create("/api/admin/catalog/exams/" + result.examId()
+                                    + "/versions/" + result.examVersionId()))
+                            .body(result)
+                    : ResponseEntity.ok(result);
+        } catch (IllegalStateException | IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(new ErrorResponse(exception.getMessage()));
+        }
+    }
+
+    private static String readImportSource(JsonNode body) {
+        if (body == null) {
+            return null;
+        }
+
+        JsonNode source = body.get("source");
+        if (source != null && source.isObject()) {
+            return source.toString();
+        }
+
+        JsonNode sourceJson = body.get("sourceJson");
+        if (sourceJson != null && sourceJson.isString()) {
+            String value = sourceJson.stringValue();
+            return value.isBlank() ? null : value;
+        }
+
+        return null;
+    }
+
+    private static String readOptionalString(JsonNode body, String propertyName) {
+        JsonNode value = body == null ? null : body.get(propertyName);
+        return value != null && value.isString() ? value.stringValue() : null;
     }
 
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
