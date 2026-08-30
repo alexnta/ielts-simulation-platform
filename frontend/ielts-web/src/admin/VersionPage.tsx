@@ -119,6 +119,15 @@ export function VersionPage() {
         </div>
       </div>
       {details.status === 'Draft' && role !== 'Admin' && <p className="admin-hint" role="note">Only Admins can publish an exam. You can import exams and edit answer keys as an Editor.</p>}
+      {details.status === 'Draft' && (
+        <p className="admin-hint" role="note">
+          Separate alternatives with <code>;</code>. You do not need to list a leading
+          &ldquo;the/a/an&rdquo;, a hyphen written as a space, a curly apostrophe, or the American
+          spelling of a British one — the marker accepts those already. Everything else
+          a candidate could legitimately write does have to be listed: a synonym, a
+          different word order, a number written out.
+        </p>
+      )}
       {message && <p className="admin-success" role="status">{message}</p>}
       {publishErrors.length > 0 && (
         <div className="admin-error" role="alert">

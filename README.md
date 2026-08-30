@@ -81,6 +81,25 @@ untouched until you publish the new one in its place. Candidates always sit the 
 version. Re-importing an unchanged file is reported as a duplicate rather than stacking versions
 that say the same thing.
 
+### What the marker already accepts
+
+Answer keys hold the answer, not every way of writing it. Marking ignores case and
+spacing, and treats these as the same answer, so they do **not** need listing:
+
+- a leading **the / a / an** — what the brackets in a printed Cambridge key mean
+- a **hyphen** written as a space or run together: `orang-utan`, `orang utan`, `orangutan`
+- a **curly apostrophe**, which is what most keyboards produce
+- a **trailing full stop**
+- the **American spelling** of a British one, from a fixed list — `harbour/harbor`,
+  `centre/center`, `organisation/organization`, `travelled/traveled` and about sixty more
+
+Everything else still has to be listed, separated by `;`: a synonym, a different word
+order, a number written out. And these deliberately stay **wrong**, because they are wrong
+in the real test — a spelling mistake, a singular where the key is plural, extra words.
+
+The rules are versioned (`AnswerEquivalence.VERSION`) and the reasoning, including what
+was deliberately left out, is in `.agent/architecture.md`.
+
 A source carries either a top-level `passages` array (Reading only) or a `sections` array:
 
 ```jsonc

@@ -18,10 +18,15 @@ import tools.jackson.databind.ObjectMapper;
  * Marks the objective sections against schema V1 answer keys
  * ({@code { schemaVersion, acceptedAnswers }}).
  *
- * <p>Comparison is forgiving in the ways a paper marker is: leading and trailing
- * space, internal double spaces and letter case are ignored. It is not forgiving
- * about anything else — spelling included — and alternates must be listed
- * explicitly in the key.
+ * <p>Comparison is forgiving in the ways a paper marker is, and no further.
+ * Space and letter case are ignored here; {@link AnswerEquivalence} then decides
+ * whether two written answers are the same answer — an optional leading article,
+ * a hyphen written as a space, a British spelling against an American one. A
+ * spelling mistake is still a spelling mistake, a singular is not a plural, and
+ * anything outside those rules still has to be listed in the key.
+ *
+ * <p>Option-based answers are compared exactly. A multiple-select answer is a set
+ * of option ids, not English, and there is nothing about "B" to be equivalent to.
  */
 public final class ObjectiveGrader {
 
@@ -115,7 +120,7 @@ public final class ObjectiveGrader {
 
         String normalized = normalize(answer.stringValue());
         for (JsonNode candidate : acceptedAnswers) {
-            if (candidate.isString() && normalize(candidate.stringValue()).equals(normalized)) {
+            if (candidate.isString() && AnswerEquivalence.matches(normalized, normalize(candidate.stringValue()))) {
                 return true;
             }
         }

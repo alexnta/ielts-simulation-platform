@@ -35,7 +35,8 @@
 - PLAT-013/PLAT-015 (MassTransit/Protobuf) remain reserved for module extraction per AGENTS.md.
 - The Listening audio asset is a 90-second silence placeholder; real recordings must replace it before any Listening release.
 - The SPA test suite covers the exam clock, the word count and the answer inputs. It does not cover the autosave/replay path, the workspaces, or the admin console; those are still only checked by hand.
-- Answer normalization is trim, whitespace collapse and case only. Every accepted variant — articles, `1930s` versus `1930's`, numbers as words — has to be listed in the answer key by hand, and a missing one marks a right answer wrong.
+- Answer equivalence V1 covers optional leading articles, hyphen/space, typographic punctuation and a fixed British/American list. It does **not** cover synonyms, word order, or numbers written out; those still have to be listed in the key by hand, and a missing one still marks a right answer wrong. The admin key editor now says which is which.
+- `AnswerEquivalence.VERSION` is not carried in `GradedAttemptResultV1`, so a stored result does not record which rules produced it. Adding it is an event and read-model schema change and needs its own decision.
 - Two behaviours that a Java port gets wrong by default and that are now pinned by tests: Spring Data turns `save` into a merge for an entity with an assigned id (silently overwriting another exam's rows on an id collision), and `@Transactional` does nothing when the method is called from another method of the same bean (releasing the `FOR UPDATE` row lock immediately). Both were found by comparison against the .NET host, not by reading the code.
 - Four .NET behaviours the code still reproduces because stored hashes and ids depend on them: unsigned Guid ordering, `Utf8JsonWriter`'s escape set, mixed-endian `Guid.ToByteArray`, and decimal division keeping the minimal scale. All are pinned by test and explained in `docs/dotnet-compatibility.md`; the .NET host is gone, so those tests are the only thing holding the line.
 
@@ -93,9 +94,8 @@ nginx and Caddy configurations were validated against their real images.
    `~/ielts-content/media/cam16`); Test 1 is the worked example to copy.
 2. Redeploy the production stack so the hardening is actually live, and check afterwards that a
    test left to run out of time comes back marked.
-3. Widen answer normalization, or accept that every variant must be listed by hand. As it stands
-   a missing alternate marks a right answer wrong, which is the remaining way a candidate loses a
-   mark they earned.
+3. Carry the answer-equivalence version in the graded result, so a score records the rules that
+   produced it. It is an event and read-model schema change, hence a decision of its own.
 4. Resolve the Cambridge licensing question in `docs/content-attribution.md` before this
    deployment is shown to anyone beyond the class.
 5. Extend the SPA suite past the clock and the inputs: the autosave and IndexedDB replay path is

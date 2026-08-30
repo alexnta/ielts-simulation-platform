@@ -195,6 +195,28 @@ Local mutations with higher sequence may be replayed only while the server attem
 - `Ielts.Catalog` exposes `ICatalogAnswerKeyProvider` (server-only answer-key projection) for Scoring; answer keys never enter any candidate-facing response.
 - `Ielts.Report` builds its read model from `AttemptGraded` events only. PDF generation is a queue table drained by a `FOR UPDATE SKIP LOCKED` worker; the PDF itself is written by a dependency-free writer (base-14 fonts, no HTML injection surface).
 
+### Answer Equivalence V1 (decision, 2026-08-30)
+
+Changing answer normalization is a review trigger in `constraints.md`, so this records the decision.
+
+**The problem, measured.** A printed Cambridge key marks optional words with brackets — `(the) harbour`, `(a) doctor` — and alternatives with a slash. Neither convention survives being flattened into a JSON string, and the loaded content shows the result: of 446 written-answer questions currently published, **430 carry exactly one accepted answer**, and none of the 473 accepted strings contains a bracket or a slash. The one hand-listed example — `harbour, the harbour, harbor, the harbor` — is exactly the work this was leaving to editors. A candidate who wrote "the harbour" against a key of "harbour" lost a mark they had earned, and nothing in the platform would ever have shown that it happened.
+
+**The decision.** `AnswerEquivalence` (scoring domain, `VERSION = 1`) generates the variants of a written answer, and two answers match when their variant sets intersect — on both sides, so a key need not have anticipated which way round the candidate would write it. Version 1:
+
+1. Typographic punctuation folds to ASCII. A curly apostrophe is the same character as a straight one; which one arrives depends on the keyboard.
+2. Surrounding punctuation is dropped, so a trailing full stop is not an error.
+3. A leading `the`, `a` or `an` is optional — what the brackets in a printed key mean. Never to nothing: an answer that is itself an article stays itself, or every blank answer would be correct.
+4. A hyphen may be a hyphen, a space, or nothing: `orang-utan`, `orang utan`, `orangutan`.
+5. British and American spellings of one word are one answer, **from a fixed list rather than a rule**. A blanket `-ise`→`-ize` would accept "surprize", "exercize" and "promize", which are misspellings and should cost the mark.
+
+**What deliberately still costs a mark**, because being lenient is its own failure — a band easier to reach than the real one is not a practice estimate of anything: spelling mistakes, singular against plural, a synonym, extra words, a different word order, and any dialect pair not on the list. Those still have to be listed in the key, and the admin key editor now says so.
+
+Multiple-select is unaffected: those answers are option ids, not English, and there is nothing about "B" to be equivalent to.
+
+**Scope of effect.** Grading is idempotent per event, so attempts already graded keep the result they were shown; the rules apply to everything graded from here. Re-grading historical attempts would move scores candidates have already seen and is a deliberate operation, not a side effect of deploying this.
+
+**Not done, and why.** The version is not yet carried in `GradedAttemptResultV1`, because that is an event and read-model schema change and `constraints.md` requires a decision of its own. Until it is, a stored result does not say which rules produced it.
+
 ### Provisional Band Conversion
 
 `BandConversionTable.V1` maps the fraction of correct objective answers to bands (2.5–9.0). It is flagged `IsProvisional` everywhere it is exposed, a minimum band floor applies to any correct answer, and Writing-only attempts get no band because Essay questions are `PendingManual`. No UI or API copy may claim official IELTS equivalence.
