@@ -111,9 +111,16 @@ back marked and recorded as Expired rather than pretending it was submitted.
    checked file by file on 2026-08-30:
    - audio for all four tests, sixteen parts, in `~/ielts-content/media/cam16` — present;
    - the audioscripts for all four, in `ocr-cam16/cam16-tail.txt` — present;
-   - the Listening answer keys for all four, on pages 122/124/126/128 of the same file — present;
+   - the Listening answer keys on pages 122/124/126/128 — **half usable**. The two-column key
+     layout collapsed in OCR: word answers survive intact, letter answers do not. Verified by
+     comparing page 122 against Test 1, which is built and therefore known: Part 1 came back
+     `egg, tower, car, animals, bridge, movie/film, decorate, Wednesdays, Fradstone, parking`,
+     exactly right, while Part 2 came back `>-WNAONOTADW?FSO` against a true key of
+     `C A B C H C G B I A`. So roughly half of each test's key — the multiple-choice and
+     matching halves — is unrecoverable from what is on disk;
    - the Listening **question papers**: Test 1 only, in `ocr-cam16/cam16-listening.txt`.
-   There is no Cambridge 16 PDF left on disk to OCR the missing pages from. Tests 2-4 cannot be
+   Pages 8-32 and 98-143 were OCR'd; **pages 33-97 never were**, and that is exactly where Tests
+   2, 3 and 4 live. There is no Cambridge 16 PDF left on disk to take them from. Tests 2-4 cannot be
    built without inventing the questions, which would put material in front of candidates that is
    not the Cambridge paper it claims to be. Either re-OCR the question pages from the book, or
    build from `ocr-cam20`, which does carry two Listening question papers — though no Listening
