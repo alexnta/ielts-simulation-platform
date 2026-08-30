@@ -246,9 +246,6 @@ input {
   box-shadow: 0 2px 8px rgb(32 37 43 / 6%);
 }
 
-.exam-list-item.unavailable {
-  border-left-color: #929aa2;
-}
 
 .exam-number {
   font-family: Georgia, serif;
@@ -276,11 +273,6 @@ input {
   gap: 5px;
 }
 
-.availability-note {
-  margin: 8px 0 0;
-  color: #6b737c;
-  font-size: 0.84rem;
-}
 
 .start-button {
   min-width: 138px;

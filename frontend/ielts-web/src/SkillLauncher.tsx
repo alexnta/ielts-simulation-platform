@@ -22,6 +22,22 @@ const skillIcons: Record<LauncherMode, typeof Headphones> = {
 
 const fullTestOrder: Skill[] = ['Listening', 'Reading', 'Writing']
 
+/**
+ * Whether this tab can start this paper.
+ *
+ * Every exam used to be listed under every skill, greyed out with "This exam
+ * has no Reading section". With one exam that was a hint; with seventeen it was
+ * fifteen dead cards above the two real ones on the Listening tab, and a
+ * candidate scrolling for the test they came to sit. A tab now lists what it can
+ * start, and says so plainly when that is nothing.
+ */
+function canSit(exam: ExamSummary, mode: LauncherMode): boolean {
+  const available = exam.sections.map((section) => section.type)
+  return mode === 'Full'
+    ? fullTestOrder.filter((skill) => available.includes(skill)).length >= 2
+    : available.includes(mode)
+}
+
 type Props = {
   exams: ExamSummary[]
   candidateName: string
@@ -43,6 +59,7 @@ export function SkillLauncher({
   const selected = skills.find((skill) => skill.name === selectedSkill) ?? skills[1]
   const SelectedIcon = skillIcons[selectedSkill]
   const isFull = selectedSkill === 'Full'
+  const startable = exams.filter((exam) => canSit(exam, selectedSkill))
 
   return (
     <main className="library-shell">
@@ -105,9 +122,11 @@ export function SkillLauncher({
           </div>
         </div>
 
-        {exams.length === 0
-          ? <div className="empty-library">No published practice exam is available.</div>
-          : exams.map((exam, index) => (
+        {startable.length === 0
+          ? <div className="empty-library">{exams.length === 0
+              ? 'No published practice exam is available.'
+              : `No published exam has a ${isFull ? 'full' : selected.label} section yet.`}</div>
+          : startable.map((exam, index) => (
               <ExamCard
                 key={exam.examVersionId}
                 exam={exam}
@@ -134,55 +153,48 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
   onStart: (exam: ExamSummary, skill: Skill) => void
   onStartFullTest: (exam: ExamSummary, sections: Skill[]) => void
 }) {
+  // Only a paper this tab can start is rendered, so there is no unavailable
+  // state left to draw: canSit decided that before the list was built.
   const available = exam.sections.map((section) => section.type)
-  const fullSections = fullTestOrder.filter((skill) => available.includes(skill))
 
   if (mode === 'Full') {
+    const fullSections = fullTestOrder.filter((skill) => available.includes(skill))
     const totalMinutes = exam.sections
       .filter((section) => fullSections.includes(section.type as Skill))
       .reduce((sum, section) => sum + section.durationSeconds, 0) / 60
-    const canRun = fullSections.length >= 2
     return (
-      <article className={`exam-list-item${canRun ? '' : ' unavailable'}`}>
+      <article className="exam-list-item">
         <div className="exam-number" aria-hidden="true">{String(index).padStart(2, '0')}</div>
         <div className="exam-copy">
           <p className="exam-type">IELTS Academic — full test</p>
           <h3>{exam.name}</h3>
-          {canRun ? (
-            <div className="exam-metadata">
-              <span><Clock3 size={16} aria-hidden="true" />{Math.round(totalMinutes)} minutes total</span>
-              <span>{fullSections.join(' → ')}</span>
-            </div>
-          ) : <p className="availability-note">This exam does not have enough sections for a full test.</p>}
+          <div className="exam-metadata">
+            <span><Clock3 size={16} aria-hidden="true" />{Math.round(totalMinutes)} minutes total</span>
+            <span>{fullSections.join(' → ')}</span>
+          </div>
         </div>
-        <button className="start-button" disabled={!canRun || busy} onClick={() => onStartFullTest(exam, fullSections)}>
+        <button className="start-button" disabled={busy} onClick={() => onStartFullTest(exam, fullSections)}>
           {busy ? 'Preparing...' : 'Start full test'}
         </button>
       </article>
     )
   }
 
-  const section = exam.sections.find((item) => item.type === mode)
-  // The full-test branch has already returned, so this is a single skill and the
-  // section being present is the whole condition. It used to name the three
-  // skills explicitly, which is what kept Speaking unstartable once it existed.
-  const runnable = Boolean(section)
+  const section = exam.sections.find((item) => item.type === mode)!
   return (
-    <article className={`exam-list-item${runnable ? '' : ' unavailable'}`}>
+    <article className="exam-list-item">
       <div className="exam-number" aria-hidden="true">{String(index).padStart(2, '0')}</div>
       <div className="exam-copy">
         <p className="exam-type">IELTS Academic</p>
         <h3>{exam.name}</h3>
-        {section ? (
-          <div className="exam-metadata">
-            <span><Clock3 size={16} aria-hidden="true" />{Math.round(section.durationSeconds / 60)} minutes</span>
-            <span>{section.partCount} {section.partCount === 1 ? 'part' : 'parts'}</span>
-            <span>{section.questionCount} {section.questionCount === 1 ? 'question' : 'questions'}</span>
-          </div>
-        ) : <p className="availability-note">This exam has no {mode} section.</p>}
+        <div className="exam-metadata">
+          <span><Clock3 size={16} aria-hidden="true" />{Math.round(section.durationSeconds / 60)} minutes</span>
+          <span>{section.partCount} {section.partCount === 1 ? 'part' : 'parts'}</span>
+          <span>{section.questionCount} {section.questionCount === 1 ? 'question' : 'questions'}</span>
+        </div>
       </div>
-      <button className="start-button" disabled={!runnable || busy} onClick={() => onStart(exam, mode as Skill)}>
-        {busy ? 'Preparing...' : runnable ? `Start ${mode}` : 'Not available'}
+      <button className="start-button" disabled={busy} onClick={() => onStart(exam, mode as Skill)}>
+        {busy ? 'Preparing...' : `Start ${mode}`}
       </button>
     </article>
   )
