@@ -5,12 +5,14 @@ import java.util.Optional;
 
 /**
  * Persisted as the integer the .NET enum used, so the value in the column keeps
- * its meaning across the port: Admin = 1, Editor = 2.
+ * its meaning across the port: Admin = 1, Editor = 2. Teacher = 3 was added
+ * after the port and continues the sequence.
  */
 public enum AdminRole {
 
     ADMIN(1, "Admin"),
-    EDITOR(2, "Editor");
+    EDITOR(2, "Editor"),
+    TEACHER(3, "Teacher");
 
     private final int dbValue;
     private final String displayName;
@@ -46,6 +48,7 @@ public enum AdminRole {
         return switch (value.trim().toLowerCase(Locale.ROOT)) {
             case "admin" -> Optional.of(ADMIN);
             case "editor" -> Optional.of(EDITOR);
+            case "teacher" -> Optional.of(TEACHER);
             default -> Optional.empty();
         };
     }

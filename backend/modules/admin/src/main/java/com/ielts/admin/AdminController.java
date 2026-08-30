@@ -125,7 +125,8 @@ public class AdminController {
 
         Optional<AdminRole> role = AdminRole.tryParse(request.role());
         if (role.isEmpty()) {
-            return ResponseEntity.badRequest().body(new ErrorResponse("Role must be 'Admin' or 'Editor'."));
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("Role must be 'Admin', 'Editor' or 'Teacher'."));
         }
 
         AdminUserResult result = users.create(request.email(), request.password(), role.get());

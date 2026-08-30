@@ -16,6 +16,7 @@ COPY backend/modules/scoring/pom.xml modules/scoring/
 COPY backend/modules/report/pom.xml modules/report/
 COPY backend/modules/admin/pom.xml modules/admin/
 COPY backend/modules/candidate/pom.xml modules/candidate/
+COPY backend/modules/classroom/pom.xml modules/classroom/
 COPY backend/api/pom.xml api/
 RUN mvn -B -q dependency:go-offline -DskipTests
 

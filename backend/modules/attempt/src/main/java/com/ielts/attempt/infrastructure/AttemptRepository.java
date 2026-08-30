@@ -2,6 +2,7 @@ package com.ielts.attempt.infrastructure;
 
 import com.ielts.attempt.domain.Attempt;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -20,6 +21,15 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     Optional<Attempt> findByIdForUpdate(@Param("id") UUID id);
 
     List<Attempt> findByCandidateIdOrderByCreatedAtDesc(UUID candidateId);
+
+    /**
+     * What these candidates have sat, of these papers. Drives a class register,
+     * which asks the question from the other end than a marking queue does:
+     * these people and these versions, rather than this submission and whose it
+     * is.
+     */
+    List<Attempt> findByCandidateIdInAndExamVersionIdIn(
+            Collection<UUID> candidateIds, Collection<UUID> examVersionIds);
 
     /**
      * Attempts whose deadline has passed but which have no submission yet, so

@@ -12,6 +12,14 @@ public final class AdminPolicies {
     /** Grants catalog editing (import, answer keys) to Admin and Editor roles. */
     public static final String EDITOR = "Editor";
 
+    /**
+     * Runs classes: creates them, assigns papers to them, and sees the results
+     * of the students in them — their students, not everybody's. Deliberately
+     * not a rename of Admin: somebody still has to create these accounts and
+     * publish the material shared between classes.
+     */
+    public static final String TEACHER = "Teacher";
+
     private AdminPolicies() {
     }
 }

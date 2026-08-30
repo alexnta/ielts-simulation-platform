@@ -112,6 +112,28 @@ public class AttemptReport implements Persistable<UUID> {
         return id;
     }
 
+    /**
+     * The headline figures, for a listing that shows many reports at once - a
+     * class register, rather than one candidate's own result page, which is
+     * rendered from {@code resultJson}. Deliberately not the per-question
+     * outcomes: those belong to the person who sat the paper.
+     */
+    public BigDecimal getBand() {
+        return band;
+    }
+
+    public boolean isBandProvisional() {
+        return bandProvisional;
+    }
+
+    public int getCorrectCount() {
+        return correctCount;
+    }
+
+    public int getObjectiveQuestionCount() {
+        return objectiveQuestionCount;
+    }
+
     public OffsetDateTime getGradedAtUtc() {
         return gradedAtUtc;
     }
