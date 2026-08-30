@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
 import { READING, SEED_EXAM_NAME } from './seed-exam'
 
 /**
@@ -32,8 +32,8 @@ test('a refresh mid-paper keeps the answers and the clock', async ({ page }) => 
   expect(afterReload).toBeGreaterThan(started - 120)
 })
 
-async function remainingSeconds(timer: ReturnType<typeof Object>): Promise<number> {
-  const text = await (timer as { textContent(): Promise<string | null> }).textContent()
+async function remainingSeconds(timer: Locator): Promise<number> {
+  const text = await timer.textContent()
   const [, minutes, seconds] = /(\d+):(\d+)/.exec(text ?? '') ?? []
   return Number(minutes) * 60 + Number(seconds)
 }

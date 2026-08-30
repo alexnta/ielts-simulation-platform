@@ -65,6 +65,12 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
+      # Playwright strips the types without checking them, so a spec that does
+      # not compile still runs and fails in a browser for a reason that has
+      # nothing to do with the product.
+      - name: Typecheck the specs
+        working-directory: tests/e2e
+        run: npm run typecheck
       - name: Sit a paper in a browser
         working-directory: tests/e2e
         run: npm test

@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    // process.env is the only Node API here, for the base URL and the staff
+    // credentials.
+    "types": ["node"]
+  },
+  "include": ["specs/**/*.ts", "playwright.config.ts"]
+}
