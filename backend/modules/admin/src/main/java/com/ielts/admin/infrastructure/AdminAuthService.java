@@ -38,6 +38,11 @@ public class AdminAuthService {
         }
 
         AdminUser user = found.get();
+        // Staff hashes are the oldest in the database - some were written by the
+        // .NET host - so this is where they stop being 100,000-iteration hashes.
+        if (PasswordHasher.needsRehash(user.getPasswordHash())) {
+            user.upgradePasswordHash(PasswordHasher.hash(password));
+        }
         user.recordLogin(OffsetDateTime.now(ZoneOffset.UTC));
         users.save(user);
 

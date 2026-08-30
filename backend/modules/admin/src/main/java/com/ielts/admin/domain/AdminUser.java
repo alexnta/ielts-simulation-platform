@@ -99,6 +99,17 @@ public class AdminUser {
      * Replaces the password hash and bumps the token version so previously issued
      * JWTs are rejected immediately instead of waiting for expiry.
      */
+    /**
+     * Replaces the stored hash with an equivalent one at the current cost, after
+     * the password itself has been verified unchanged. The token version is
+     * deliberately left alone: nothing about the credential changed, so signing
+     * every device out would be punishing the account for the platform's own
+     * upgrade.
+     */
+    public void upgradePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.tokenVersion++;

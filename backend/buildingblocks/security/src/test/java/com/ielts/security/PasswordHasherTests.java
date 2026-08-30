@@ -52,7 +52,32 @@ class PasswordHasherTests {
         String[] parts = PasswordHasher.hash("another-password-x").split("\\.");
         org.junit.jupiter.api.Assertions.assertEquals(4, parts.length);
         org.junit.jupiter.api.Assertions.assertEquals("v1", parts[0]);
-        org.junit.jupiter.api.Assertions.assertEquals("100000", parts[1]);
+        org.junit.jupiter.api.Assertions.assertEquals("600000", parts[1]);
+    }
+
+    @Test
+    @DisplayName("still verifies the old cost, and asks for it to be replaced")
+    void marksTheOldCostForRehash() {
+        // The .NET-era hash opens the account and is then upgraded on the way past.
+        assertTrue(PasswordHasher.verify(HASH_FROM_DOTNET, PASSWORD_FOR_DOTNET_HASH));
+        assertTrue(PasswordHasher.needsRehash(HASH_FROM_DOTNET));
+    }
+
+    @Test
+    @DisplayName("does not ask for a rehash of what it just wrote")
+    void leavesCurrentHashesAlone() {
+        assertFalse(PasswordHasher.needsRehash(PasswordHasher.hash("a-current-password")));
+    }
+
+    @Test
+    @DisplayName("treats a hash it cannot read as one to replace")
+    void marksUnreadableHashesForRehash() {
+        assertTrue(PasswordHasher.needsRehash("v2.600000.aaaa.bbbb"));
+        assertTrue(PasswordHasher.needsRehash("v1.notanumber.aaaa.bbbb"));
+        assertTrue(PasswordHasher.needsRehash("$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA"));
+        // Nothing to replace: an account with no password signs in through Google.
+        assertFalse(PasswordHasher.needsRehash(null));
+        assertFalse(PasswordHasher.needsRehash(""));
     }
 
     @Test

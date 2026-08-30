@@ -20,7 +20,16 @@ public final class PasswordHasher {
 
     private static final int SALT_SIZE_BYTES = 16;
     private static final int KEY_SIZE_BYTES = 32;
-    private static final int DEFAULT_ITERATIONS = 100_000;
+    /**
+     * OWASP's current floor for PBKDF2-HMAC-SHA256. The 100,000 this started on
+     * is what the .NET host wrote and is now only a number read back out of old
+     * hashes - {@link #verify} takes the count from the stored value, so those
+     * still open, and {@link #needsRehash} is how they get replaced.
+     *
+     * <p>Measured at roughly a quarter of a second per verification, which is
+     * the point: it is paid once at sign-in, and sign-in is rate limited.
+     */
+    private static final int DEFAULT_ITERATIONS = 600_000;
     private static final String VERSION_PREFIX = "v1";
     private static final String ALGORITHM = "PBKDF2WithHmacSHA256";
 
@@ -44,6 +53,33 @@ public final class PasswordHasher {
 
         Base64.Encoder encoder = Base64.getEncoder();
         return VERSION_PREFIX + "." + iterations + "." + encoder.encodeToString(salt) + "." + encoder.encodeToString(key);
+    }
+
+    /**
+     * Whether {@code storedHash} was made to a weaker setting than the one this
+     * class writes now. A caller that has just verified a password - and so is
+     * holding the plaintext for the only moment it legitimately can - should
+     * re-hash and store it, which upgrades accounts as their owners sign in
+     * instead of at some flag day that never comes.
+     *
+     * <p>An unparseable or foreign hash returns true: whatever it is, it is not
+     * what this class would write.
+     */
+    public static boolean needsRehash(String storedHash) {
+        if (storedHash == null || storedHash.isBlank()) {
+            return false;
+        }
+
+        String[] parts = storedHash.split("\\.");
+        if (parts.length != 4 || !VERSION_PREFIX.equals(parts[0])) {
+            return true;
+        }
+
+        try {
+            return Integer.parseInt(parts[1]) < DEFAULT_ITERATIONS;
+        } catch (NumberFormatException ex) {
+            return true;
+        }
     }
 
     public static boolean verify(String storedHash, String password) {

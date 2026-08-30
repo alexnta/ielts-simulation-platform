@@ -2,6 +2,7 @@ package com.ielts.api.candidate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ielts.security.PasswordHasher;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -62,6 +64,9 @@ class CandidateAccountPostgreSqlIntegrationTests {
 
     @Autowired
     private TestRestTemplate rest;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Test
     @DisplayName("registers, signs in, and answers for the account that signed in")
@@ -388,6 +393,29 @@ class CandidateAccountPostgreSqlIntegrationTests {
                         "examVersionId", VERSION_ID.toString(),
                         "sectionType", "Reading"), bearer(token)), JsonNode.class).getBody();
         return UUID.fromString(created.get("attemptId").stringValue());
+    }
+
+    @Test
+    @DisplayName("re-hashes a password stored at the old cost when its owner signs in")
+    void upgradesLegacyHashOnSignIn() {
+        String email = unique("legacy");
+        register(email, "Legacy Candidate", "candidate-password-1");
+
+        // Put the account back the way the .NET host would have left it.
+        String legacyHash = PasswordHasher.hash("candidate-password-1", 100_000);
+        jdbc.update("UPDATE candidate.candidates SET password_hash = ? WHERE email = ?",
+                legacyHash, email.toUpperCase(Locale.ROOT));
+
+        assertThat(signIn(email, "candidate-password-1")).isNotBlank();
+
+        String stored = jdbc.queryForObject(
+                "SELECT password_hash FROM candidate.candidates WHERE email = ?",
+                String.class, email.toUpperCase(Locale.ROOT));
+        assertThat(stored).isNotEqualTo(legacyHash).startsWith("v1.600000.");
+
+        // Upgrading is not a password change: the same password still opens the
+        // account, and nothing already signed in was signed out to do it.
+        assertThat(signIn(email, "candidate-password-1")).isNotBlank();
     }
 
     @Test
