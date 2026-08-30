@@ -3,22 +3,33 @@
 ## Current State
 
 - Memory layer: initialized and current.
-- Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
+- Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, Admin, Candidate and Classroom modules are implemented; SPA covers Listening, Reading, Writing, Speaking, post-submit results, classes, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
-- Current phase: Phase 6 (full skill coverage) complete; Phase 5 hardening still has REL-003/005/007/008 open.
+- Current phase: Phase 6 (full skill coverage) complete. Phase 5 hardening has REL-005/007/008 open; REL-003 now has a k6 harness and is IN_PROGRESS rather than TODO. Classroom is `CLASS-001` to `CLASS-005` done, `CLASS-006` deliberately not started.
 - Latest (2026-08-30, second pass): password reset by email, a second Listening test from the CC BY 4.0 dataset, Speaking as a practice section with two published sets, and a generated `infra/compose/.env.prod` awaiting three operator values. The Cambridge licensing question is settled as personal, non-commercial use.
-- Current sprint (2026-08-30): five pieces of work landed in one pass — the marking queue's context, the score on its own page, Google sign-in, the marking screen itself (descriptors, per-criterion comments, notes on the essay), and exam editing with media upload. See the 2026-08-30 sections of the checklist. Next are real Listening content beyond Cambridge 16 Test 1, load testing, and dashboards.
+- Latest (2026-08-30, first pass): five pieces of work in one go — the marking queue's context, the score on its own page, Google sign-in, the marking screen itself (descriptors, per-criterion comments, notes on the essay), and exam editing with media upload. See the 2026-08-30 sections of the checklist.
+- Latest (2026-08-30, third pass): a hardening pass, then Classroom. Hardening: `/actuator/health`
+  stopped reporting the API as down when no SMTP relay is configured, the OpenTelemetry agent is
+  pinned instead of taken from `latest`, the admin console is code-split out of the candidate
+  bundle (383 kB to 321 kB), nginx compresses, candidate email is stored upper-cased for matching
+  but shown as typed, and PBKDF2 went to 600,000 iterations with a silent re-hash on sign-in.
+  Three test suites that need a running stack landed under `tests/` — smoke (API), Playwright
+  (browser) and k6 (load) — with the first two in CI on every pull request.
+- Latest (2026-08-30, fourth pass): Classroom. A teacher opens a class, students join with a
+  six-character code, papers are assigned to the class, and a register shows who sat what with the
+  band. Teacher is a third staff role. Staff-sees-everything is now relational for that role and
+  unchanged for Admin and Editor.
 - Last updated: 2026-08-30.
 
 ## Confirmed Baseline
 
-- Backend is Spring Boot 4.1 on Java 25, Maven multi-module; one API host, modules: Catalog, Attempt, Scoring, Report, Admin. No module declares a dependency on another.
-- Modules communicate through typed in-process contracts only: `CatalogExamSnapshotProvider`, `CatalogAnswerKeyProvider`, `AttemptAccessPolicy`, `AttemptCandidateDirectory`, `CandidateDirectory`, `CatalogExamDirectory`, `IntegrationEventConsumer`, and the shared outbox dispatcher. The three directory contracts are read-time batch lookups that let a screen owned by one module print names owned by another.
-- One PostgreSQL database, `ielts_db`, with module-owned schemas (`catalog`, `attempt`, `scoring`, `report`, `admin`); Flyway applies each module's migrations on startup.
+- Backend is Spring Boot 4.1 on Java 25, Maven multi-module; one API host, modules: Catalog, Attempt, Scoring, Report, Admin, Candidate, Classroom. No module declares a dependency on another.
+- Modules communicate through typed in-process contracts only: `CatalogExamSnapshotProvider`, `CatalogAnswerKeyProvider`, `AttemptAccessPolicy`, `AttemptCandidateDirectory`, `CandidateAttemptDirectory`, `AttemptBandDirectory`, `CandidateDirectory`, `CatalogExamDirectory`, `ClassroomMembership`, `IntegrationEventConsumer`, and the shared outbox dispatcher. The directory contracts are read-time batch lookups that let a screen owned by one module print what another owns. `AttemptCandidateDirectory` and `CandidateAttemptDirectory` are deliberately both there and point opposite ways: a marking queue starts from submissions, a class register starts from people.
+- One PostgreSQL database, `ielts_db`, with module-owned schemas (`catalog` V1xx, `attempt` V2xx, `scoring` V3xx, `report` V4xx, `admin` V5xx, `candidate` V6xx, `classroom` V7xx); Flyway applies each module's migrations on startup. A schema holds no foreign key into another module's.
 - Redis 7 is the write-behind buffer for Attempt answer mutations: per-client namespaced hash (`attempt:latest:*`), bounded mutation stream, index set, and per-attempt flush locks. PostgreSQL remains the only source of truth.
 - Integration events flow Attempt submit → outbox → Scoring (inbox dedup) → `AttemptGraded` → Report read model. Band conversion V1 is provisional and must never be presented as an official IELTS score.
 - Frontend is React 19/TS/Vite/Tailwind; question renderers cover TFNG, YNNG, MCQ, matching (drag/click/keyboard), table-completion, summary word-bank, gap fill, and essay editing.
-- The candidate SPA has three routes: `/` (library and exam shell), `/results/:attemptId` (the score, its review and the PDF), and `/admin/*`. A finished paper leaves the exam shell — the score is never drawn under a running countdown.
+- The candidate SPA has four routes: `/` (library, classes and exam shell), `/results/:attemptId` (the score, its review and the PDF), `/reset-password`, and `/admin/*`, which is loaded lazily so no candidate downloads the console. A finished paper leaves the exam shell — the score is never drawn under a running countdown.
 - Server owns timer, attempt state, accepted answer ordering, submission, grading, and ending an attempt whose time has run out. Expiry produces the same immutable submission snapshot a submit does, so a candidate who runs out of time — the ordinary way a section ends — is marked like anyone else. The SPA stops taking answers at zero and waits; it never submits on the deadline's behalf.
 - The countdown is drawn against a measured server offset (`GET /api/time`), re-measured periodically and on focus/reconnect. The browser clock is never the authority for anything.
 - An attempt a signed-in candidate sat is theirs alone: everything that reads or changes it answers not-found to anyone else. An attempt sat without an account stays open to whoever holds its id, which is what makes a walk-in sitting work. The SPA therefore sends the candidate token on every attempt and report call, not only on the two that create one — omitting it returns 404 for the candidate's own paper, which is exactly how the signed-in flow was broken until 2026-08-30.
@@ -26,6 +37,17 @@
 - Candidates may sign in with Google when `GOOGLE_OAUTH_CLIENT_ID` is set. Unset is a supported configuration: the SPA is told so, draws no button and never loads Google's script, and the endpoint refuses every token because there is no audience to check one against. Enabling it widens the SPA's CSP for `accounts.google.com`.
 
 - A draft's source file is kept on `exam_versions.source_json`, which is what makes editing possible at all; editing replaces the draft in place rather than adding a version. Media uploads go through `POST /api/admin/media` into the directory the web tier serves read-only, and that directory must be writable by uid 10001 in Docker.
+
+- Staff accounts have three roles. Admin and Editor are trusted with the whole deployment, as they
+  always were. Teacher is trusted with their own students: reading a report, the marking queue's
+  listing, and the four endpoints that open, mark, annotate and un-annotate one essay all ask
+  `ClassroomMembership` and answer not-found when the student is not theirs. A teacher with no
+  students gets an empty queue rather than everyone's. A class is *assigned* an
+  exam version, never given one, so `catalog.exam_versions` is untouched by teaching.
+- Three suites under `tests/` check the product as served rather than a part of it: `smoke/`
+  (standard library only, safe to point at a deployment), `e2e/` (Playwright, one worker because
+  sign-in is rate limited per caller), and `load/` (k6, not on pull requests because it writes
+  thousands of attempts). CI builds the compose stack and runs the first two.
 
 ## Decisions Pending
 
@@ -36,7 +58,10 @@
 
 ## Known Risks and Blockers
 
-- REL-003 (load test), REL-005 (chaos scenarios), REL-007 (dashboards/alerts need a collector stack), REL-008 (staging UAT) require external tooling/environments.
+- REL-005 (chaos scenarios), REL-007 (dashboards/alerts need a collector stack) and REL-008 (staging
+  UAT) require external tooling or environments. REL-003 no longer does — `tests/load/autosave.js`
+  and the `Load test` workflow are in the repository — but it still needs a machine worth quoting a
+  number from, and the SLOs under Decisions Pending before that number means anything.
 - PLAT-009 JWKS rotation is deferred: single symmetric-key issuer covers the MVP Admin JWT; revisit when a second service issues tokens.
 - PLAT-013/PLAT-015 (MassTransit/Protobuf) remain reserved for module extraction per AGENTS.md.
 - The 90-second silence placeholder (`/media/listening-practice-1.mp3`) belongs to the **seeded demo exam** built by `CatalogSeedData`, and only to that. Checked 2026-08-30: the published `CAM16-LISTENING-TEST-01` points at the real recordings — `/media/cam16/t1p1..t1p4.mp3`, 12-16 MB each, all serving 200 — so the earlier blanket warning about Listening audio no longer applies to real content.
@@ -144,4 +169,14 @@ back marked and recorded as Expired rather than pretending it was submitted.
    becomes a live question again only if the deployment is opened beyond that.
 5. Done 2026-08-30. The autosave and IndexedDB replay path has 21 tests, and the replay decision
    itself was extracted into `src/attemptRecovery.ts` so it could be tested at all.
-6. REL-003 load testing and REL-007 dashboards remain open from Phase 5.
+6. REL-007 dashboards remain open from Phase 5. REL-003 has a harness now — `tests/load/autosave.js`,
+   asserting NFR-PERF-001's 500 ms as a k6 threshold, run from the Actions tab — but it has only
+   been exercised at 3 VUs, so no number is claimed for a classroom's worth of load yet.
+7. `CLASS-006` is the classroom's open end: content only a teacher's own class may see needs a
+   visibility flag on the exam and a candidate library that stops being one list for everyone.
+   Worth doing when teachers actually author content, not before. Two smaller questions were left
+   undecided with it: whether a class may have more than one teacher, and what should happen to
+   results a teacher has already seen when a student leaves.
+8. The library lists exams ordered by code, so the seeded four-question demo sorts above every real
+   paper on every tab. The fix is naming, not code, but the console has no way to rename a
+   published exam — that would need an endpoint or a re-import under a new code.

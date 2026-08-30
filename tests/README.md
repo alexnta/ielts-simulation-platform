@@ -17,6 +17,11 @@ practice exam, has it marked, checks the mark, and then checks the things that
 must not work: another candidate's paper, the console without a token, a
 published version's source, guessing a staff password.
 
+It also runs a class end to end — a Teacher account is created, opens a class, a
+student joins with the code, a paper is set, the student sits it, and the
+register carries the band — and then checks that a second teacher is told the
+class does not exist, cannot read that student's report, and is not an editor.
+
 ```bash
 python3 tests/smoke/smoke.py
 
@@ -33,7 +38,11 @@ waits rather than reporting a failure that is really the rate limiter working.
 
 Playwright, against the same stack, in Chromium. The paper is sat by clicking:
 answers, autosave, the submit confirmation, the result page, and coming back to
-a paper after a refresh with the answers and the clock intact.
+a paper after a refresh with the answers and the clock intact. One spec covers
+the class loop across both halves of the product, because the code read off the
+console screen being the code typed into the candidate one is the part only a
+browser can show; who may see whose results is pinned in the backend suite,
+where the negative cases are cheap.
 
 ```bash
 cd tests/e2e

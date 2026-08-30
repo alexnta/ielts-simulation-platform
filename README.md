@@ -9,10 +9,11 @@ are practice estimates and are never official IELTS scores.
 
 ## Stack
 
-- **Backend** — Spring Boot 4.1 on Java 25, a Maven multi-module build: one API host and five
-  bounded modules (Catalog, Attempt, Scoring, Report, Admin) that never reference each other
-  directly. One PostgreSQL database with a schema per module, Flyway owning the schema, and
-  Redis for write-behind autosave buffering.
+- **Backend** — Spring Boot 4.1 on Java 25, a Maven multi-module build: one API host and seven
+  bounded modules (Catalog, Attempt, Scoring, Report, Admin, Candidate, Classroom) that never
+  reference each other directly — only typed contracts in `buildingblocks/contracts`. One
+  PostgreSQL database with a schema per module, Flyway owning the schema, and Redis for
+  write-behind autosave buffering.
 - **Frontend** — React 19, TypeScript, Vite, Tailwind. A candidate SPA plus an admin console.
 
 The backend was ported from ASP.NET Core, which is why a few things are written the way they

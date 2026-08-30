@@ -59,7 +59,8 @@ Owns classes, who is in them, and which exam versions are assigned to them. It o
 attempt, no candidate and no staff account: it holds the relationships between things the other
 modules own, and asks those modules for anything it needs to display.
 
-Not built yet. What follows is the decision it will be built to.
+Built 2026-08-30 as `CLASS-001` to `CLASS-005`. What follows is the decision it was built to;
+what it does not yet do is at the end of this section.
 
 #### Classes, and what they scope (2026-08-30)
 
@@ -119,9 +120,31 @@ because they have a test booked. Borrowing them would be copying the shape of a 
 The value here is narrower: a teacher assigns papers, sees who sat them, sees the bands, and marks
 their own class's Writing.
 
-Still open, to be decided when the work starts rather than now: whether a class may have more than
-one teacher, and what a student leaving a class should do to results the teacher has already seen.
-A student being in several classes is assumed and should not be designed against.
+Still open, and now decided by not being needed yet rather than by argument: whether a class may
+have more than one teacher, and what a student leaving a class should do to results the teacher has
+already seen. Removing a student is implemented as removing the membership, which stops the teacher
+seeing them and leaves every attempt and report exactly where it was. A student being in several
+classes works and is not designed against.
+
+#### What shipped, and what it left (2026-08-30)
+
+The module owns `classroom.classes`, `class_members` and `class_assignments`, and answers three
+contracts' worth of questions for other modules. Reading a report and the four Writing marking
+endpoints ask `ClassroomMembership` when the caller is a Teacher, and answer not-found when the
+student is not theirs. The register composes four batch contracts — membership here, names from
+Candidate, labels from Catalog, sittings from Attempt, marks from Report — and holds a copy of
+none of them.
+
+Two contracts were added rather than reused, and the reason is worth keeping. `AttemptCandidateDirectory`
+answers *this attempt, whose is it*, because a marking queue starts from submissions;
+`CandidateAttemptDirectory` answers *these students, these papers, what happened*, because a
+register starts from people. Asking the register's question through the queue's contract would mean
+listing every attempt in the database and discarding almost all of it.
+
+`CLASS-006` is not built: content only a teacher's own class may see needs a visibility flag on the
+exam and a candidate library that stops being one list for everyone. Until then a class organises
+published material rather than scoping it, which is why the student's panel sits above the public
+library rather than replacing it.
 
 ## Data and Contract Rules
 
