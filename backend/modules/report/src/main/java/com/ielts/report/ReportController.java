@@ -1,5 +1,7 @@
 package com.ielts.report;
 
+import com.ielts.contracts.AttemptAccessPolicy;
+import com.ielts.contracts.CandidatePrincipal;
 import com.ielts.report.domain.ReportPdfJob;
 import com.ielts.report.domain.ReportPdfJobStatus;
 import com.ielts.report.infrastructure.ReportService;
@@ -12,12 +14,19 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The candidate's score report, and the PDF of it. */
+/**
+ * The candidate's score report, and the PDF of it.
+ *
+ * <p>A report is as private as the attempt behind it. Whether a caller may see
+ * one is Attempt's question to answer — it is the module that knows whose the
+ * attempt is — so it is asked rather than answered again here.
+ */
 @RestController
 public class ReportController {
 
@@ -31,9 +40,19 @@ public class ReportController {
     }
 
     private final ReportService reports;
+    private final AttemptAccessPolicy attemptAccess;
 
-    public ReportController(ReportService reports) {
+    public ReportController(ReportService reports, AttemptAccessPolicy attemptAccess) {
         this.reports = reports;
+        this.attemptAccess = attemptAccess;
+    }
+
+    /** Someone else's result reads as absent, not as forbidden. */
+    private boolean mayNotSee(UUID attemptId, Authentication authentication) {
+        UUID caller = authentication != null && authentication.getPrincipal() instanceof CandidatePrincipal principal
+                ? principal.candidateId()
+                : null;
+        return !attemptAccess.mayAccess(attemptId, caller);
     }
 
     @GetMapping("/api/reports/status")
@@ -42,14 +61,24 @@ public class ReportController {
     }
 
     @GetMapping("/api/reports/attempts/{attemptId}")
-    public ResponseEntity<AttemptReportResponse> report(@PathVariable UUID attemptId) {
+    public ResponseEntity<AttemptReportResponse> report(
+            @PathVariable UUID attemptId, Authentication authentication) {
+        if (mayNotSee(attemptId, authentication)) {
+            return ResponseEntity.notFound().build();
+        }
+
         return reports.getReport(attemptId)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @PostMapping("/api/reports/attempts/{attemptId}/pdf")
-    public ResponseEntity<?> enqueuePdf(@PathVariable UUID attemptId) {
+    public ResponseEntity<?> enqueuePdf(@PathVariable UUID attemptId, Authentication authentication) {
+        if (mayNotSee(attemptId, authentication)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse("No graded report exists for this attempt."));
+        }
+
         Optional<ReportPdfJob> job = reports.enqueuePdfJob(attemptId);
         if (job.isEmpty()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -62,16 +91,17 @@ public class ReportController {
     }
 
     @GetMapping("/api/reports/pdf/{jobId}")
-    public ResponseEntity<PdfJobView> pdfJob(@PathVariable UUID jobId) {
+    public ResponseEntity<PdfJobView> pdfJob(@PathVariable UUID jobId, Authentication authentication) {
         return reports.getPdfJob(jobId)
+                .filter(job -> !mayNotSee(job.getAttemptId(), authentication))
                 .map(job -> ResponseEntity.ok(toJobView(job)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping("/api/reports/pdf/{jobId}/file")
-    public ResponseEntity<?> pdfFile(@PathVariable UUID jobId) {
+    public ResponseEntity<?> pdfFile(@PathVariable UUID jobId, Authentication authentication) {
         Optional<ReportPdfJob> found = reports.getPdfJob(jobId);
-        if (found.isEmpty()) {
+        if (found.isEmpty() || mayNotSee(found.get().getAttemptId(), authentication)) {
             return ResponseEntity.notFound().build();
         }
 

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ielts.attempt.domain.AttemptMutations.AnswerMutation;
+import com.ielts.attempt.domain.AttemptMutations.BufferedAttemptState;
 import com.ielts.attempt.domain.AttemptMutations.MutationAcceptance;
 import com.ielts.attempt.domain.AttemptMutations.ReviewMutation;
 import com.ielts.attempt.domain.AttemptMutations.SubmissionResult;
@@ -16,6 +17,7 @@ import com.ielts.contracts.PlatformJson;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -106,6 +108,74 @@ class AttemptStateTests {
 
         assertThat(attempt.submit("k", START.plusMinutes(5))).isEqualTo(SubmissionResult.REJECTED);
         assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.EXPIRED);
+    }
+
+    @Test
+    @DisplayName("seals an attempt that ran out of time so it can still be marked")
+    void sealsAnAttemptThatRanOutOfTime() {
+        Attempt attempt = startedAttempt(60);
+        attempt.applyMutations("browser-a", 1, List.of(answer("written in time")), List.of(), START.plusSeconds(30));
+
+        // Nobody pressed Submit; the clock simply ran out and a sweep found it later.
+        boolean sealed = attempt.sealExpired(START.plusMinutes(5));
+
+        assertThat(sealed).isTrue();
+        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.EXPIRED);
+        assertThat(attempt.getSubmissionJson()).contains("written in time");
+        // Stamped at the deadline, not at whenever the sweep ran, so a late sweep
+        // cannot make the attempt look as though it went on past its own clock.
+        assertThat(attempt.getSubmittedAtUtc()).isEqualTo(START.plusSeconds(60));
+    }
+
+    @Test
+    @DisplayName("seals an expired attempt once, however often the sweep sees it")
+    void sealsAnExpiredAttemptOnlyOnce() {
+        Attempt attempt = startedAttempt(60);
+
+        assertThat(attempt.sealExpired(START.plusMinutes(5))).isTrue();
+        // A second sweep, or a second instance of the API, must not enqueue a
+        // second marking request for the same paper.
+        assertThat(attempt.sealExpired(START.plusMinutes(6))).isFalse();
+    }
+
+    @Test
+    @DisplayName("leaves an attempt that is still running alone")
+    void leavesARunningAttemptAlone() {
+        Attempt attempt = startedAttempt(3600);
+
+        assertThat(attempt.sealExpired(START.plusMinutes(5))).isFalse();
+        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.IN_PROGRESS);
+        assertThat(attempt.getSubmissionJson()).isNull();
+    }
+
+    @Test
+    @DisplayName("never re-seals an attempt the candidate submitted")
+    void neverResealsASubmittedAttempt() {
+        Attempt attempt = startedAttempt(60);
+        attempt.applyMutations("browser-a", 1, List.of(answer("submitted by hand")), List.of(), START.plusSeconds(5));
+        attempt.submit("key", START.plusSeconds(10));
+
+        assertThat(attempt.sealExpired(START.plusMinutes(5))).isFalse();
+        assertThat(attempt.getStatus()).isEqualTo(AttemptStatus.SUBMITTED);
+        assertThat(attempt.getSubmittedAtUtc()).isEqualTo(START.plusSeconds(10));
+    }
+
+    @Test
+    @DisplayName("refuses buffered answers once a submission has been frozen")
+    void refusesBufferedAnswersAfterSealing() {
+        Attempt attempt = startedAttempt(60);
+        attempt.sealExpired(START.plusMinutes(5));
+
+        // A flush arriving after the paper was frozen would change answers that
+        // are no longer the ones being marked.
+        boolean applied = attempt.applyBufferedState(new BufferedAttemptState(
+                Map.of("browser-a", 9L),
+                Map.of("browser-a", Map.of(QUESTION_ID.toString(), PlatformJson.MAPPER.readTree("\"too late\""))),
+                Map.of(),
+                START.plusMinutes(5)));
+
+        assertThat(applied).isFalse();
+        assertThat(attempt.getSubmissionJson()).doesNotContain("too late");
     }
 
     @Test

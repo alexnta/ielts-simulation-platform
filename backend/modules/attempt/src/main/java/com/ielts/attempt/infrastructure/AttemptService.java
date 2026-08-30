@@ -134,9 +134,9 @@ public class AttemptService {
     }
 
     @Transactional
-    public Optional<AttemptView> start(UUID attemptId) {
+    public Optional<AttemptView> start(UUID attemptId, UUID callerCandidateId) {
         Optional<Attempt> found = attempts.findById(attemptId);
-        if (found.isEmpty()) {
+        if (found.isEmpty() || !found.get().isAccessibleBy(callerCandidateId)) {
             return Optional.empty();
         }
 
@@ -148,10 +148,15 @@ public class AttemptService {
         return Optional.of(toView(attempt, snapshot));
     }
 
+    /**
+     * Someone else's attempt is answered as though it were not there, rather than
+     * as forbidden: a caller must not be able to tell a wrong id from one that
+     * belongs to another candidate.
+     */
     @Transactional
-    public Optional<AttemptView> get(UUID attemptId) {
+    public Optional<AttemptView> get(UUID attemptId, UUID callerCandidateId) {
         Optional<Attempt> found = attempts.findById(attemptId);
-        if (found.isEmpty()) {
+        if (found.isEmpty() || !found.get().isAccessibleBy(callerCandidateId)) {
             return Optional.empty();
         }
 
@@ -160,22 +165,25 @@ public class AttemptService {
         return Optional.of(overlayBufferedState(attempt, view).orElse(view));
     }
 
-    public Optional<AnswerBatchResult> saveAnswers(UUID attemptId, SaveAnswersCommand command) {
-        Optional<AnswerBatchResult> buffered = trySaveThroughBuffer(attemptId, command);
+    public Optional<AnswerBatchResult> saveAnswers(
+            UUID attemptId, SaveAnswersCommand command, UUID callerCandidateId) {
+        Optional<AnswerBatchResult> buffered = trySaveThroughBuffer(attemptId, command, callerCandidateId);
         if (buffered.isPresent()) {
             return buffered;
         }
 
-        return saveAnswersDirect(attemptId, command);
+        return saveAnswersDirect(attemptId, command, callerCandidateId);
     }
 
-    private Optional<AnswerBatchResult> saveAnswersDirect(UUID attemptId, SaveAnswersCommand command) {
-        return inTransaction.execute(status -> applyDirect(attemptId, command));
+    private Optional<AnswerBatchResult> saveAnswersDirect(
+            UUID attemptId, SaveAnswersCommand command, UUID callerCandidateId) {
+        return inTransaction.execute(status -> applyDirect(attemptId, command, callerCandidateId));
     }
 
-    private Optional<AnswerBatchResult> applyDirect(UUID attemptId, SaveAnswersCommand command) {
+    private Optional<AnswerBatchResult> applyDirect(
+            UUID attemptId, SaveAnswersCommand command, UUID callerCandidateId) {
         Optional<Attempt> found = attempts.findByIdForUpdate(attemptId);
-        if (found.isEmpty()) {
+        if (found.isEmpty() || !found.get().isAccessibleBy(callerCandidateId)) {
             return Optional.empty();
         }
 
@@ -196,16 +204,19 @@ public class AttemptService {
                 attempt.getLastAcceptedSequence()));
     }
 
-    public Optional<SubmitAttemptResult> submit(UUID attemptId, SubmitAttemptCommand command) {
+    public Optional<SubmitAttemptResult> submit(
+            UUID attemptId, SubmitAttemptCommand command, UUID callerCandidateId) {
         // Drain the buffer first, so the immutable submission snapshot carries every
         // mutation the server accepted rather than only the persisted ones.
         bufferFlusher.flushAttempt(attemptId);
-        return inTransaction.execute(status -> submitLocked(attemptId, command));
+        return inTransaction.execute(status -> submitLocked(attemptId, command, callerCandidateId));
     }
 
-    private Optional<SubmitAttemptResult> submitLocked(UUID attemptId, SubmitAttemptCommand command) {
+    private Optional<SubmitAttemptResult> submitLocked(
+            UUID attemptId, SubmitAttemptCommand command, UUID callerCandidateId) {
         Optional<Attempt> found = attempts.findByIdForUpdate(attemptId);
-        if (found.isEmpty()) {
+        // Ending someone else's test is the one thing here that cannot be undone.
+        if (found.isEmpty() || !found.get().isAccessibleBy(callerCandidateId)) {
             return Optional.empty();
         }
 
@@ -214,27 +225,7 @@ public class AttemptService {
         SubmissionResult result = attempt.submit(command.idempotencyKey(), now);
 
         if (result == SubmissionResult.SUBMITTED) {
-            UUID eventId = UUID.randomUUID();
-            AttemptSubmittedEventV1 integrationEvent = new AttemptSubmittedEventV1(
-                    eventId,
-                    IntegrationEventTypes.ATTEMPT_SUBMITTED,
-                    1,
-                    now,
-                    attempt.getId(),
-                    eventId,
-                    attempt.getId(),
-                    attempt.getSubmissionJson());
-            outbox.save(new AttemptOutboxMessage(
-                    eventId,
-                    integrationEvent.eventType(),
-                    integrationEvent.schemaVersion(),
-                    attempt.getId(),
-                    now,
-                    PlatformJson.MAPPER.writeValueAsString(integrationEvent),
-                    eventId.toString(),
-                    eventId.toString()));
-            // Grade as soon as the submission is durable, not at the next idle poll.
-            outboxSignal.notifyAfterCommit(AttemptOutboxStore.STORE_KEY);
+            enqueueSubmitted(attempt, now);
         }
 
         attempts.save(attempt);
@@ -243,6 +234,74 @@ public class AttemptService {
                 attempt.getStatus().displayName(),
                 attempt.getSubmittedAtUtc(),
                 attempt.getLastAcceptedSequence()));
+    }
+
+    /**
+     * Hands the frozen submission to Scoring. The same envelope whether a
+     * candidate pressed Submit or the clock ran out, because what is marked is
+     * the same immutable snapshot either way.
+     */
+    private void enqueueSubmitted(Attempt attempt, OffsetDateTime occurredAtUtc) {
+        UUID eventId = UUID.randomUUID();
+        AttemptSubmittedEventV1 integrationEvent = new AttemptSubmittedEventV1(
+                eventId,
+                IntegrationEventTypes.ATTEMPT_SUBMITTED,
+                1,
+                occurredAtUtc,
+                attempt.getId(),
+                eventId,
+                attempt.getId(),
+                attempt.getSubmissionJson());
+        outbox.save(new AttemptOutboxMessage(
+                eventId,
+                integrationEvent.eventType(),
+                integrationEvent.schemaVersion(),
+                attempt.getId(),
+                occurredAtUtc,
+                PlatformJson.MAPPER.writeValueAsString(integrationEvent),
+                eventId.toString(),
+                eventId.toString()));
+        // Grade as soon as the submission is durable, not at the next idle poll.
+        outboxSignal.notifyAfterCommit(AttemptOutboxStore.STORE_KEY);
+    }
+
+    /** Attempts past their deadline that still have no submission. */
+    @Transactional(readOnly = true)
+    public List<UUID> findSealableExpired(int limit) {
+        return attempts.findSealableExpiredIds(OffsetDateTime.now(ZoneOffset.UTC), limit);
+    }
+
+    /**
+     * Ends an attempt whose time ran out the same way a submit does: drain the
+     * buffer so nothing accepted before the deadline is lost, freeze the answers,
+     * and publish the event that gets them marked. Running out of time is how most
+     * candidates finish a section, so it cannot be the one ending that produces no
+     * result.
+     *
+     * <p>Returns whether this call sealed the attempt. A submit that commits first
+     * wins the row lock and this becomes a no-op, so a candidate can never be
+     * marked twice or have their own submission overwritten by the sweep.
+     */
+    public boolean sealExpiredAttempt(UUID attemptId) {
+        bufferFlusher.flushAttempt(attemptId);
+        return Boolean.TRUE.equals(inTransaction.execute(status -> sealLocked(attemptId)));
+    }
+
+    private boolean sealLocked(UUID attemptId) {
+        Optional<Attempt> found = attempts.findByIdForUpdate(attemptId);
+        if (found.isEmpty()) {
+            return false;
+        }
+
+        Attempt attempt = found.get();
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        if (!attempt.sealExpired(now)) {
+            return false;
+        }
+
+        enqueueSubmitted(attempt, now);
+        attempts.save(attempt);
+        return true;
     }
 
     private AttemptView toView(Attempt attempt, PublishedExamSnapshot snapshot) {
@@ -277,14 +336,15 @@ public class AttemptService {
      * buffer. Returns empty when buffering is unavailable, so the caller writes
      * straight to PostgreSQL instead.
      */
-    private Optional<AnswerBatchResult> trySaveThroughBuffer(UUID attemptId, SaveAnswersCommand command) {
+    private Optional<AnswerBatchResult> trySaveThroughBuffer(
+            UUID attemptId, SaveAnswersCommand command, UUID callerCandidateId) {
         if (!redisBuffer.isAvailable()) {
             return Optional.empty();
         }
 
         try {
             Optional<Attempt> found = attempts.findById(attemptId);
-            if (found.isEmpty()) {
+            if (found.isEmpty() || !found.get().isAccessibleBy(callerCandidateId)) {
                 return Optional.empty();
             }
 

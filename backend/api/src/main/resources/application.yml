@@ -61,15 +61,27 @@ management:
         enabled: true
 
 ielts:
+  # Empty unless the SPA is served from somewhere other than the host that
+  # proxies this API. Comma-separated exact origins; never a wildcard.
+  cors:
+    allowed-origins: ${IELTS_CORS_ALLOWED_ORIGINS:}
   rate-limiting:
     # Both limits are per caller per minute. The public one has to cover a whole
     # NATed classroom sharing one address, so it is sized to stop a script rather
     # than to pace candidates; the login one is what makes guessing slow.
     public-api-permit-limit: ${RATE_LIMIT_PUBLIC_API_PER_MINUTE:1200}
     admin-login-permit-limit: ${RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE:10}
-    # Only set behind a reverse proxy that overwrites this header, or callers can
-    # choose their own bucket and the limit stops meaning anything.
+    # Sign-in is counted apart from the rest of the API and far more tightly,
+    # for candidates as well as staff: at the public limit a script could try a
+    # password twelve hundred times a minute against an account.
+    sign-in-permit-limit: ${RATE_LIMIT_SIGN_IN_PER_MINUTE:15}
+    # Only set behind a reverse proxy, and only one that this process is not
+    # reachable around.
     client-address-header: ${RATE_LIMIT_CLIENT_ADDRESS_HEADER:}
+    # Proxies between the client and this process that append to that header.
+    # The caller is read this many entries from the right, because everything to
+    # the left of that can have been written by the caller themselves.
+    trusted-proxy-hops: ${RATE_LIMIT_TRUSTED_PROXY_HOPS:1}
   admin:
     jwt:
       secret-key: ${ADMIN_JWT_SECRET_KEY:}

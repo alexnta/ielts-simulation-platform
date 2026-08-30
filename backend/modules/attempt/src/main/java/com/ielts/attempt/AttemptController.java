@@ -27,7 +27,14 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
-/** The candidate's side of a sitting: create, start, answer, submit. Anonymous. */
+/**
+ * The candidate's side of a sitting: create, start, answer, submit.
+ *
+ * <p>Signing in stays optional, so none of this requires a token. What it does
+ * require is that a token, where one is presented, matches: an attempt sat by a
+ * signed-in candidate answers as not-found to everyone else, so holding the id
+ * is not enough to read their answers or submit their test for them.
+ */
 @RestController
 public class AttemptController {
 
@@ -103,21 +110,24 @@ public class AttemptController {
     }
 
     @PostMapping("/api/attempts/{attemptId}/start")
-    public ResponseEntity<AttemptView> start(@PathVariable UUID attemptId) {
-        return attempts.start(attemptId)
+    public ResponseEntity<AttemptView> start(@PathVariable UUID attemptId, Authentication authentication) {
+        return attempts.start(attemptId, currentCandidateId(authentication))
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping("/api/attempts/{attemptId}")
-    public ResponseEntity<AttemptView> get(@PathVariable UUID attemptId) {
-        return attempts.get(attemptId)
+    public ResponseEntity<AttemptView> get(@PathVariable UUID attemptId, Authentication authentication) {
+        return attempts.get(attemptId, currentCandidateId(authentication))
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @PostMapping("/api/attempts/{attemptId}/answers/batch")
-    public ResponseEntity<?> saveAnswers(@PathVariable UUID attemptId, @RequestBody SaveAnswersRequest request) {
+    public ResponseEntity<?> saveAnswers(
+            @PathVariable UUID attemptId,
+            @RequestBody SaveAnswersRequest request,
+            Authentication authentication) {
         try {
             Optional<AnswerBatchResult> result = attempts.saveAnswers(attemptId, new SaveAnswersCommand(
                     request.clientInstanceId(),
@@ -125,7 +135,8 @@ public class AttemptController {
                     request.answerMutations() == null ? List.of() : request.answerMutations().stream()
                             .map(item -> new AnswerMutation(item.questionId(), item.value())).toList(),
                     request.reviewMutations() == null ? List.of() : request.reviewMutations().stream()
-                            .map(item -> new ReviewMutation(item.questionId(), item.isFlagged())).toList()));
+                            .map(item -> new ReviewMutation(item.questionId(), item.isFlagged())).toList()),
+                    currentCandidateId(authentication));
             if (result.isEmpty()) {
                 return ResponseEntity.notFound().build();
             }
@@ -142,7 +153,10 @@ public class AttemptController {
     }
 
     @PostMapping("/api/attempts/{attemptId}/submit")
-    public ResponseEntity<?> submit(@PathVariable UUID attemptId, @RequestBody SubmitAttemptRequest request) {
+    public ResponseEntity<?> submit(
+            @PathVariable UUID attemptId,
+            @RequestBody SubmitAttemptRequest request,
+            Authentication authentication) {
         if (request.idempotencyKey() == null || request.idempotencyKey().isBlank()
                 || request.idempotencyKey().length() > 128) {
             return ResponseEntity.badRequest()
@@ -150,7 +164,10 @@ public class AttemptController {
         }
 
         Optional<SubmitAttemptResult> result =
-                attempts.submit(attemptId, new SubmitAttemptCommand(request.idempotencyKey()));
+                attempts.submit(
+                        attemptId,
+                        new SubmitAttemptCommand(request.idempotencyKey()),
+                        currentCandidateId(authentication));
         if (result.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
@@ -175,15 +192,15 @@ public class AttemptController {
     }
 
     @GetMapping("/api/test-sessions/{sessionId}")
-    public ResponseEntity<TestSessionView> session(@PathVariable UUID sessionId) {
-        return sessions.get(sessionId)
+    public ResponseEntity<TestSessionView> session(@PathVariable UUID sessionId, Authentication authentication) {
+        return sessions.get(sessionId, currentCandidateId(authentication))
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @PostMapping("/api/test-sessions/{sessionId}/advance")
-    public ResponseEntity<TestSessionView> advance(@PathVariable UUID sessionId) {
-        return sessions.advance(sessionId)
+    public ResponseEntity<TestSessionView> advance(@PathVariable UUID sessionId, Authentication authentication) {
+        return sessions.advance(sessionId, currentCandidateId(authentication))
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }

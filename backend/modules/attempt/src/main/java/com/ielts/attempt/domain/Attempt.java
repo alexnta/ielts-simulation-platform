@@ -157,6 +157,17 @@ public class Attempt implements Persistable<UUID> {
         this.candidateId = candidateId;
     }
 
+    /**
+     * Whether a caller may work on this attempt. An attempt sat without an
+     * account belongs to nobody, and its id is the only thing its candidate
+     * holds, so anyone with the id may use it. Once someone signed in it is
+     * theirs alone: another caller holding the id must not be able to read their
+     * answers or end their test for them.
+     */
+    public boolean isAccessibleBy(UUID callerCandidateId) {
+        return candidateId == null || candidateId.equals(callerCandidateId);
+    }
+
     public void start(OffsetDateTime now, int durationSeconds) {
         if (status == AttemptStatus.IN_PROGRESS) {
             return;
@@ -174,6 +185,28 @@ public class Attempt implements Persistable<UUID> {
         if (status == AttemptStatus.IN_PROGRESS && targetEndAtUtc != null && !targetEndAtUtc.isAfter(now)) {
             this.status = AttemptStatus.EXPIRED;
         }
+    }
+
+    /**
+     * Freezes an attempt whose time ran out. Running out of time is the ordinary
+     * way a section ends, not a failure: the answers the server accepted before
+     * the deadline become the submission and are marked like any other, rather
+     * than the candidate losing the whole sitting for not pressing a button.
+     *
+     * <p>The submission is stamped at the deadline, not at whenever this ran, so
+     * a sweep that arrives late cannot make an attempt look as though it went on
+     * past its own clock. Returns whether this call was the one that sealed it,
+     * so exactly one caller writes the event.
+     */
+    public boolean sealExpired(OffsetDateTime now) {
+        expire(now);
+        if (status != AttemptStatus.EXPIRED || submissionJson != null || targetEndAtUtc == null) {
+            return false;
+        }
+
+        this.submittedAtUtc = targetEndAtUtc;
+        this.submissionJson = buildSubmissionJson(targetEndAtUtc);
+        return true;
     }
 
     /**
@@ -236,7 +269,9 @@ public class Attempt implements Persistable<UUID> {
      * what is already stored, so a late flush cannot overwrite a newer answer.
      */
     public boolean applyBufferedState(BufferedAttemptState buffered) {
-        if (status == AttemptStatus.CREATED || status == AttemptStatus.SUBMITTED) {
+        // Never after a submission exists: the snapshot Scoring marks is immutable,
+        // and answers landing behind it would no longer be what was graded.
+        if (status == AttemptStatus.CREATED || submissionJson != null) {
             return false;
         }
 
@@ -307,18 +342,23 @@ public class Attempt implements Persistable<UUID> {
         this.status = AttemptStatus.SUBMITTED;
         this.submittedAtUtc = now;
         this.submitIdempotencyKey = idempotencyKey;
-        this.submissionJson = PlatformJson.MAPPER.writeValueAsString(new AttemptSubmissionSnapshotV1(
+        this.submissionJson = buildSubmissionJson(now);
+        return SubmissionResult.SUBMITTED;
+    }
+
+    /** The immutable record Scoring marks. Identical whether a candidate submitted or time did. */
+    private String buildSubmissionJson(OffsetDateTime submittedAtUtc) {
+        return PlatformJson.MAPPER.writeValueAsString(new AttemptSubmissionSnapshotV1(
                 ScoringContractVersions.SUBMISSION_SNAPSHOT_V1,
                 id,
                 examId,
                 examVersionId,
                 contentHash,
                 sectionType,
-                now,
+                submittedAtUtc,
                 readMap(answersJson, ANSWERS),
                 readMap(reviewFlagsJson, FLAGS),
                 lastAcceptedSequence));
-        return SubmissionResult.SUBMITTED;
     }
 
     private static <T> Map<String, T> readMap(String json, TypeReference<Map<String, T>> type) {

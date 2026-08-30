@@ -78,9 +78,15 @@ services:
       CANDIDATE_JWT_SECRET_KEY: ${CANDIDATE_JWT_SECRET_KEY:?set a signing key of at least 32 characters}
       # Content belongs to editors here; the built-in practice exam is for local runs.
       IELTS_CATALOG_SEED_ENABLED: "false"
-      # Two proxies sit in front, and both append, so the chain starts with the
-      # real client. Safe only because nothing but Caddy can reach this port.
+      # Caddy writes the address it observed and discards whatever the caller
+      # sent; nginx then appends its own peer. So the API is handed
+      # `<client>, <caddy>` and reads one entry back from the end. Safe only
+      # because nothing but Caddy can reach this port - anywhere the API is
+      # reachable directly, a caller sets this header themselves.
       RATE_LIMIT_CLIENT_ADDRESS_HEADER: X-Forwarded-For
+      RATE_LIMIT_TRUSTED_PROXY_HOPS: ${RATE_LIMIT_TRUSTED_PROXY_HOPS:-1}
+      # A browser may not call this API from another origin unless one is named.
+      IELTS_CORS_ALLOWED_ORIGINS: ${IELTS_CORS_ALLOWED_ORIGINS:-}
     depends_on:
       postgres:
         condition: service_healthy

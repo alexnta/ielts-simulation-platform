@@ -13,6 +13,13 @@
 	# two places to keep in step.
 	reverse_proxy web:80
 
+	# On X-Forwarded-For: Caddy discards whatever the caller sent and writes the
+	# address it observed, because `trusted_proxies` is unset and nothing but the
+	# internet reaches this. nginx then appends its own peer, so the API is handed
+	# `<client>, <caddy>` however hard a caller tries to seed the chain - measured,
+	# not assumed. Setting `trusted_proxies` here would change that, and the rate
+	# limiter's `trusted-proxy-hops` would have to change with it.
+
 	# HSTS is deliberately not preloaded: a preload entry cannot be undone
 	# quickly, and this is a classroom deployment that may move or go away.
 	header Strict-Transport-Security "max-age=31536000"

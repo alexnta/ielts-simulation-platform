@@ -6,7 +6,7 @@ score comes out right for a known set of answers, and that no response ever
 carries an answer key.
 
     docker compose -f infra/compose/compose.yaml -p ielts-fullstack up -d
-    python3 backend-java/tests/regression-e2e.py
+    python3 backend/tests/regression-e2e.py
 
 Override IELTS_BASE_URL, IELTS_ADMIN_EMAIL and IELTS_ADMIN_PASSWORD if the stack
 is not the local one with its seeded administrator.

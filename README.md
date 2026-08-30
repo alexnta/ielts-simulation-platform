@@ -131,6 +131,22 @@ audience, separate from the staff accounts in `admin`. A candidate token opens n
 console and a staff token is not a candidate — both directions are covered by tests. Set
 `CANDIDATE_JWT_SECRET_KEY` (at least 32 characters) or candidate sign-in cannot issue a token.
 
+## When the time runs out
+
+Running out of time is how most people finish a section, so it ends the test the same way
+pressing Submit does. At zero the screen stops taking answers and says the paper is being
+submitted; a few seconds later the result appears.
+
+The server is what actually ends it, not the browser. Every answer it accepted before the
+deadline is frozen into the same immutable submission a Submit produces, stamped at the deadline,
+and sent for marking — so a candidate who closed the laptop, lost the network, or simply walked
+away still gets their paper marked. The attempt is recorded as `Expired` rather than `Submitted`,
+because they did not submit it, but it is graded and reviewable either way.
+
+The countdown itself is measured against the server's clock, not the browser's: the SPA asks
+`GET /api/time`, keeps the difference, and re-checks it on a schedule and every time the tab or
+the connection comes back. A machine with a wrong clock shows the right amount of time left.
+
 ## Writing marking
 
 Submitted essays queue at `/admin/marking`. A marker records either the four IELTS criteria —
@@ -174,10 +190,12 @@ Content seeding is off in production: the built-in practice exam exists for loca
 runs, and content belongs to editors. DNS for `IELTS_DOMAIN` must already point at
 the host before the first start, or the certificate cannot be issued.
 
-Rate limiting counts **per caller per minute** — 10 admin logins, and a much larger
-public allowance because a NATed classroom is a single caller. That limit is there to
-stop a script, not to pace candidates; raise it with `RATE_LIMIT_PUBLIC_API_PER_MINUTE`
-if a large group ever sees `429`.
+Rate limiting counts **per caller per minute**, in three separate windows: 10 staff
+sign-ins, 15 candidate sign-ins or registrations, and a much larger allowance for
+everything else because a NATed classroom is a single caller. The two sign-in windows
+are what make guessing a password slow; the public one is there to stop a script, not
+to pace candidates, so raise it with `RATE_LIMIT_PUBLIC_API_PER_MINUTE` if a large
+group ever sees `429`.
 
 Telling callers apart needs the forwarded header, and that is trusted **only** in the
 production compose, where nothing but Caddy can reach the API — anywhere else a caller
@@ -185,6 +203,16 @@ could set it themselves and pick a fresh bucket. So under the plain `compose.yam
 request arrives from the nginx container and the whole site shares one allowance. That is
 fine for a local run or a small class; a deployment serving real candidates should use
 `compose.prod.yaml`.
+
+The API reads the caller's address `RATE_LIMIT_TRUSTED_PROXY_HOPS` entries from the **end**
+of that header, defaulting to 1 for the Caddy-then-nginx chain the production compose runs.
+Put another proxy in front and that number has to go up with it; leave it too low and
+everyone lands in one bucket and starts seeing `429`, which is the failure worth having
+because you notice it.
+
+Browsers are not allowed to call the API from another origin unless one is named in
+`IELTS_CORS_ALLOWED_ORIGINS`. Nothing normally needs it — nginx serves the SPA and proxies
+`/api` from the same origin, and so does the dev server.
 
 ## Development
 
@@ -216,11 +244,20 @@ Configuration is environment variables, listed with their defaults in
 | `ADMIN_JWT_SECRET_KEY` | unset | at least 32 characters, or admin login cannot issue a token |
 | `ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD` | unset | no seed administrator without both |
 | `ielts.catalog.seed-enabled` | `true` | set `false` in production; content belongs to editors |
+| `CANDIDATE_JWT_SECRET_KEY` | unset | at least 32 characters, or candidate sign-in cannot issue a token |
 | `RATE_LIMIT_PUBLIC_API_PER_MINUTE` | `1200` | per caller; a NATed classroom counts as one |
-| `RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE` | `10` | per caller; what makes password guessing slow |
+| `RATE_LIMIT_ADMIN_LOGIN_PER_MINUTE` | `10` | per caller; what makes staff password guessing slow |
+| `RATE_LIMIT_SIGN_IN_PER_MINUTE` | `15` | per caller; the same, for candidate sign-in and registration |
+| `RATE_LIMIT_TRUSTED_PROXY_HOPS` | `1` | proxies that append to the forwarded header |
+| `IELTS_CORS_ALLOWED_ORIGINS` | unset | only if the SPA is served from another origin |
 
 Most backend tests start a real PostgreSQL through Testcontainers, so `./mvnw verify` needs
 Docker. Without it, run the unit tests alone: `./mvnw test -pl modules/catalog,modules/scoring,modules/attempt,modules/admin`.
+
+The SPA has its own suite — `npm test` in `frontend/ielts-web`, run by CI between the lint and
+the build. It covers the parts that decide what a candidate is marked on: the exam clock
+(`src/examClock.ts`), the word count a Writing minimum is judged against, and the answer inputs,
+including clicking a chosen option again to clear it and the lock on a Choose-TWO question.
 
 Flyway runs the migrations on startup. Each module owns its own under
 `modules/<name>/src/main/resources/db/migration`, numbered in its own range (1xx catalog,

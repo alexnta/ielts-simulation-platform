@@ -32,4 +32,8 @@ jobs:
           cache-dependency-path: frontend/ielts-web/package-lock.json
       - run: npm ci
       - run: npm run lint
+      # The exam clock and the answer inputs are the parts of the SPA that decide
+      # what a candidate is marked on, so they are checked here rather than by
+      # opening a browser.
+      - run: npm test
       - run: npm run build

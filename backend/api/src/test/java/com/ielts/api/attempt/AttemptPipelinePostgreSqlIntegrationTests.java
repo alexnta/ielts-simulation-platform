@@ -1,8 +1,11 @@
 package com.ielts.api.attempt;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +24,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -60,6 +64,10 @@ class AttemptPipelinePostgreSqlIntegrationTests {
     @Autowired
     private TestRestTemplate rest;
 
+    /** Used only to move a deadline into the past; there is no API for time travel. */
+    @Autowired
+    private JdbcTemplate jdbc;
+
     @Test
     @DisplayName("carries a sitting from answer to score report")
     void carriesASittingFromAnswerToScoreReport() {
@@ -87,6 +95,68 @@ class AttemptPipelinePostgreSqlIntegrationTests {
         assertThat(report.get("answeredCount").asInt()).isEqualTo(1);
         assertThat(report.get("objectiveQuestionCount").asInt()).isEqualTo(4);
         assertThat(report.get("isBandProvisional").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("publishes the server clock the countdown is measured against")
+    void publishesTheServerClock() {
+        ResponseEntity<JsonNode> response = rest.getForEntity("/api/time", JsonNode.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        OffsetDateTime serverNow = OffsetDateTime.parse(response.getBody().get("serverNowUtc").stringValue());
+        // A candidate's browser corrects its countdown against this, so it has to
+        // be the real UTC clock rather than whatever zone the host happens to run in.
+        assertThat(serverNow).isCloseTo(
+                OffsetDateTime.now(ZoneOffset.UTC), within(2, java.time.temporal.ChronoUnit.MINUTES));
+    }
+
+    @Test
+    @DisplayName("marks a paper whose time ran out, with nobody there to press submit")
+    void marksAPaperWhoseTimeRanOut() {
+        JsonNode attempt = startedAttempt("Reading");
+        UUID attemptId = UUID.fromString(attempt.get("attemptId").stringValue());
+        List<JsonNode> questions = questionsOf(attempt);
+
+        post("/api/attempts/" + attemptId + "/answers/batch", Map.of(
+                "clientInstanceId", "ran-out-client",
+                "sequence", 1,
+                "answerMutations", List.of(Map.of(
+                        "questionId", questions.get(0).get("id").stringValue(),
+                        "value", "False")),
+                "reviewMutations", List.of()));
+
+        // The clock runs out with nobody watching: the candidate closed the tab, or
+        // simply sat there as it hit zero. Nothing else happens from the client.
+        jdbc.update(
+                "UPDATE attempt.attempts SET target_end_at_utc = now() - interval '1 minute' WHERE id = ?",
+                attemptId);
+
+        // Their answers are still marked, because the deadline is the server's to act on.
+        JsonNode report = awaitReport(attemptId);
+        assertThat(report.get("correctCount").asInt()).isEqualTo(1);
+        assertThat(report.get("answeredCount").asInt()).isEqualTo(1);
+        assertThat(report.get("objectiveQuestionCount").asInt()).isEqualTo(4);
+
+        JsonNode reloaded = rest.getForEntity("/api/attempts/" + attemptId, JsonNode.class).getBody();
+        assertThat(reloaded.get("status").stringValue()).isEqualTo("Expired");
+    }
+
+    @Test
+    @DisplayName("leaves a paper the candidate submitted exactly as they submitted it")
+    void leavesASubmittedPaperAlone() {
+        JsonNode attempt = startedAttempt("Reading");
+        UUID attemptId = UUID.fromString(attempt.get("attemptId").stringValue());
+
+        post("/api/attempts/" + attemptId + "/submit", Map.of("idempotencyKey", "before-the-sweep"));
+        // The deadline passes afterwards; the sweep must not touch a finished paper.
+        jdbc.update(
+                "UPDATE attempt.attempts SET target_end_at_utc = now() - interval '1 minute' WHERE id = ?",
+                attemptId);
+        awaitReport(attemptId);
+
+        Awaitility.await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(6)).until(() ->
+                "Submitted".equals(rest.getForEntity("/api/attempts/" + attemptId, JsonNode.class)
+                        .getBody().get("status").stringValue()));
     }
 
     @Test

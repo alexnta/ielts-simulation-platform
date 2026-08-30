@@ -40,6 +40,9 @@ import tools.jackson.databind.JsonNode;
         "ielts.admin.seed.password=seed-staff-password",
         "ielts.rate-limiting.public-api-permit-limit=10000",
         "ielts.rate-limiting.admin-login-permit-limit=1000",
+        // Registering and signing in are rate limited tightly in production; this
+        // class does both dozens of times from one address.
+        "ielts.rate-limiting.sign-in-permit-limit=1000",
         "spring.data.redis.host=127.0.0.1",
         "spring.data.redis.port=1"
 })
@@ -197,6 +200,72 @@ class CandidateAccountPostgreSqlIntegrationTests {
         JsonNode history = rest.exchange("/api/attempts/mine", HttpMethod.GET,
                 new HttpEntity<>(bearer(signIn(email, "candidate-password-1"))), JsonNode.class).getBody();
         assertThat(history.get("attempts")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an attempt that belongs to someone is not another candidate's to read or end")
+    void refusesAnotherCandidatesAttempt() {
+        String owner = unique("owner");
+        String stranger = unique("stranger");
+        register(owner, "Owner", "candidate-password-1");
+        register(stranger, "Stranger", "candidate-password-1");
+        String ownerToken = signIn(owner, "candidate-password-1");
+        String strangerToken = signIn(stranger, "candidate-password-1");
+        UUID attemptId = startAttempt(ownerToken);
+
+        // Not-found rather than forbidden: a caller must not be able to tell an id
+        // that does not exist from one that belongs to somebody else.
+        assertThat(rest.exchange("/api/attempts/" + attemptId, HttpMethod.GET,
+                new HttpEntity<>(bearer(strangerToken)), JsonNode.class).getStatusCode())
+                .as("reading another candidate's paper")
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rest.getForEntity("/api/attempts/" + attemptId, JsonNode.class).getStatusCode())
+                .as("reading it with no token at all")
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rest.exchange("/api/attempts/" + attemptId + "/start", HttpMethod.POST,
+                new HttpEntity<>(Map.of(), bearer(strangerToken)), JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rest.exchange("/api/attempts/" + attemptId + "/answers/batch", HttpMethod.POST,
+                new HttpEntity<>(Map.of("clientInstanceId", "stranger", "sequence", 1,
+                        "answerMutations", List.of(), "reviewMutations", List.of()),
+                        bearer(strangerToken)), JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        // The one that cannot be undone: ending someone else's test for them.
+        assertThat(rest.exchange("/api/attempts/" + attemptId + "/submit", HttpMethod.POST,
+                new HttpEntity<>(Map.of("idempotencyKey", "not-mine"), bearer(strangerToken)), JsonNode.class)
+                .getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(rest.exchange("/api/reports/attempts/" + attemptId, HttpMethod.GET,
+                new HttpEntity<>(bearer(strangerToken)), JsonNode.class).getStatusCode())
+                .as("and their result is theirs too")
+                .isEqualTo(HttpStatus.NOT_FOUND);
+
+        assertThat(rest.exchange("/api/attempts/" + attemptId, HttpMethod.GET,
+                new HttpEntity<>(bearer(ownerToken)), JsonNode.class).getStatusCode())
+                .as("the candidate it belongs to is unaffected")
+                .isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    @DisplayName("an attempt sat without an account stays open to whoever holds its id")
+    void leavesAnAnonymousAttemptOpen() {
+        JsonNode created = rest.postForEntity("/api/attempts", Map.of(
+                "examId", EXAM_ID.toString(),
+                "examVersionId", VERSION_ID.toString(),
+                "sectionType", "Reading"), JsonNode.class).getBody();
+        String attemptId = created.get("attemptId").stringValue();
+
+        // Nobody signed in for it, so its id is the only thing the candidate has —
+        // and a walk-in must keep working exactly as before.
+        assertThat(rest.getForEntity("/api/attempts/" + attemptId, JsonNode.class).getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+
+        String email = unique("holder");
+        register(email, "Candidate", "candidate-password-1");
+        assertThat(rest.exchange("/api/attempts/" + attemptId, HttpMethod.GET,
+                new HttpEntity<>(bearer(signIn(email, "candidate-password-1"))), JsonNode.class).getStatusCode())
+                .as("signing in does not close an attempt that was never anyone's")
+                .isEqualTo(HttpStatus.OK);
     }
 
     @Test

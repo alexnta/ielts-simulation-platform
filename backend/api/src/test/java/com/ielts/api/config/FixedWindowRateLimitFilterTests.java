@@ -17,11 +17,31 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class FixedWindowRateLimitFilterTests {
 
     private static FixedWindowRateLimitFilter filter(int publicApi, int adminLogin, String clientHeader) {
+        return filter(publicApi, adminLogin, 10_000, clientHeader, 1);
+    }
+
+    private static FixedWindowRateLimitFilter filter(
+            int publicApi, int adminLogin, int signIn, String clientHeader, int proxyHops) {
         RateLimitProperties properties = new RateLimitProperties();
         properties.setPublicApiPermitLimit(publicApi);
         properties.setAdminLoginPermitLimit(adminLogin);
+        properties.setSignInPermitLimit(signIn);
         properties.setClientAddressHeader(clientHeader);
+        properties.setTrustedProxyHops(proxyHops);
         return new FixedWindowRateLimitFilter(properties);
+    }
+
+    private static MockHttpServletRequest forwarded(String path, String chain) {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+        request.setRemoteAddr("172.16.0.1");
+        request.addHeader("X-Forwarded-For", chain);
+        return request;
+    }
+
+    private static MockHttpServletRequest post(String path, String remoteAddress) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+        request.setRemoteAddr(remoteAddress);
+        return request;
     }
 
     private static MockHttpServletRequest get(String path, String remoteAddress) {
@@ -87,6 +107,49 @@ class FixedWindowRateLimitFilterTests {
         other.addHeader("X-Forwarded-For", "203.0.113.6, 172.16.0.1");
         assertThat(statusOf(filter, other))
                 .as("behind one proxy every candidate shares a socket address, so only the chain separates them")
+                .isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("a caller cannot escape the limit by writing their own address into the chain")
+    void ignoresWhatTheCallerPutAtTheFrontOfTheChain() throws Exception {
+        FixedWindowRateLimitFilter filter = filter(1, 10, 10_000, "X-Forwarded-For", 1);
+
+        // Both requests come from the same machine. Only the part of the chain the
+        // caller wrote themselves differs, and that part is what must not count:
+        // reading the chain from the front would give this caller a fresh bucket
+        // every request, which is the whole limit gone.
+        assertThat(statusOf(filter, forwarded("/api/catalog/exams", "1.1.1.1, 203.0.113.5, 172.16.0.1")))
+                .isEqualTo(200);
+        assertThat(statusOf(filter, forwarded("/api/catalog/exams", "9.9.9.9, 203.0.113.5, 172.16.0.1")))
+                .isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("falls back to the socket address when the chain names no address")
+    void fallsBackWhenTheChainNamesNoAddress() throws Exception {
+        FixedWindowRateLimitFilter filter = filter(1, 10, 10_000, "X-Forwarded-For", 1);
+
+        // A proxy may obscure an address rather than forward it; that is not a bucket.
+        assertThat(statusOf(filter, forwarded("/api/catalog/exams", "_obscured, 172.16.0.1"))).isEqualTo(200);
+        assertThat(statusOf(filter, forwarded("/api/catalog/exams", "unknown, 172.16.0.1")))
+                .as("both fall back to the same socket address, so they share one window")
+                .isEqualTo(429);
+    }
+
+    @Test
+    @DisplayName("candidate sign-in is counted as tightly as staff sign-in, not as ordinary traffic")
+    void countsCandidateSignInAsCredentialTraffic() throws Exception {
+        FixedWindowRateLimitFilter filter = filter(50, 10, 2, "", 1);
+
+        assertThat(statusOf(filter, post("/api/candidates/auth/login", "10.0.0.1"))).isEqualTo(200);
+        assertThat(statusOf(filter, post("/api/candidates/register", "10.0.0.1")))
+                .as("registering shares the window: farming addresses is guessing by another route")
+                .isEqualTo(200);
+        assertThat(statusOf(filter, post("/api/candidates/auth/login", "10.0.0.1"))).isEqualTo(429);
+
+        assertThat(statusOf(filter, get("/api/catalog/exams", "10.0.0.1")))
+                .as("using up the sign-in permits does not stop the same caller sitting a test")
                 .isEqualTo(200);
     }
 

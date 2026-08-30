@@ -25,6 +25,12 @@ All modules -> one PostgreSQL database with module-owned tables
 - Apply route/user/IP rate limits.
 - Do not contain exam, attempt, scoring, or report domain logic.
 
+#### Caller Identity and Rate-Limit Policy (2026-08-30)
+
+- Three windows, each per caller per minute: staff sign-in (10), candidate sign-in and registration (15), everything else (1200). Anything with a password behind it is counted apart from ordinary traffic; the public limit is sized for a class autosaving and would let a script try a password over a thousand times a minute.
+- The caller's address is read from `X-Forwarded-For` counting `trusted-proxy-hops` entries from the right, not from the left. In the deployment as it stands the two readings agree — Caddy discards a caller-supplied chain and writes what it observed, verified against the real containers, so the API is handed `<client>, <caddy>` — but that is a property of Caddy's defaults rather than of this code. Reading from the left fails open if that ever stops holding; reading from the right fails closed, which gets noticed.
+- CORS allows no origin unless one is named in `ielts.cors.allowed-origins`. The SPA is served by the host that proxies `/api`, and so is the dev server, so nothing legitimate is cross-origin; allowing every origin let any page a candidate visited call this API from their browser and read the answer.
+
 ### Exam Catalog
 
 Owns exams, immutable exam versions, sections, parts, question groups, questions, answer keys, and media metadata. Draft versions may change; published versions are immutable. Attempt receives an exam snapshot identified by a content hash.
@@ -32,6 +38,12 @@ Owns exams, immutable exam versions, sections, parts, question groups, questions
 ### Attempt and Session Engine
 
 Owns the attempt state machine, server-authoritative timer, answer mutations, snapshots, submit commands, and recovery. It is the only service that decides whether an attempt can accept an answer or submit.
+
+#### Whose Attempt It Is (2026-08-30)
+
+Sitting a test without an account stays supported, so an attempt nobody signed in for belongs to nobody and its id is the only thing its candidate holds. Once someone signed in, the attempt is theirs: read, answer, submit, session, and report all check it, and answer not-found to everyone else — not forbidden, so a caller cannot tell a wrong id from another candidate's. Ending someone else's test is the one thing here that cannot be undone.
+
+`AttemptAccessPolicy` in the contracts block is how Report asks; Attempt is the only module that knows the answer, so there is one rule rather than two that can drift.
 
 ### Assessment and Scoring
 
@@ -137,9 +149,27 @@ Store `StartedAt`, `TargetEndAt`, and all timestamps in UTC. Every command evalu
 
 The client synchronizes server time at start/resume, periodically, on focus/reconnect, and before submit. It displays a locally interpolated countdown corrected by measured offset. On F5 or reconnect, server status and deadline take precedence over IndexedDB and stale UI state.
 
+### Clock Synchronization (2026-08-30)
+
+- `GET /api/time` returns `{ serverNowUtc }` and nothing else. It is the only thing the countdown is measured against.
+- The SPA stores an offset, not a timestamp: `offset = serverNow - (sentAt + roundTrip / 2)`, and renders `Date.now() + offset`. Halving the round trip keeps a slow connection from being read as a wrong clock. An unusable or unreachable reply keeps the offset already measured, because falling back to the browser clock is the failure being corrected for.
+- Re-measured on load, every 60 seconds, on `visibilitychange`, on `online`, and before submit. A suspended laptop returns with a clock wrong by however long it slept, so measuring once at the start is not enough.
+- Every attempt response carries `serverNowUtc`, so opening or resuming a test is itself a synchronization.
+- `src/examClock.ts` holds this logic apart from the component that draws it, and is unit-tested: it is the part of the SPA that has to be right and the part a UI test cannot easily reach.
+
 ## Submit Ordering
 
 Serialize answer flush, expiry, and submit per attempt using a row lock/version or distributed lock. The accepted command is the one whose server transaction commits before the deadline. Submit is idempotent and creates one immutable submission snapshot plus one outbox event.
+
+### Running Out of Time Is an Ending, Not a Failure (2026-08-30)
+
+Running out of time is how most candidates finish a section, so it cannot be the one ending that produces no result. Expiry used to set the status and stop there: no submission snapshot, no `AttemptSubmitted`, no score — a candidate who let the clock reach zero, or closed the laptop, lost the sitting entirely.
+
+- `Attempt.sealExpired(now)` freezes an overdue attempt into the same immutable submission snapshot `submit` produces, stamped at `TargetEndAt` rather than at whenever it ran, and returns whether this call was the one that sealed it. Status stays `Expired`: the candidate did not submit, and the record should not say they did.
+- `AttemptExpiryWorker` sweeps every two seconds for attempts past their deadline with `submission_json IS NULL`, in both `InProgress` and `Expired` — a late request flips the status without sealing, and an abandoned attempt is still `InProgress` because nobody has asked about it. `V203` adds a partial index for that query.
+- Each attempt is drained from the Redis buffer, then sealed under its own row lock, so a sweep can never race a submit in flight. A second sweep, or a second API instance, finds a submission already there and does nothing.
+- `applyBufferedState` refuses once `submission_json` exists: answers landing behind a frozen snapshot would no longer be what was graded.
+- The SPA does not submit at zero. It stops taking answers, says so, and polls until the server has ended the attempt — the deadline is the server's, and the server acts on it whether or not a browser is still open. `Expired` reaches the same result screen as `Submitted`.
 
 ### Attempt Mutation Contract V1
 

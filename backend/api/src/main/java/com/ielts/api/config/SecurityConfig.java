@@ -3,6 +3,7 @@ package com.ielts.api.config;
 import com.ielts.admin.infrastructure.AdminJwtAuthenticationFilter;
 import com.ielts.candidate.infrastructure.CandidateJwtAuthenticationFilter;
 import jakarta.servlet.http.HttpServletResponse;
+import java.time.Duration;
 import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,10 +33,11 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             AdminJwtAuthenticationFilter adminTokens,
-            CandidateJwtAuthenticationFilter candidateTokens) throws Exception {
+            CandidateJwtAuthenticationFilter candidateTokens,
+            CorsProperties cors) throws Exception {
         return http
                 .csrf(csrf -> csrf.disable())
-                .cors(cors -> cors.configurationSource(corsConfigurationSource()))
+                .cors(configurer -> configurer.configurationSource(corsConfigurationSource(cors)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 // Every path is open at this level: method security is what actually
                 // guards the admin endpoints, so a missing annotation cannot be
@@ -67,13 +69,25 @@ public class SecurityConfig {
         return authentication == null || TRUST_RESOLVER.isAnonymous(authentication);
     }
 
-    private CorsConfigurationSource corsConfigurationSource() {
-        CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOriginPatterns(List.of("*"));
-        configuration.setAllowedMethods(List.of("*"));
-        configuration.setAllowedHeaders(List.of("*"));
-
+    /**
+     * No origin is allowed unless one is named. The SPA is served by the same
+     * host that proxies {@code /api}, and so is the dev server, so nothing that
+     * should work is cross-origin — while allowing every origin would let any
+     * page a candidate visits call this API from their browser and read what
+     * comes back. A deployment that really does serve the SPA from elsewhere
+     * lists that origin explicitly.
+     */
+    private CorsConfigurationSource corsConfigurationSource(CorsProperties properties) {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        if (properties.getAllowedOrigins().isEmpty()) {
+            return source;
+        }
+
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(properties.getAllowedOrigins());
+        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        configuration.setMaxAge(Duration.ofHours(1));
         source.registerCorsConfiguration("/**", configuration);
         return source;
     }

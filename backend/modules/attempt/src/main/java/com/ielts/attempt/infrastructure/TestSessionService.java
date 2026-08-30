@@ -77,8 +77,19 @@ public class TestSessionService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<TestSessionView> get(UUID sessionId) {
-        return sessions.findById(sessionId).map(session -> project(session, currentAttemptId(session)));
+    public Optional<TestSessionView> get(UUID sessionId, UUID callerCandidateId) {
+        return sessions.findById(sessionId)
+                .filter(session -> isAccessibleBy(session, callerCandidateId))
+                .map(session -> project(session, currentAttemptId(session)));
+    }
+
+    /**
+     * A sitting nobody signed in for belongs to nobody, as an attempt does. One
+     * that does belong to someone is theirs: another caller must not be able to
+     * advance it past a section they are still working on.
+     */
+    private static boolean isAccessibleBy(TestSession session, UUID callerCandidateId) {
+        return session.getCandidateId() == null || session.getCandidateId().equals(callerCandidateId);
     }
 
     /**
@@ -87,9 +98,9 @@ public class TestSessionService {
      * answers.
      */
     @Transactional
-    public Optional<TestSessionView> advance(UUID sessionId) {
+    public Optional<TestSessionView> advance(UUID sessionId, UUID callerCandidateId) {
         Optional<TestSession> found = sessions.findById(sessionId);
-        if (found.isEmpty()) {
+        if (found.isEmpty() || !isAccessibleBy(found.get(), callerCandidateId)) {
             return Optional.empty();
         }
 

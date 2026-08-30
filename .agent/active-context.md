@@ -6,8 +6,8 @@
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
 - Current phase: Phase 6 (full skill coverage) complete; Phase 5 hardening still has REL-003/005/007/008 open.
-- Current sprint: Reading, Listening and Writing all runnable end to end; next are load testing, real Listening content beyond Cambridge 16 Test 1, and candidate accounts/history.
-- Last updated: 2026-08-29.
+- Current sprint: a correctness and hardening pass is done (see the 2026-08-30 section of the checklist). Next are real Listening content beyond Cambridge 16 Test 1, load testing, and dashboards.
+- Last updated: 2026-08-30.
 
 ## Confirmed Baseline
 
@@ -17,7 +17,9 @@
 - Redis 7 is the write-behind buffer for Attempt answer mutations: per-client namespaced hash (`attempt:latest:*`), bounded mutation stream, index set, and per-attempt flush locks. PostgreSQL remains the only source of truth.
 - Integration events flow Attempt submit → outbox → Scoring (inbox dedup) → `AttemptGraded` → Report read model. Band conversion V1 is provisional and must never be presented as an official IELTS score.
 - Frontend is React 19/TS/Vite/Tailwind; question renderers cover TFNG, YNNG, MCQ, matching (drag/click/keyboard), table-completion, summary word-bank, gap fill, and essay editing.
-- Server owns timer, attempt state, accepted answer ordering, submission, and grading.
+- Server owns timer, attempt state, accepted answer ordering, submission, grading, and ending an attempt whose time has run out. Expiry produces the same immutable submission snapshot a submit does, so a candidate who runs out of time — the ordinary way a section ends — is marked like anyone else. The SPA stops taking answers at zero and waits; it never submits on the deadline's behalf.
+- The countdown is drawn against a measured server offset (`GET /api/time`), re-measured periodically and on focus/reconnect. The browser clock is never the authority for anything.
+- An attempt a signed-in candidate sat is theirs alone: everything that reads or changes it answers not-found to anyone else. An attempt sat without an account stays open to whoever holds its id, which is what makes a walk-in sitting work.
 
 ## Decisions Pending
 
@@ -32,38 +34,50 @@
 - PLAT-009 JWKS rotation is deferred: single symmetric-key issuer covers the MVP Admin JWT; revisit when a second service issues tokens.
 - PLAT-013/PLAT-015 (MassTransit/Protobuf) remain reserved for module extraction per AGENTS.md.
 - The Listening audio asset is a 90-second silence placeholder; real recordings must replace it before any Listening release.
+- The SPA test suite covers the exam clock, the word count and the answer inputs. It does not cover the autosave/replay path, the workspaces, or the admin console; those are still only checked by hand.
+- Answer normalization is trim, whitespace collapse and case only. Every accepted variant — articles, `1930s` versus `1930's`, numbers as words — has to be listed in the answer key by hand, and a missing one marks a right answer wrong.
 - Two behaviours that a Java port gets wrong by default and that are now pinned by tests: Spring Data turns `save` into a merge for an entity with an assigned id (silently overwriting another exam's rows on an id collision), and `@Transactional` does nothing when the method is called from another method of the same bean (releasing the `FOR UPDATE` row lock immediately). Both were found by comparison against the .NET host, not by reading the code.
 - Four .NET behaviours the code still reproduces because stored hashes and ids depend on them: unsigned Guid ordering, `Utf8JsonWriter`'s escape set, mixed-endian `Guid.ToByteArray`, and decimal division keeping the minimal scale. All are pinned by test and explained in `docs/dotnet-compatibility.md`; the .NET host is gone, so those tests are the only thing holding the line.
 
 ## Last Session Summary
 
-Deployed to the operator's VPS and completed full three-skill coverage.
+Audited the platform, then fixed what the audit found, in order of what it cost a candidate.
 
-Content: three Cambridge Reading tests (40 questions each) and Cambridge 16 Test 1 Listening
-(40 questions, four real audio parts plus the site-plan figure) are imported and published.
-Audio and figures are served from a host bind mount (`IELTS_MEDIA_ROOT`), so adding a recording
-needs no image rebuild.
+The largest was that running out of time produced nothing. Expiry set a status and stopped: no
+submission snapshot, no event, no score. A candidate who let the clock reach zero — which is how
+most people finish a section — or who closed the laptop, lost the sitting. Expiry now freezes the
+same immutable snapshot a submit does, stamped at the deadline, and a two-second sweep publishes
+it for marking under a row lock. The SPA stops taking answers at zero and waits for the server
+rather than submitting on its behalf, because the deadline is the server's.
 
-Platform: optional images on groups and questions; multi-skill import; `multiple-select`;
-candidate answers widened to `string | string[]`; post-submission review that shows the
-candidate's answer and a right/wrong mark but never the key; a launcher listing every exam plus
-a Full test mode; Writing marking (queue, four-criteria or single band, `WritingMarked` to
-Report, Task 2 weighted double); and `attempt.test_sessions` sequencing a three-skill sitting
-without touching timer or submit semantics.
+Second, the countdown ran on the browser's clock. The server's time was read once at load and
+overwritten by `Date.now()` a second later, so a machine ten minutes fast showed ten minutes less
+time than the candidate had. There is now a `GET /api/time` endpoint and a measured offset,
+corrected for half the round trip and re-measured on a schedule and on every focus and reconnect.
 
-Four defects were found and fixed while testing: question groups displayed out of order
-(ordering by `Id`) which affected all three published Reading tests; a figure missing alt text
-still published because the importer defaulted the alt; the Writing mark document was stored in
-PascalCase while the rest of the report is camelCase; and a Listening part rendered one audio
-player per question group. A first attempt at the ordering fix used a helper EF could not
-translate and returned 500 in production before being corrected.
+Then three things about who may do what: candidate sign-in and registration were counted in the
+same 1200-a-minute window as autosave, so a password could be guessed at over a thousand tries a
+minute; an attempt could be read, answered or submitted by anyone holding its id, including one
+that belonged to a signed-in candidate; and CORS allowed every origin, so any page a candidate
+visited could call the API from their browser and read what came back. All three are closed, with
+anonymous attempts deliberately left open because that is what makes a walk-in sitting work.
 
-Verification: a 20-check regression suite passes (catalog, group ordering, Reading grading
-28/40, Listening grading 32/40 with audio/figure/multi-select, full-test sequencing including
-the guard against skipping a live section, Writing marking in both modes with validation and
-auth, and media content types). Browser checks with Playwright confirmed the marking screen,
-the Inspera-style multi-select lock, one audio player per part, and the figure appearing only
-on its own question group.
+One finding was wrong and is worth recording as wrong. The audit claimed the production rate limit
+could be bypassed by sending an `X-Forwarded-For` header, because Caddy appends to a
+caller-supplied chain. Caddy 2.11 does not: with `trusted_proxies` unset it discards what the
+caller sent and writes what it observed. That was settled by standing the real containers up and
+watching what arrived, not by reading more carefully. The limiter still changed — it reads the
+chain from the right now — but as defence in depth, not a fix.
+
+The SPA also had no tests at all: 7,600 lines holding the timer, the autosave and every answer,
+checked only by `tsc` and a linter. It now has 30, over the exam clock (extracted into
+`src/examClock.ts` for the purpose), the word count a Writing minimum is judged against, and the
+answer inputs including deselect-to-empty and the Choose-TWO lock. `npm test` runs in CI.
+
+Verification: 121 backend tests pass, up from 108, including a new end-to-end check that a paper
+whose deadline passes with nobody watching is still marked, and that a paper already submitted is
+left exactly as it was. 30 frontend tests pass. `npm run lint` and `npm run build` pass. The
+nginx and Caddy configurations were validated against their real images.
 
 ## Next Session Startup
 
@@ -77,10 +91,13 @@ on its own question group.
 
 1. Build the remaining Cambridge 16 Listening tests (audio for Tests 2-4 is already staged in
    `~/ielts-content/media/cam16`); Test 1 is the worked example to copy.
-2. Decide on candidate accounts and score history. Attempts are still anonymous, so a learner
-   loses their history when browser storage is cleared.
-3. Serve the deployment over HTTPS behind a name before anyone outside the VPS uses it; the
-   admin password currently crosses the network in clear text on port 8090.
+2. Redeploy the production stack so the hardening is actually live, and check afterwards that a
+   test left to run out of time comes back marked.
+3. Widen answer normalization, or accept that every variant must be listed by hand. As it stands
+   a missing alternate marks a right answer wrong, which is the remaining way a candidate loses a
+   mark they earned.
 4. Resolve the Cambridge licensing question in `docs/content-attribution.md` before this
    deployment is shown to anyone beyond the class.
-5. REL-003 load testing and REL-007 dashboards remain open from Phase 5.
+5. Extend the SPA suite past the clock and the inputs: the autosave and IndexedDB replay path is
+   the next most valuable thing to pin, and the least pleasant to verify by hand.
+6. REL-003 load testing and REL-007 dashboards remain open from Phase 5.

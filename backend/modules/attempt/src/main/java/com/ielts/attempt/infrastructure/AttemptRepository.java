@@ -1,6 +1,7 @@
 package com.ielts.attempt.infrastructure;
 
 import com.ielts.attempt.domain.Attempt;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,4 +20,25 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     Optional<Attempt> findByIdForUpdate(@Param("id") UUID id);
 
     List<Attempt> findByCandidateIdOrderByCreatedAtDesc(UUID candidateId);
+
+    /**
+     * Attempts whose deadline has passed but which have no submission yet, so
+     * running out of time still produces a marked paper. Both live statuses are
+     * looked at: a request that arrived late already flipped some of these to
+     * Expired without sealing anything, and an abandoned attempt is still
+     * InProgress because nobody has asked about it since.
+     *
+     * <p>Returns ids rather than rows: each is then re-read under its own row
+     * lock, so a sweep cannot race a candidate submitting at the last second.
+     */
+    @Query(value = """
+            SELECT id FROM attempt.attempts
+            WHERE submission_json IS NULL
+              AND target_end_at_utc IS NOT NULL
+              AND target_end_at_utc <= :deadline
+              AND status IN ('InProgress', 'Expired')
+            ORDER BY target_end_at_utc
+            LIMIT :limit
+            """, nativeQuery = true)
+    List<UUID> findSealableExpiredIds(@Param("deadline") OffsetDateTime deadline, @Param("limit") int limit);
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react
 import { Route, Routes } from 'react-router-dom'
 import { Save, Send, TriangleAlert, Volume2, X } from 'lucide-react'
 import { countWords } from './wordCount'
+import { formatRemaining, isFinished, isTimeUp, measureServerOffset, secondsRemaining } from './examClock'
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
 import { ResultView } from './ResultView'
@@ -39,16 +40,22 @@ const sessionStorageKey = 'ielts-test-session-id'
 const clientInstanceStorageKey = 'ielts-client-instance-id'
 const submitKeyPrefix = 'ielts-submit-key-'
 
+/**
+ * The browser's wall clock, read through one place. Everything that needs it in
+ * the component reads it here so the countdown has a single, greppable source
+ * of raw time — the corrected clock is the derived `now`, and that is what any
+ * timing decision should use.
+ */
+function wallClockMs() {
+  return Date.now()
+}
+
 function getClientInstanceId() {
   const existing = localStorage.getItem(clientInstanceStorageKey)
   if (existing) return existing
   const created = crypto.randomUUID()
   localStorage.setItem(clientInstanceStorageKey, created)
   return created
-}
-
-function formatTime(seconds: number) {
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
 function getSubmitKey(attemptId: string) {
@@ -103,7 +110,9 @@ function CandidateApp() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('Loading practice tests...')
   const [connectionState, setConnectionState] = useState('Online')
-  const [now, setNow] = useState(0)
+  const [clientNow, setClientNow] = useState(() => wallClockMs())
+  // How far the browser's clock is from the server's, measured rather than assumed.
+  const [serverOffsetMs, setServerOffsetMs] = useState(0)
   const [sequence, setSequence] = useState(0)
   const [theme, setTheme] = useState<Theme>('standard')
   const [fontScale, setFontScale] = useState<FontScale>('standard')
@@ -120,6 +129,16 @@ function CandidateApp() {
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
   const saveChangesFromEffect = useEffectEvent(saveChanges)
   const resumeAttemptFromOnlineEvent = useEffectEvent(resumeAttempt)
+
+  // The countdown is drawn against a server-corrected clock, never the browser's
+  // own. `timeIsUp` means the clock reached zero and the server has not caught
+  // up yet: answers stop being taken here, and ending the attempt stays the
+  // server's to do.
+  const now = clientNow + serverOffsetMs
+  const secondsLeft = secondsRemaining(attempt?.targetEndAtUtc, now)
+  const timeIsUp = isTimeUp(attempt?.status, attempt?.targetEndAtUtc, now)
+  const finishExpiredFromEffect = useEffectEvent(finishExpired)
+  const syncServerClockFromEffect = useEffectEvent(syncServerClock)
 
   // Reloaded when the signed-in candidate changes and each time the launcher is
   // shown again, so a test just finished appears without a page refresh.
@@ -151,8 +170,29 @@ function CandidateApp() {
   }, [api])
 
   useEffect(() => {
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
+    // Only the browser's own tick; the offset is applied where `now` is derived,
+    // so a re-synchronisation does not restart the interval.
+    const interval = window.setInterval(() => setClientNow(wallClockMs()), 1000)
     return () => window.clearInterval(interval)
+  }, [])
+
+  /**
+   * Keeps the countdown honest. A browser clock drifts, and a suspended laptop
+   * comes back wrong by however long it was asleep, so the offset is re-measured
+   * on a schedule and every time the tab or the connection comes back rather
+   * than once at the start.
+   */
+  useEffect(() => {
+    void syncServerClockFromEffect()
+    const interval = window.setInterval(() => { void syncServerClockFromEffect() }, 60_000)
+    const resync = () => { if (document.visibilityState === 'visible') void syncServerClockFromEffect() }
+    document.addEventListener('visibilitychange', resync)
+    window.addEventListener('online', resync)
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener('visibilitychange', resync)
+      window.removeEventListener('online', resync)
+    }
   }, [])
 
   useEffect(() => {
@@ -166,10 +206,27 @@ function CandidateApp() {
   }, [])
 
   useEffect(() => {
-    if (!attempt || attempt.status !== 'InProgress' || sequence <= attempt.lastAcceptedSequence) return
+    if (!attempt || attempt.status !== 'InProgress' || timeIsUp) return
+    if (sequence <= attempt.lastAcceptedSequence) return
     const timer = window.setTimeout(() => { void saveChangesFromEffect(sequence, answers, reviewFlags) }, 700)
     return () => window.clearTimeout(timer)
-  }, [answers, attempt, reviewFlags, sequence])
+  }, [answers, attempt, reviewFlags, sequence, timeIsUp])
+
+  // Waits for the server to finish the attempt, rather than asking it to. The
+  // deadline belongs to the server and it ends the attempt on its own — including
+  // for a candidate whose laptop is shut — so all this does is watch for the
+  // marked paper and show it.
+  useEffect(() => {
+    if (!timeIsUp) return
+    let cancelled = false
+    let timer = 0
+    const poll = async () => {
+      if (cancelled || await finishExpiredFromEffect()) return
+      timer = window.setTimeout(() => { void poll() }, 1500)
+    }
+    void poll()
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [timeIsUp])
 
   const attemptId = attempt?.attemptId
   useEffect(() => {
@@ -208,12 +265,36 @@ function CandidateApp() {
     setAudioNowPlaying(playing ? title : '')
   }, [])
 
+  /**
+   * Records how far this browser's clock is from the server's. Half the round
+   * trip is the closest estimate of the moment the server read its own clock,
+   * which keeps a slow connection from being mistaken for a wrong clock.
+   */
+  function applyServerTime(serverNowUtc: string | undefined, sentAt: number) {
+    const offset = measureServerOffset(serverNowUtc, sentAt, wallClockMs())
+    if (offset !== null) setServerOffsetMs(offset)
+  }
+
+  async function syncServerClock() {
+    const sentAt = wallClockMs()
+    try {
+      const response = await fetch(`${api}/api/time`)
+      if (!response.ok) return
+      const body = await response.json() as { serverNowUtc: string }
+      applyServerTime(body.serverNowUtc, sentAt)
+    } catch {
+      // Unreachable: keep the offset already measured rather than falling back
+      // to the browser clock, which is the thing being corrected for.
+    }
+  }
+
   async function resumeAttempt(attemptId: string) {
+    const sentAt = wallClockMs()
     try {
       const response = await fetch(`${api}/api/attempts/${attemptId}`)
       if (!response.ok) { localStorage.removeItem(attemptStorageKey); return }
       const loaded = await response.json() as Attempt
-      loadAttempt(loaded)
+      loadAttempt(loaded, sentAt)
       await replayQueuedChanges(loaded, true)
     } catch {
       setConnectionState('Offline')
@@ -221,12 +302,14 @@ function CandidateApp() {
     }
   }
 
-  function loadAttempt(loaded: Attempt) {
+  function loadAttempt(loaded: Attempt, sentAt: number) {
     setAttempt(loaded)
     setAnswers(loaded.answers ?? {})
     setReviewFlags(loaded.reviewFlags ?? {})
     setSequence(loaded.lastAcceptedSequence)
-    setNow(Date.parse(loaded.serverNowUtc))
+    // Every attempt response carries the server's clock, so opening a test is
+    // itself a synchronisation and the countdown starts already corrected.
+    applyServerTime(loaded.serverNowUtc, sentAt)
     setConnectionState('Online')
     setHighlights([])
     setNotes([])
@@ -248,11 +331,12 @@ function CandidateApp() {
       })
       if (!createResponse.ok) throw new Error('Create failed')
       const created = await createResponse.json() as Attempt
+      const startSentAt = wallClockMs()
       const startResponse = await fetch(`${api}/api/attempts/${created.attemptId}/start`, { method: 'POST' })
       if (!startResponse.ok) throw new Error('Start failed')
       const started = await startResponse.json() as Attempt
       localStorage.setItem(attemptStorageKey, started.attemptId)
-      loadAttempt(started)
+      loadAttempt(started, startSentAt)
       setMessage('All changes saved')
     } catch {
       setConnectionState('Offline')
@@ -286,12 +370,13 @@ function CandidateApp() {
     setSession(view)
     localStorage.setItem(sessionStorageKey, view.sessionId)
     if (!view.currentAttemptId) { setMessage('Full test complete.'); return }
+    const sentAt = wallClockMs()
     const response = await fetch(`${api}/api/attempts/${view.currentAttemptId}`)
     if (!response.ok) { setMessage('Could not open the next section.'); return }
     const loaded = await response.json() as Attempt
     localStorage.setItem(attemptStorageKey, loaded.attemptId)
     setReviewing(null)
-    loadAttempt(loaded)
+    loadAttempt(loaded, sentAt)
     setMessage(`${loaded.sectionType} section started.`)
   }
 
@@ -414,6 +499,7 @@ function CandidateApp() {
   async function submitAttempt() {
     if (!attempt || attempt.status !== 'InProgress') return
     setBusy(true)
+    await syncServerClock()
     const needsSave = sequence > attempt.lastAcceptedSequence
     if (needsSave && !await saveChanges(sequence, answers, reviewFlags)) { setBusy(false); return }
     if (!await replayQueuedChanges(attempt)) { setBusy(false); return }
@@ -432,6 +518,36 @@ function CandidateApp() {
       setMessage('Could not submit while offline')
     } finally {
       setBusy(false)
+    }
+  }
+
+  /**
+   * Picks up the attempt once the clock has run out. Returns whether the server
+   * has ended it, so the caller knows to stop asking. Answers are replaced by
+   * what the server accepted: those are the ones being marked, and showing
+   * anything else would tell the candidate their paper says something it does not.
+   */
+  async function finishExpired(): Promise<boolean> {
+    if (!attempt) return true
+    const sentAt = wallClockMs()
+    try {
+      const response = await fetch(`${api}/api/attempts/${attempt.attemptId}`)
+      if (!response.ok) return false
+      const loaded = await response.json() as Attempt
+      applyServerTime(loaded.serverNowUtc, sentAt)
+      if (loaded.status === 'InProgress') return false
+
+      setAttempt(loaded)
+      setAnswers(loaded.answers ?? {})
+      setReviewFlags(loaded.reviewFlags ?? {})
+      setConnectionState('Online')
+      setMessage(loaded.status === 'Expired'
+        ? 'Time is up. Your answers were submitted automatically.'
+        : 'Test submitted')
+      return true
+    } catch {
+      setConnectionState('Offline')
+      return false
     }
   }
 
@@ -480,7 +596,8 @@ function CandidateApp() {
   // Between sections of a full test the score is not shown; results come after the last section.
   const midSession = Boolean(session) && session!.currentIndex + 1 < session!.sections.length
   const section = attempt.snapshot.sections.find((item) => item.type === attempt.sectionType)
-  const secondsLeft = attempt.targetEndAtUtc ? Math.max(0, Math.ceil((Date.parse(attempt.targetEndAtUtc) - now) / 1000)) : 0
+  const finished = isFinished(attempt.status)
+  const answersLocked = attempt.status !== 'InProgress' || timeIsUp
   const warning = secondsLeft <= 300 && secondsLeft > 0
   const critical = secondsLeft <= 120 && secondsLeft > 0
   const timerClass = critical ? 'timer critical' : warning ? 'timer warning' : 'timer'
@@ -500,7 +617,7 @@ function CandidateApp() {
         <div className="topbar-center">
           <strong className={timerClass} aria-live="polite">
             {critical && <TriangleAlert size={17} aria-hidden="true" />}
-            {' '}Time left {formatTime(secondsLeft)}
+            {' '}Time left {formatRemaining(secondsLeft)}
             {critical && <span className="sr-only">. Less than two minutes remaining.</span>}
           </strong>
         </div>
@@ -512,17 +629,17 @@ function CandidateApp() {
           <div className="exam-controls" aria-label="Display settings">
             <select value={fontScale} onChange={(event) => setFontScale(event.target.value as FontScale)} aria-label="Font size"><option value="standard">Standard text</option><option value="large">Large text</option><option value="extraLarge">Extra large text</option></select>
             <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)} aria-label="Colour theme"><option value="standard">Standard</option><option value="yellowBlack">Yellow on Black</option><option value="blackYellow">Black on Yellow</option><option value="blueLight">Blue on Light Blue</option></select>
-            {attempt.status === 'InProgress' && <button onClick={() => void saveAndRestore()} disabled={busy} title="Save now and restore pending local changes"><Save size={15} aria-hidden="true" />Save</button>}
+            {!answersLocked && <button onClick={() => void saveAndRestore()} disabled={busy} title="Save now and restore pending local changes"><Save size={15} aria-hidden="true" />Save</button>}
             <button onClick={exitAttempt}>Exit</button>
-            {attempt.status === 'InProgress' && <button className="submit-button" onClick={() => setSubmitOpen(true)}><Send size={15} aria-hidden="true" />Submit</button>}
+            {!answersLocked && <button className="submit-button" onClick={() => setSubmitOpen(true)}><Send size={15} aria-hidden="true" />Submit</button>}
           </div>
         </div>
       </header>
 
       <div id="exam-content" className="exam-content-region">
-        {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} highlights={highlights} notes={notes} onAnswer={updateAnswer} onReview={updateReview} onCreateHighlight={createHighlight} onRemoveHighlight={removeHighlight} onAddNote={addNote} onRemoveNote={removeNote} />}
-        {section?.type === 'Listening' && <ListeningWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={attempt.status !== 'InProgress'} onAnswer={updateAnswer} onReview={updateReview} onPlaybackChange={handlePlaybackChange} />}
-        {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} onAnswer={updateAnswer} />}
+        {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={answersLocked} highlights={highlights} notes={notes} onAnswer={updateAnswer} onReview={updateReview} onCreateHighlight={createHighlight} onRemoveHighlight={removeHighlight} onAddNote={addNote} onRemoveNote={removeNote} />}
+        {section?.type === 'Listening' && <ListeningWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={answersLocked} onAnswer={updateAnswer} onReview={updateReview} onPlaybackChange={handlePlaybackChange} />}
+        {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} locked={answersLocked} onAnswer={updateAnswer} />}
         {!section && <div className="workspace-message">This section is unavailable.</div>}
       </div>
       {session && attempt.status !== 'InProgress' && (
@@ -537,7 +654,12 @@ function CandidateApp() {
           </button>
         </div>
       )}
-      {midSession ? null : attempt.status === 'Submitted'
+      {timeIsUp && (
+        <div className="completion-banner" role="status">
+          Time is up. Your answers are being submitted and marked — this takes a moment.
+        </div>
+      )}
+      {midSession || timeIsUp ? null : finished
         ? reviewing
           ? <ReviewView attempt={attempt} outcomes={reviewing} onBack={() => setReviewing(null)} />
           : <ResultView attemptId={attempt.attemptId} sectionType={attempt.sectionType} api={api} onExit={exitAttempt} onReview={setReviewing} />
@@ -558,7 +680,7 @@ function CandidateApp() {
   )
 }
 
-function WritingWorkspace({ attempt, answers, onAnswer }: { attempt: Attempt; answers: Record<string, AnswerValue>; onAnswer: (id: string, value: AnswerValue) => void }) {
+function WritingWorkspace({ attempt, answers, locked, onAnswer }: { attempt: Attempt; answers: Record<string, AnswerValue>; locked: boolean; onAnswer: (id: string, value: AnswerValue) => void }) {
   const tasks = useMemo(() => getWritingTasks(attempt), [attempt])
   const [activeTask, setActiveTask] = useState(0)
   const [mobilePane, setMobilePane] = useState<'prompt' | 'editor'>('prompt')
@@ -578,7 +700,7 @@ function WritingWorkspace({ attempt, answers, onAnswer }: { attempt: Attempt; an
           right={(
             <section className={mobilePane === 'editor' ? 'editor-pane active' : 'editor-pane'} aria-label="Writing answer editor">
               <div className="editor-column">
-                {task && <textarea value={answerText(answers[task.question.id])} onChange={(event) => onAnswer(task.question.id, event.target.value)} className="writing-editor" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" aria-label={`Writing Task ${task.task} answer`} disabled={attempt.status !== 'InProgress'} />}
+                {task && <textarea value={answerText(answers[task.question.id])} onChange={(event) => onAnswer(task.question.id, event.target.value)} className="writing-editor" spellCheck={false} autoComplete="off" autoCorrect="off" autoCapitalize="off" data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" aria-label={`Writing Task ${task.task} answer`} disabled={locked} />}
                 <div className="editor-statusbar" role="status">Word count: <strong>{task ? countWords(answerText(answers[task.question.id])) : 0}</strong>{task && <span> — Minimum: {task.minimumWords}</span>}</div>
               </div>
             </section>
