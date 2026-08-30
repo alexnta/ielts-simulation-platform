@@ -34,6 +34,11 @@ ADMIN_PASSWORD = os.environ.get("IELTS_ADMIN_PASSWORD", "local-admin-password")
 # The seeded practice exam, and the answers CatalogSeedData gives its Reading
 # section. Question 4 is left wrong on purpose: a marker that says everything is
 # correct is not a marker.
+# By id, not by code. The id is the seeded exam's identity and never moves; the
+# code is a label an administrator may change, and the library is ordered by it -
+# so moving a four-question demo out from above the real papers is a reasonable
+# thing for them to have done.
+SEED_EXAM_ID = "10000000-0000-0000-0000-000000000001"
 SEED_EXAM_CODE = "ACADEMIC-PRACTICE-001"
 SEED_READING_ANSWERS = {1: "False", 2: "resources", 3: "food", 4: "social"}
 ANSWER_CORRECTLY_UP_TO = 3
@@ -128,8 +133,10 @@ status, exams = call("GET", "/api/catalog/exams")
 check("published exams are listed", status == 200 and isinstance(exams, list) and exams,
       f"{len(exams) if isinstance(exams, list) else 0} exams")
 
-target = next((exam for exam in exams if exam["code"] == SEED_EXAM_CODE), None)
-if not check(f"the seeded exam {SEED_EXAM_CODE} is published", target is not None):
+target = next((exam for exam in exams if exam["examId"] == SEED_EXAM_ID),
+              next((exam for exam in exams if exam["code"] == SEED_EXAM_CODE), None))
+if not check("the seeded practice exam is published",
+             target is not None, target["code"] if target else "not found"):
     print("\nWithout it the graded run cannot be checked. Is ielts.catalog.seed-enabled off?")
     sys.exit(1)
 

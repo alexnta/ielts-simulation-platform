@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test'
-import { READING, SEED_EXAM_NAME } from './seed-exam'
+import { READING, seedExamName } from './seed-exam'
 
 /**
  * A candidate whose browser reloads mid-paper - a stray shortcut, a crash, a
@@ -7,9 +7,10 @@ import { READING, SEED_EXAM_NAME } from './seed-exam'
  * answers they had given and the time they had left. Losing either is losing
  * the test, so this is pinned in the browser rather than only in a unit test.
  */
-test('a refresh mid-paper keeps the answers and the clock', async ({ page }) => {
+test('a refresh mid-paper keeps the answers and the clock', async ({ page, request }) => {
+  const seedExam = await seedExamName(request)
   await page.goto('/')
-  await page.locator('article.exam-list-item', { hasText: SEED_EXAM_NAME })
+  await page.locator('article.exam-list-item', { hasText: seedExam })
     .getByRole('button', { name: 'Start Reading' }).click()
 
   const timer = page.getByText(/Time left \d+:\d+/)

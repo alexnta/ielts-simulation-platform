@@ -48,6 +48,40 @@ public class Exam implements Persistable<UUID> {
         this.type = type;
     }
 
+    /**
+     * Renames the exam, and can move its code.
+     *
+     * <p>The code is not decoration. It is what a re-import matches on, so an
+     * exam renamed to a code that a source file no longer uses will be imported
+     * again as a new exam rather than as a new version of this one. That is the
+     * whole risk and it is the caller's to accept: the alternative was a
+     * catalogue where a paper's name and the order it appears in could never be
+     * corrected after publication.
+     *
+     * <p>Versions are untouched. What was published stays exactly as published -
+     * this changes the label on the folder, not the papers in it.
+     */
+    public void rename(String code, String name) {
+        this.code = requireCode(code);
+        this.name = requireName(name);
+    }
+
+    public static String requireCode(String code) {
+        String trimmed = code == null ? "" : code.trim().toUpperCase(java.util.Locale.ROOT);
+        if (trimmed.isEmpty() || trimmed.length() > 64) {
+            throw new IllegalArgumentException("An exam code must be between 1 and 64 characters.");
+        }
+        return trimmed;
+    }
+
+    public static String requireName(String name) {
+        String trimmed = name == null ? "" : name.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 300) {
+            throw new IllegalArgumentException("An exam name must be between 1 and 300 characters.");
+        }
+        return trimmed;
+    }
+
     public UUID getId() {
         return id;
     }

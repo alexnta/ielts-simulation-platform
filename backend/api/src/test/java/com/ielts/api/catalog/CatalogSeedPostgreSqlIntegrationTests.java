@@ -2,8 +2,12 @@ package com.ielts.api.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ielts.catalog.domain.Exam;
 import com.ielts.catalog.domain.ExamVersion;
 import com.ielts.catalog.domain.ExamVersionStatus;
+import com.ielts.catalog.infrastructure.CatalogAdminService;
+import com.ielts.catalog.infrastructure.CatalogSeedData;
+import com.ielts.catalog.infrastructure.ExamRepository;
 import com.ielts.catalog.infrastructure.ExamVersionRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +34,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CatalogSeedPostgreSqlIntegrationTests {
 
+    private static final UUID EXAM_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
     private static final UUID LEGACY_VERSION = UUID.fromString("20000000-0000-0000-0000-000000000002");
     private static final UUID CURRENT_VERSION = UUID.fromString("20000000-0000-0000-0000-000000000003");
 
@@ -39,6 +44,31 @@ class CatalogSeedPostgreSqlIntegrationTests {
 
     @Autowired
     private ExamVersionRepository examVersions;
+
+    @Autowired
+    private ExamRepository exams;
+
+    @Autowired
+    private CatalogAdminService catalogAdmin;
+
+    @Test
+    @Transactional
+    @DisplayName("seeding again finds a renamed seed exam instead of trying to insert it twice")
+    void seedingIsSafeAfterTheExamIsRenamed() {
+        // Renaming the seed exam is a reasonable thing to do: the library is
+        // ordered by code, and a four-question demo sorting above every real
+        // paper is exactly what an administrator would want to move.
+        catalogAdmin.rename(EXAM_ID, "ZZ-DEMO-001", "Demo Practice Test");
+
+        // The seeder used to look the exam up by code, so after a rename it
+        // found nothing and tried to insert a second row under the same primary
+        // key - a constraint violation on every subsequent start.
+        CatalogSeedData.seed(exams, examVersions);
+
+        Exam exam = exams.findById(EXAM_ID).orElseThrow();
+        assertThat(exam.getCode()).as("the rename is not undone by seeding").isEqualTo("ZZ-DEMO-001");
+        assertThat(exams.findAll()).hasSize(1);
+    }
 
     @Test
     @Transactional

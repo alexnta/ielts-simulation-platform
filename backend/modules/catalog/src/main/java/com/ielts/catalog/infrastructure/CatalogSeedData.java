@@ -44,7 +44,13 @@ public final class CatalogSeedData {
 
     /** Adds whichever seed versions are missing; never touches one that exists. */
     public static void seed(ExamRepository exams, ExamVersionRepository examVersions) {
-        Optional<Exam> found = exams.findByCode(EXAM_CODE);
+        // By id, not by code. The id is this exam's identity and never moves;
+        // the code is a label an administrator may change, and looking it up by
+        // the label meant a renamed seed exam was not found - so every restart
+        // tried to insert a second row under the same primary key and threw.
+        // The code lookup stays as a fallback for a database seeded before the
+        // ids were fixed.
+        Optional<Exam> found = exams.findById(EXAM_ID).or(() -> exams.findByCode(EXAM_CODE));
         Exam exam = found.orElseGet(() ->
                 new Exam(EXAM_ID, EXAM_CODE, "Academic Practice Test 001", ExamType.ACADEMIC));
 

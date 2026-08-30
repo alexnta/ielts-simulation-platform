@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ielts.catalog.domain.CatalogContentHash;
 import com.ielts.catalog.domain.DeterministicId;
+import com.ielts.catalog.infrastructure.CatalogAdminService;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminRenameResult;
 import com.ielts.catalog.infrastructure.CatalogImportService;
 import com.ielts.catalog.infrastructure.CatalogImportService.CatalogImportResult;
 import com.ielts.catalog.infrastructure.ExamVersionRepository;
@@ -46,6 +48,9 @@ class CatalogImportPostgreSqlIntegrationTests {
 
     @Autowired
     private CatalogImportService importer;
+
+    @Autowired
+    private CatalogAdminService catalogAdmin;
 
     @Autowired
     private ExamVersionRepository examVersions;
@@ -103,6 +108,51 @@ class CatalogImportPostgreSqlIntegrationTests {
         assertThat(result.examId()).isEqualTo(DeterministicId.forName("exam:SRC-A"));
         assertThat(result.examVersionId()).isEqualTo(DeterministicId.forName("version:SRC-A"));
         assertThat(result.questionCount()).isEqualTo(16);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("an exam can be renamed and moved to another code, and its version does not move with it")
+    void anExamCanBeRenamed() {
+        CatalogImportResult imported = importer.importSource(null, null, source("RENAME-ME", "rename"));
+        String hashBefore = examVersions.findById(imported.examVersionId()).orElseThrow().getContentHash();
+
+        AdminRenameResult renamed = catalogAdmin.rename(imported.examId(), "zz-renamed", "Renamed Properly");
+
+        assertThat(renamed.outcome()).isEqualTo("Renamed");
+        // Upper-cased, because that is what every other comparison on a code does.
+        assertThat(renamed.code()).isEqualTo("ZZ-RENAMED");
+        assertThat(renamed.name()).isEqualTo("Renamed Properly");
+
+        // The version is what attempts reference, and it did not move: same id,
+        // same content hash. Renaming changes the label on the folder, not the
+        // papers in it.
+        assertThat(examVersions.findById(imported.examVersionId()).orElseThrow().getContentHash())
+                .isEqualTo(hashBefore);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("a rename onto a code another exam already uses is refused")
+    void renamingOntoATakenCodeIsRefused() {
+        importer.importSource(null, null, source("TAKEN-CODE", "taken"));
+        CatalogImportResult second = importer.importSource(null, null, source("FREE-CODE", "free"));
+
+        AdminRenameResult refused = catalogAdmin.rename(second.examId(), "TAKEN-CODE", "Second");
+
+        // Two exams under one code would make which of them a re-import updates
+        // a coin toss.
+        assertThat(refused.outcome()).isEqualTo("Duplicate");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("a rename to a blank code or name is refused rather than stored")
+    void renamingToNothingIsRefused() {
+        CatalogImportResult imported = importer.importSource(null, null, source("KEEP-NAME", "keep"));
+
+        assertThat(catalogAdmin.rename(imported.examId(), "  ", "Fine").outcome()).isEqualTo("Invalid");
+        assertThat(catalogAdmin.rename(imported.examId(), "FINE", " ").outcome()).isEqualTo("Invalid");
     }
 
     @Test

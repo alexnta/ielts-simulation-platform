@@ -315,4 +315,13 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
   scariest failure in the system the quietest: dispatch stopping raises no error a candidate can see, their
   paper is submitted and the result page simply never fills in. Three counters — dispatched, failed,
   dead-lettered — and the two alerts that watch them.
+- [x] `CAT-009` `DONE` An exam can be renamed, and its code moved with it. There was no way to do
+  this at all, which sounds small: the library is ordered by code, so the four-question demo sat
+  above every real paper on every tab and nothing could move it. Admin only, because the code is
+  what a re-import matches on. Versions are untouched - same id, same content hash, pinned by a test.
+- [x] `CAT-010` `DONE` The seeder finds its exam by id rather than by code, which the rename
+  immediately proved necessary: renamed, the lookup found nothing, and every subsequent start tried
+  to insert a second row under the same primary key and threw a constraint violation. Found by
+  doing it, not by reading it. The e2e specs and the smoke suite learned the same lesson and now
+  locate the seeded exam by its id too.
 

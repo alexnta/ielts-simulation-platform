@@ -140,6 +140,20 @@ Answer keys live in a server-only `answer_key_json` column. They never appear in
 snapshot, a score report or the post-submission review, which shows only whether each answer
 was right.
 
+## Renaming an exam
+
+The candidate library is ordered by exam code, so a paper named badly once was
+ordered badly for ever — the four-question seeded demo sat above every real
+paper on every tab because "A" comes before "C". **Rename** on the exam list
+moves both the code and the name. Administrators only, and versions are not
+touched: what was published stays published, byte for byte, with the same
+content hash.
+
+The code is not decoration. A re-import matches an exam by it, so a paper moved
+to a code its source file no longer names will import again as a *new* exam
+rather than as a new version of the old one. That is the whole risk, and it is
+why the rename is an Admin action rather than an Editor one.
+
 ## The score is its own page
 
 A finished paper sends the candidate to `/results/{attemptId}`, away from the exam shell. The

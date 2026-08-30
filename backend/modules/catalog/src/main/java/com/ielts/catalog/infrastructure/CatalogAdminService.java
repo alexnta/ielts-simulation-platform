@@ -2,6 +2,7 @@ package com.ielts.catalog.infrastructure;
 
 import com.ielts.catalog.domain.CatalogOrdering;
 import com.ielts.catalog.domain.CatalogPublication;
+import com.ielts.catalog.domain.Exam;
 import com.ielts.catalog.domain.ExamVersion;
 import com.ielts.catalog.domain.ExamVersionStatus;
 import com.ielts.catalog.domain.Part;
@@ -16,6 +17,7 @@ import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminExamSummary;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminGroupDetails;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPartDetails;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPublishResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminRenameResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminQuestionDetails;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminSectionDetails;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
@@ -129,6 +131,48 @@ public class CatalogAdminService {
 
         examVersions.save(version);
         return new AdminAnswerKeyUpdateResult("Updated", List.of(), List.of());
+    }
+
+    /**
+     * Renames an exam and, if asked, moves its code.
+     *
+     * <p>There was no way to do this at all, which sounds like a small gap and
+     * is not: the candidate library is ordered by code, so a paper named badly
+     * once was ordered badly for ever, and the four-question seeded demo sat
+     * above every real paper on every tab because "A" comes before "C".
+     *
+     * <p>Versions are not touched. What was published stays published, byte for
+     * byte, with the same content hash - the attempts referencing it are
+     * referencing the version, not the label on the exam.
+     */
+    @Transactional
+    public AdminRenameResult rename(UUID examId, String code, String name) {
+        Optional<Exam> found = exams.findById(examId);
+        if (found.isEmpty()) {
+            return new AdminRenameResult("NotFound", null, null, "No exam with that id.");
+        }
+
+        String normalizedCode;
+        String trimmedName;
+        try {
+            normalizedCode = Exam.requireCode(code);
+            trimmedName = Exam.requireName(name);
+        } catch (IllegalArgumentException invalid) {
+            return new AdminRenameResult("Invalid", null, null, invalid.getMessage());
+        }
+
+        Exam exam = found.get();
+        // Codes are unique because a re-import finds an exam by its code; two
+        // exams sharing one would make which version a file updates a coin toss.
+        Optional<Exam> clash = exams.findByCode(normalizedCode);
+        if (clash.isPresent() && !clash.get().getId().equals(examId)) {
+            return new AdminRenameResult("Duplicate", null, null,
+                    "Another exam already uses the code '" + normalizedCode + "'.");
+        }
+
+        exam.rename(normalizedCode, trimmedName);
+        exams.save(exam);
+        return new AdminRenameResult("Renamed", exam.getCode(), exam.getName(), null);
     }
 
     @Transactional

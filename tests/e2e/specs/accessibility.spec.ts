@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { READING, SEED_EXAM_NAME } from './seed-exam'
+import { READING, seedExamName } from './seed-exam'
 
 const ADMIN_EMAIL = process.env.IELTS_ADMIN_EMAIL ?? 'admin@ielts.local'
 const ADMIN_PASSWORD = process.env.IELTS_ADMIN_PASSWORD ?? 'local-admin-password'
@@ -35,18 +35,20 @@ test('the practice library has no accessibility violations', async ({ page }) =>
   expect(await violations(page)).toEqual([])
 })
 
-test('the exam workspace has no accessibility violations', async ({ page }) => {
+test('the exam workspace has no accessibility violations', async ({ page, request }) => {
+  const seedExam = await seedExamName(request)
   await page.goto('/')
-  await page.locator('article.exam-list-item', { hasText: SEED_EXAM_NAME })
+  await page.locator('article.exam-list-item', { hasText: seedExam })
     .getByRole('button', { name: 'Start Reading' }).click()
   await expect(page.getByText(/Time left \d+:\d+/)).toBeVisible()
 
   expect(await violations(page)).toEqual([])
 })
 
-test('the submit dialog has no accessibility violations', async ({ page }) => {
+test('the submit dialog has no accessibility violations', async ({ page, request }) => {
+  const seedExam = await seedExamName(request)
   await page.goto('/')
-  await page.locator('article.exam-list-item', { hasText: SEED_EXAM_NAME })
+  await page.locator('article.exam-list-item', { hasText: seedExam })
     .getByRole('button', { name: 'Start Reading' }).click()
   await page.getByRole('radio', { name: READING.q1.radio }).check()
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
@@ -55,9 +57,10 @@ test('the submit dialog has no accessibility violations', async ({ page }) => {
   expect(await violations(page)).toEqual([])
 })
 
-test('the result page has no accessibility violations', async ({ page }) => {
+test('the result page has no accessibility violations', async ({ page, request }) => {
+  const seedExam = await seedExamName(request)
   await page.goto('/')
-  await page.locator('article.exam-list-item', { hasText: SEED_EXAM_NAME })
+  await page.locator('article.exam-list-item', { hasText: seedExam })
     .getByRole('button', { name: 'Start Reading' }).click()
   await page.getByRole('radio', { name: READING.q1.radio }).check()
   await page.getByRole('button', { name: 'Submit', exact: true }).click()

@@ -77,6 +77,10 @@ public final class CatalogAdminViews {
     public record AdminPublishResult(String outcome, String contentHash, List<String> errors) {
     }
 
+    /** {@code outcome} is Renamed, NotFound, Duplicate or Invalid. */
+    public record AdminRenameResult(String outcome, String code, String name, String error) {
+    }
+
     public record AdminDeleteResult(String outcome, List<String> errors) {
     }
 }

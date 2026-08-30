@@ -8,6 +8,7 @@ import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminAnswerKeyUpdateRe
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminDeleteResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminExamSummary;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPublishResult;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminRenameResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
 import java.net.URI;
 import java.util.ArrayList;
@@ -32,6 +33,9 @@ import tools.jackson.databind.JsonNode;
  */
 @RestController
 public class CatalogAdminController {
+
+    public record RenameExamRequest(String code, String name) {
+    }
 
     public record ErrorResponse(String error) {
     }
@@ -100,6 +104,27 @@ public class CatalogAdminController {
     private static String readOptionalString(JsonNode body, String propertyName) {
         JsonNode value = body == null ? null : body.get(propertyName);
         return value != null && value.isString() ? value.stringValue() : null;
+    }
+
+    /**
+     * Renames an exam, and moves its code if asked.
+     *
+     * <p>Admin only, and not Editor: the code is what a re-import matches on, so
+     * moving it decides whether the next upload of a source file becomes a new
+     * version of this exam or a second exam beside it. That is a catalogue
+     * decision rather than a content one.
+     */
+    @PreAuthorize("hasAuthority('Admin')")
+    @PutMapping("/api/admin/catalog/exams/{examId}")
+    public ResponseEntity<?> rename(@PathVariable UUID examId, @RequestBody RenameExamRequest request) {
+        AdminRenameResult result = catalog.rename(examId, request.code(), request.name());
+        return switch (result.outcome()) {
+            case "Renamed" -> ResponseEntity.ok(result);
+            case "NotFound" -> ResponseEntity.notFound().build();
+            case "Duplicate" -> ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(new ErrorResponse(result.error()));
+            default -> ResponseEntity.badRequest().body(new ErrorResponse(result.error()));
+        };
     }
 
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")

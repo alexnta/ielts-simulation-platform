@@ -1,15 +1,16 @@
 import { expect, test } from '@playwright/test'
-import { READING, SEED_EXAM_NAME } from './seed-exam'
+import { READING, seedExamName } from './seed-exam'
 
 /**
  * The whole point of the product, in a browser: pick a paper, answer it, submit
  * it, and be told what it came to. The API-level smoke test covers the same
  * ground more cheaply - what this adds is that a person can actually do it.
  */
-test('a Reading paper can be sat, submitted and marked', async ({ page }) => {
+test('a Reading paper can be sat, submitted and marked', async ({ page, request }) => {
+  const seedExam = await seedExamName(request)
   await page.goto('/')
 
-  const card = page.locator('article.exam-list-item', { hasText: SEED_EXAM_NAME })
+  const card = page.locator('article.exam-list-item', { hasText: seedExam })
   await expect(card).toBeVisible()
   await card.getByRole('button', { name: 'Start Reading' }).click()
 
@@ -48,7 +49,8 @@ test('a Reading paper can be sat, submitted and marked', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Reading result' })).toBeVisible()
 })
 
-test('the console is not advertised to candidates', async ({ page }) => {
+test('the console is not advertised to candidates', async ({ page, request }) => {
+  const seedExam = await seedExamName(request)
   await page.goto('/')
   await expect(page.getByRole('link', { name: /admin/i })).toHaveCount(0)
 })
