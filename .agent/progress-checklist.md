@@ -286,3 +286,23 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
   other way round, and the two are separate for the reason the second one exists: asking the
   register's question through the queue's contract would list every attempt in the database.
 
+## A full sitting, and the guessable class code (2026-08-30)
+
+- [x] `CONTENT-004` `DONE` `CAM-FULL-TEST-01` publishes the Cambridge 16 Listening paper, the first
+  Cambridge Reading paper and a Writing Task 2 under one exam code — 81 questions across three
+  sections. The Full test tab had been shipping with nothing in it but the four-question seed demo,
+  because every imported exam held a single section; nothing was missing except an exam that carried
+  more than one. Writing is Task 2 only and `docs/content-attribution.md` says why: a Task 1 without
+  its chart asks a candidate to describe something they cannot see.
+- [x] `SEC-001` `DONE` `/api/classes/join` moved from the public allowance to the sign-in window.
+  Forty guesses in a row had come back 400 with no 429 among them. The code space is a billion, but
+  the guesser wants any class rather than one, so the search shortens in proportion to how many
+  exist — a few hundred classes made it a day or two of guessing at 1200 a minute.
+- [x] `PERF-001` `DONE` A teacher's marking queue is now a query about their students rather than a
+  filter over every essay in the deployment. The narrowing had landed post-projection because a
+  submission carries an attempt id and no candidate; asking Attempt which attempts those students
+  sat turns it back into a query.
+- [x] `ADM-008` `DONE` Staff addresses are shown as typed, matching the candidate fix. It matters
+  more here: `currentMarker()` writes the address into `scoring.writing_submissions`, so every essay
+  marked before this records the marker in capitals. Those rows are left as they are.
+

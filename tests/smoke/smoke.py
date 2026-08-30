@@ -328,6 +328,45 @@ if essay_id:
     check("the essay just submitted is in it",
           any(essay_id == (row.get("attemptId") or row.get("id")) for row in rows), essay_id[:8])
 
+print("\n=== A full sitting ===")
+
+full = next((exam for exam in exams
+             if len([section for section in exam["sections"]
+                     if section["type"] in ("Listening", "Reading", "Writing")]) >= 2), None)
+if not check("an exam with more than one section is published", full is not None,
+             full["code"] if full else "none - the Full test tab has nothing to offer"):
+    pass
+else:
+    ordered = [skill for skill in ("Listening", "Reading", "Writing")
+               if any(section["type"] == skill for section in full["sections"])]
+    status, session = call("POST", "/api/test-sessions", {
+        "examId": full["examId"], "examVersionId": full["examVersionId"],
+        "candidateName": "Smoke sitting", "sections": ordered})
+    session_id = session.get("sessionId")
+    check("a full sitting starts", status == 200 and session_id,
+          f"HTTP {status}, {' then '.join(ordered)}")
+
+    # Each section is its own attempt with its own clock; the session is what
+    # carries the candidate from one to the next.
+    walked = []
+    for index, skill in enumerate(ordered):
+        status, view = call("GET", f"/api/test-sessions/{session_id}")
+        attempt_id = view.get("currentAttemptId")
+        if status != 200 or not attempt_id:
+            break
+        walked.append(view.get("currentSection"))
+        call("POST", f"/api/attempts/{attempt_id}/start")
+        call("POST", f"/api/attempts/{attempt_id}/submit",
+             {"idempotencyKey": f"smoke-full-{session_id}-{index}"})
+        call("POST", f"/api/test-sessions/{session_id}/advance")
+
+    check("every section of the sitting is reached in order", walked == ordered,
+          " then ".join(walked) if walked else "none")
+
+    status, finished = call("GET", f"/api/test-sessions/{session_id}")
+    check("the sitting finishes", status == 200 and finished.get("status") == "Completed",
+          f"status={finished.get('status')}")
+
 print("\n=== Classes ===")
 
 
