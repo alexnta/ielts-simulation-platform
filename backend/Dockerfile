@@ -27,7 +27,13 @@ FROM eclipse-temurin:25-jre AS runtime
 WORKDIR /app
 # The OpenTelemetry agent ships with the image but stays off: instrumentation is
 # opt-in, and a deployment with no collector should not pay for it.
-ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/latest/download/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
+#
+# Pinned, not `latest`: the agent is loaded with -javaagent into every process
+# this image runs, so an unpinned URL means two builds of the same commit can
+# behave differently and a bad agent release lands in production without a
+# commit to point at. Bump this deliberately.
+ARG OTEL_AGENT_VERSION=2.31.1
+ADD https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v${OTEL_AGENT_VERSION}/opentelemetry-javaagent.jar /app/opentelemetry-javaagent.jar
 ENV OTEL_JAVAAGENT_ENABLED=false \
     OTEL_SERVICE_NAME=ielts-api
 COPY --from=build /src/api/target/ielts-api-*.jar /app/ielts-api.jar
