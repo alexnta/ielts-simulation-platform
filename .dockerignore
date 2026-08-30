@@ -8,3 +8,7 @@
 **/TestResults
 **/coverage
 **/target
+# Nothing in an image is built from these, and the e2e project drags a browser
+# download's worth of node_modules behind it.
+tests
+docs

@@ -384,8 +384,24 @@ VITE_API_PROXY_TARGET=http://localhost:5081 npm run dev  # http://localhost:5173
 
 # checks
 cd backend && ./mvnw verify
-cd frontend/ielts-web && npm run lint && npm run build
+cd frontend/ielts-web && npm run lint && npm test && npm run build
 ```
+
+### Checking a running stack
+
+The unit tests check the parts. Three more suites, under `tests/`, check the
+product as it is actually served — they need the compose stack up, and CI runs
+the first two on every pull request:
+
+```bash
+python3 tests/smoke/smoke.py          # sits a paper through the API and marks it
+cd tests/e2e && npm ci && npm test    # sits one in a browser
+k6 run tests/load/autosave.js         # thirty candidates typing at once
+```
+
+`tests/README.md` says what each covers and what it writes. The smoke test is
+safe to point at a deployment; the load test is not, because it fills the
+database with attempts.
 
 Configuration is environment variables, listed with their defaults in
 `backend/api/src/main/resources/application.yml`. The ones that matter locally:

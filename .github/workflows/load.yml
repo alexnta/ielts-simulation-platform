@@ -1,0 +1,51 @@
+# Not part of the pull-request build: it takes minutes and writes thousands of
+# attempts, and neither is something to do on every commit. Run it from the
+# Actions tab when the autosave path changes, or before a term starts.
+name: Load test
+
+on:
+  workflow_dispatch:
+    inputs:
+      vus:
+        description: Concurrent candidates
+        default: "30"
+      duration:
+        description: How long to hold that load
+        default: "2m"
+
+jobs:
+  autosave:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start the stack
+        run: docker compose -f infra/compose/compose.yaml -p ielts-load up -d --build
+
+      - name: Wait for the API
+        run: |
+          for _ in $(seq 1 60); do
+            curl -fsS http://localhost:8091/health/live > /dev/null && exit 0
+            sleep 3
+          done
+          echo "The API never became reachable."; exit 1
+
+      - uses: grafana/setup-k6-action@v1
+
+      # The thresholds in the script are the assertion: a p(95) over 500 ms for
+      # an answer batch fails this job, because NFR-PERF-001 says it should not
+      # happen.
+      - name: Autosave under load
+        run: k6 run tests/load/autosave.js
+        env:
+          BASE_URL: http://localhost:8091
+          VUS: ${{ inputs.vus }}
+          DURATION: ${{ inputs.duration }}
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose -f infra/compose/compose.yaml -p ielts-load logs --tail=300
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f infra/compose/compose.yaml -p ielts-load down -v

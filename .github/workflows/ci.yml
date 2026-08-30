@@ -37,3 +37,52 @@ jobs:
       # opening a browser.
       - run: npm test
       - run: npm run build
+
+  # Everything above tests a part. This one builds the stack the way a deployment
+  # is built and tests the product: a paper sat through the API, then the same
+  # thing sat in a browser. It is the only job that would catch nginx, the
+  # compose wiring, or a migration that fails on an empty database.
+  end-to-end:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build and start the stack
+        run: docker compose -f infra/compose/compose.yaml -p ielts-ci up -d --build
+
+      # No install step: one file, standard library only. It also proves the
+      # stack is up before a browser is downloaded.
+      - name: Smoke test the API
+        run: python3 tests/smoke/smoke.py
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: Install Playwright
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Sit a paper in a browser
+        working-directory: tests/e2e
+        run: npm test
+
+      - name: Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report
+          retention-days: 7
+
+      # Which container refused, and why. Without this a red build here is a
+      # guess.
+      - name: Stack logs
+        if: failure()
+        run: docker compose -f infra/compose/compose.yaml -p ielts-ci logs --tail=300
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f infra/compose/compose.yaml -p ielts-ci down -v

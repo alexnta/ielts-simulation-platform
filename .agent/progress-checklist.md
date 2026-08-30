@@ -94,7 +94,8 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
 - [x] `REL-001` `DONE` Test submit/deadline/answer race conditions (parallel submits one submission; parallel same-sequence mutations one Accepted; late mutation after submit rejected).
 - [x] `REL-002` `DONE` Test duplicate Attempt mutation and submit commands against PostgreSQL.
-- [ ] `REL-003` `TODO` Load test high-concurrency autosave. (Requires dedicated load tooling, e.g. k6/NBomber.)
+- [ ] `REL-003` `IN_PROGRESS` Load test high-concurrency autosave. (k6 harness landed at `tests/load/autosave.js`, asserting NFR-PERF-001 as a threshold, with a `Load test` workflow to run it on demand. Validated end to end at 3 VUs; a 30-VU run on a machine worth quoting has not been done, so no number is claimed yet.)
+- [x] `REL-009` `DONE` End-to-end suites against a running stack: `tests/smoke/smoke.py` (API: sits and marks a paper, plus the refusals) and `tests/e2e` (Playwright: the same paper in a browser, and resume after a refresh). Both run in CI on every pull request.
 - [x] `REL-004` `DONE` Test network drops, refresh, reconnect, and timer drift (server-side resume/replay ordering and post-submit rejection; browser-side IndexedDB replay verified earlier).
 - [ ] `REL-005` `TODO` Test broker, Redis, and PostgreSQL failure recovery. (Redis-unavailable fallback covered by tests; full chaos scenarios remain pending.)
 - [x] `REL-006` `DONE` Complete security and HTML sanitization review (no raw HTML/dangerouslySetInnerHTML anywhere; CSP and security headers added to the SPA nginx edge; spellcheck disabled in Writing).

@@ -27,3 +27,7 @@ local-*.md
 
 # Browser automation artifacts
 .playwright-mcp/
+
+# Playwright output. The specs are source; what a run produces is not.
+tests/e2e/playwright-report/
+tests/e2e/test-results/
