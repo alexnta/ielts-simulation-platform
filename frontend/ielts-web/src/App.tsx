@@ -11,12 +11,15 @@ import { ResetPasswordPage } from './ResetPasswordPage'
 import { ExamImage } from './ExamImage'
 import { SkillLauncher, type LauncherMode } from './SkillLauncher'
 import { AttemptHistory } from './AttemptHistory'
+import { ClassesPanel } from './ClassesPanel'
 import { CandidateAccountPanel } from './CandidateAccountPanel'
 import {
   candidateProfile as storedCandidateProfile,
+  loadClasses,
   loadHistory,
   withCandidateAuth,
   type AttemptHistoryEntry,
+  type StudentClass,
   type CandidateProfile,
 } from './candidateAuth'
 import type { AnswerValue, Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
@@ -143,6 +146,9 @@ function CandidateApp() {
   const [session, setSession] = useState<TestSessionView | null>(null)
   const [candidate, setCandidate] = useState<CandidateProfile | null>(() => storedCandidateProfile())
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([])
+  const [classes, setClasses] = useState<StudentClass[]>([])
+  // Bumped to reload the class list after joining one.
+  const [classesVersion, setClassesVersion] = useState(0)
   const api = import.meta.env.VITE_API_URL ?? ''
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
   const saveChangesFromEffect = useEffectEvent(saveChanges)
@@ -172,6 +178,19 @@ function CandidateApp() {
     })
     return () => { cancelled = true }
   }, [candidate, attempt])
+
+  // Same shape as the history above, and for the same reason: a class joined or
+  // a paper newly set should appear without a page refresh.
+  useEffect(() => {
+    if (!candidate || attempt) return
+    let cancelled = false
+    void loadClasses().then((joined) => {
+      if (cancelled) return
+      if (joined === null) { setCandidate(null); return }
+      setClasses(joined)
+    })
+    return () => { cancelled = true }
+  }, [candidate, attempt, classesVersion])
 
   useEffect(() => {
     void fetch(`${api}/api/catalog/exams`)
@@ -617,6 +636,15 @@ function CandidateApp() {
     return (
       <>
         <CandidateAccountPanel profile={candidate} onChange={setCandidate} />
+        {candidate && (
+          <ClassesPanel
+            classes={classes}
+            exams={exams}
+            busy={busy}
+            onJoined={() => setClassesVersion((version) => version + 1)}
+            onStart={(exam, skill) => void startExam(exam, skill)}
+          />
+        )}
         <SkillLauncher
           exams={exams}
           candidateName={candidate?.displayName ?? candidateName}

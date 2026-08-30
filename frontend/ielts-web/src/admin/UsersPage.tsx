@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AdminUnauthorizedError, adminFetch, type AdminUserSummary } from './api'
+import { AdminUnauthorizedError, adminFetch, type AdminUserSummary, type AdminRole } from './api'
 
 export function UsersPage() {
   const navigate = useNavigate()
@@ -11,7 +11,7 @@ export function UsersPage() {
   const [busy, setBusy] = useState(false)
   const [createEmail, setCreateEmail] = useState('')
   const [createPassword, setCreatePassword] = useState('')
-  const [createRole, setCreateRole] = useState<'Admin' | 'Editor'>('Editor')
+  const [createRole, setCreateRole] = useState<AdminRole>('Editor')
   const [resettingFor, setResettingFor] = useState<string | null>(null)
   const [newPassword, setNewPassword] = useState('')
   const loadFromEffect = useEffectEvent(load)
@@ -124,8 +124,9 @@ export function UsersPage() {
           <div className="admin-field"><label htmlFor="user-password">Initial password (10-128 characters)</label><input id="user-password" type="password" value={createPassword} onChange={(event) => setCreatePassword(event.target.value)} autoComplete="new-password" /></div>
           <div className="admin-field">
             <label htmlFor="user-role">Role</label>
-            <select id="user-role" value={createRole} onChange={(event) => setCreateRole(event.target.value as 'Admin' | 'Editor')}>
+            <select id="user-role" value={createRole} onChange={(event) => setCreateRole(event.target.value as AdminRole)}>
               <option value="Editor">Editor — import exams, edit answer keys</option>
+              <option value="Teacher">Teacher — run classes, mark their own students</option>
               <option value="Admin">Admin — full access, publish, manage users</option>
             </select>
           </div>

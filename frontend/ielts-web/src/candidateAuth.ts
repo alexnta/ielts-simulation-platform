@@ -213,3 +213,51 @@ export async function loadHistory(): Promise<AttemptHistoryEntry[] | null> {
     return null
   }
 }
+
+
+export type AssignedPaper = {
+  examId: string
+  examVersionId: string
+  examCode: string | null
+  examName: string | null
+  assignedAt: string
+}
+
+export type StudentClass = {
+  classId: string
+  name: string
+  archived: boolean
+  assignments: AssignedPaper[]
+}
+
+/** Null when nobody is signed in: a class is a list of people, so anonymous has none. */
+export async function loadClasses(): Promise<StudentClass[] | null> {
+  if (!candidateToken()) return null
+  try {
+    const response = await fetch(`${api}/api/classes/mine`, { headers: withCandidateAuth() })
+    if (response.status === 401) {
+      signOutCandidate()
+      return null
+    }
+    if (!response.ok) return null
+    return await response.json() as StudentClass[]
+  } catch {
+    return null
+  }
+}
+
+export async function joinClass(joinCode: string): Promise<Done> {
+  if (!candidateToken()) return { ok: false, error: 'Sign in to join a class.' }
+  try {
+    const response = await fetch(`${api}/api/classes/join`, {
+      method: 'POST',
+      headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ joinCode }),
+    })
+    if (response.ok) return { ok: true }
+    const body = await response.json().catch(() => null) as { error?: string } | null
+    return { ok: false, error: body?.error ?? 'That class code is not open for joining.' }
+  } catch {
+    return { ok: false, error: 'Cannot reach the server.' }
+  }
+}

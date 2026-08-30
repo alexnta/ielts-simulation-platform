@@ -3097,3 +3097,235 @@ input:focus-visible {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* --- Classes: the student's side ------------------------------------------ */
+
+/* The library screen has its own palette: the exam-shell custom properties are
+   scoped to the workspace, so these are the literal colours the practice
+   library already uses rather than variables that resolve to nothing here. */
+.classes-panel {
+  max-width: 1120px;
+  margin: 24px auto 0;
+  padding: 22px 24px;
+  background: #ffffff;
+  border: 1px solid #d2d7dc;
+  border-left: 4px solid #263b4a;
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgb(32 37 43 / 6%);
+}
+
+.classes-header {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  color: #263b4a;
+}
+
+.classes-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  color: #20252b;
+}
+
+.classes-header p {
+  margin: 4px 0 0;
+  color: #626b74;
+  font-size: 0.86rem;
+}
+
+.class-join {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.class-join label {
+  flex-basis: 100%;
+  margin-bottom: -4px;
+  font-size: 0.82rem;
+  color: #626b74;
+}
+
+.class-join input {
+  /* A code is read off a board and typed once; the spacing is what makes a
+     mistyped character visible before it is submitted. */
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 9px 12px;
+  width: 14ch;
+  border: 1px solid #d2d7dc;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #20252b;
+}
+
+.class-join button {
+  border: 1px solid #263b4a;
+  border-radius: 3px;
+  background: #263b4a;
+  color: #ffffff;
+  padding: 9px 18px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.class-join button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.class-join-error {
+  margin: 8px 0 0;
+  color: #a12631;
+  font-size: 0.86rem;
+}
+
+.classes-empty {
+  margin: 14px 0 0;
+  color: #626b74;
+  font-size: 0.88rem;
+}
+
+.class-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.class-card {
+  border: 1px solid #d2d7dc;
+  border-radius: 4px;
+  padding: 16px 18px;
+}
+
+.class-card-header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.class-card-header h3 {
+  margin: 0;
+  font-size: 1.02rem;
+}
+
+.class-archived {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #626b74;
+  border: 1px solid #d2d7dc;
+  border-radius: 3px;
+  padding: 1px 6px;
+}
+
+.class-papers {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.class-papers li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid #e6e9ec;
+}
+
+.class-papers li:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.class-paper-code {
+  display: block;
+  color: #626b74;
+  font-size: 0.78rem;
+}
+
+.class-paper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.class-paper-actions button {
+  border: 1px solid #263b4a;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #263b4a;
+  padding: 7px 14px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.class-paper-actions button:hover:not(:disabled) {
+  background: #263b4a;
+  color: #ffffff;
+}
+
+.class-paper-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.class-paper-note {
+  color: #626b74;
+  font-size: 0.82rem;
+}
+
+/* --- Classes: the console -------------------------------------------------- */
+
+.join-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.16em;
+  background: #f1f3f5;
+  border-radius: 3px;
+  padding: 2px 7px;
+}
+
+.join-code-large {
+  font-size: 1.5rem;
+  padding: 8px 16px;
+}
+
+.class-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.roster-email {
+  display: block;
+  color: #6b737c;
+  font-size: 0.78rem;
+}
+
+.result-cell {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.result-cell strong {
+  font-size: 1.05rem;
+}
+
+.result-detail {
+  color: #6b737c;
+  font-size: 0.78rem;
+}
+

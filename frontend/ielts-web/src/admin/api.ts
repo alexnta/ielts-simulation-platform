@@ -16,12 +16,16 @@ export function setAdminToken(token: string | null) {
   else localStorage.removeItem(tokenStorageKey)
 }
 
+export type AdminRole = 'Admin' | 'Editor' | 'Teacher'
+
 export type AdminClaims = {
   sub: string
   email: string
-  role: 'Admin' | 'Editor'
+  role: AdminRole
   tokenVersion: number
 }
+
+const adminRoles: AdminRole[] = ['Admin', 'Editor', 'Teacher']
 
 export function getAdminClaims(): AdminClaims | null {
   const token = getAdminToken()
@@ -30,8 +34,13 @@ export function getAdminClaims(): AdminClaims | null {
     const payload = token.split('.')[1]
     if (!payload) return null
     const decoded = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as Partial<AdminClaims>
-    if (!decoded.sub || !decoded.email || (decoded.role !== 'Admin' && decoded.role !== 'Editor')) return null
-    return { sub: decoded.sub, email: decoded.email, role: decoded.role, tokenVersion: decoded.tokenVersion ?? 0 }
+    // An unknown role is treated as no session at all rather than as a session
+    // with no powers: a token this build cannot understand is one it must not
+    // act on. That is also why adding Teacher meant changing this line - it
+    // rejected every teacher until it did.
+    const role = decoded.role
+    if (!decoded.sub || !decoded.email || !role || !adminRoles.includes(role)) return null
+    return { sub: decoded.sub, email: decoded.email, role, tokenVersion: decoded.tokenVersion ?? 0 }
   } catch {
     return null
   }
@@ -205,3 +214,64 @@ export type WritingSubmissionDetails = {
 
 /** Half-band steps from 0 to 9, the only values IELTS reports. */
 export const bandOptions = Array.from({ length: 19 }, (_, index) => index * 0.5)
+
+
+export type ClassSummary = {
+  classId: string
+  name: string
+  joinCode: string
+  archived: boolean
+  studentCount: number
+  assignmentCount: number
+  createdAt: string
+}
+
+export type RosterEntry = {
+  candidateId: string
+  displayName: string | null
+  email: string | null
+  joinedAt: string
+}
+
+export type AssignedExam = {
+  examId: string
+  examVersionId: string
+  examCode: string | null
+  examName: string | null
+  assignedAt: string
+}
+
+export type ClassDetails = {
+  classroom: ClassSummary
+  roster: RosterEntry[]
+  assignments: AssignedExam[]
+}
+
+/** Null everywhere means "has not happened yet", not "zero". */
+export type ResultCell = {
+  candidateId: string
+  examVersionId: string
+  attemptId: string | null
+  status: string
+  submittedAtUtc: string | null
+  band: number | null
+  correctCount: number | null
+  objectiveQuestionCount: number | null
+}
+
+export type ClassResults = ClassDetails & { cells: ResultCell[] }
+
+/**
+ * A published exam, as the public catalog lists it. Assignment reads this rather
+ * than the console's own exam list: a teacher is not an editor, has no business
+ * seeing drafts or which answer keys are missing, and can only set a paper a
+ * student could actually sit.
+ */
+export type PublishedExam = {
+  examId: string
+  code: string
+  name: string
+  examVersionId: string
+  versionNumber: number
+  sections: { type: string; questionCount: number }[]
+}
