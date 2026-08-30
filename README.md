@@ -294,8 +294,11 @@ Observability is off unless asked for: the image carries the OpenTelemetry Java 
 it disabled. Set `OTEL_JAVAAGENT_ENABLED=true` and `OTEL_EXPORTER_OTLP_ENDPOINT` to turn it on.
 
 `backend/tests/regression-e2e.py` drives a running stack end to end — content ordering,
-grading against known answers, the full three-skill sitting, Writing marking, media. It is not
-part of `mvn verify` because it needs a deployed stack with real content:
+grading against known answers, the full three-skill sitting, Writing marking, media, the
+variants a marker accepts (and the ones it must still refuse), and a paper left to run out of
+time coming back marked. It is not part of `mvn verify` because it needs a deployed stack with
+real content, and one check moves a deadline into the past with `docker exec` on the database
+container, since there is no API for time travel and there should not be one:
 
 ```bash
 python3 backend/tests/regression-e2e.py

@@ -75,10 +75,18 @@ checked only by `tsc` and a linter. It now has 30, over the exam clock (extracte
 `src/examClock.ts` for the purpose), the word count a Writing minimum is judged against, and the
 answer inputs including deselect-to-empty and the Choose-TWO lock. `npm test` runs in CI.
 
-Verification: 121 backend tests pass, up from 108, including a new end-to-end check that a paper
-whose deadline passes with nobody watching is still marked, and that a paper already submitted is
-left exactly as it was. 30 frontend tests pass. `npm run lint` and `npm run build` pass. The
-nginx and Caddy configurations were validated against their real images.
+Then the risk that was left: answer normalization. Measured before designing anything — of 446
+published written-answer questions, 430 carried exactly one accepted answer, and no key retained
+the bracket or slash convention a Cambridge key is printed with. `AnswerEquivalence` V1 now covers
+the variants a marker accepts and nothing more; the decision, including what was deliberately left
+out and why a blanket `-ise`/`-ize` rule was rejected, is in the architecture notes.
+
+Verification: 162 backend tests pass, up from 108. 30 frontend tests pass. `npm run lint` and
+`npm run build` pass. The nginx and Caddy configurations were validated against their real images.
+The stack was rebuilt and the regression suite run against it: 27 checks, up from 20, now including
+that "the population" is marked correct against a key of "population" while "populaton" and
+"businessman" are still wrong, and that a paper left to run out of time with nobody watching comes
+back marked and recorded as Expired rather than pretending it was submitted.
 
 ## Next Session Startup
 

@@ -12,11 +12,16 @@ Override IELTS_BASE_URL, IELTS_ADMIN_EMAIL and IELTS_ADMIN_PASSWORD if the stack
 is not the local one with its seeded administrator.
 """
 
-import json, os, urllib.request, urllib.error, pathlib, time, uuid, sys
+import json, os, subprocess, urllib.request, urllib.error, pathlib, time, uuid, sys
 
 BASE = os.environ.get("IELTS_BASE_URL", "http://localhost:8090")
 ADMIN_EMAIL = os.environ.get("IELTS_ADMIN_EMAIL", "admin@ielts.local")
 ADMIN_PASSWORD = os.environ.get("IELTS_ADMIN_PASSWORD", "local-admin-password")
+# Section 9 has to move a deadline into the past; there is no API for time travel,
+# and there should not be one.
+DB_CONTAINER = os.environ.get("IELTS_DB_CONTAINER", "ielts-fullstack-postgres-1")
+DB_USER = os.environ.get("IELTS_DB_USER", "ielts")
+DB_NAME = os.environ.get("IELTS_DB_NAME", "ielts_db")
 results = []
 TOK = None
 
@@ -160,6 +165,71 @@ for f, expect in [("cam16/t1p1.mp3", "audio/mpeg"), ("cam20/t1s1.m4a", "audio/x-
             check(f"phuc vu {f}", x.status == 200 and x.headers.get_content_type() == expect, x.headers.get_content_type())
     except Exception as ex:
         check(f"phuc vu {f}", False, str(ex)[:40])
+
+print("\n=== 8. CHUAN HOA DAP AN (bien the giam khao chap nhan) ===")
+# Doi voi tung case: thi sinh viet gi, key trong CSDL la gi, co phai dung khong.
+# Cac case CONTROL phai van SAI - marker de dai hon la mot loi khac, khong phai sua loi.
+_, r1_exams = call("GET", "/api/catalog/exams")
+r1 = next((e for e in r1_exams if e["code"] == "CAM-READING-TEST-01"), None)
+if r1 is None:
+    check("co de CAM-READING-TEST-01 de kiem tra", False)
+else:
+    _, r1_detail = call("GET", f"/api/catalog/exams/{r1['examId']}/versions/{r1['examVersionId']}")
+    r1_qid = {q["number"]: q["id"] for s in r1_detail["sections"] if s["type"] == "Reading"
+              for p in s["parts"] for g in p["questionGroups"] for q in g["questions"]}
+
+    def mark_one(number, written):
+        """Nop dung mot cau, tra ve True/False/None theo ket qua cham."""
+        _, c = call("POST", "/api/attempts", {"examId": r1["examId"],
+                                              "examVersionId": r1["examVersionId"], "sectionType": "Reading"})
+        aid = c["attemptId"]
+        call("POST", f"/api/attempts/{aid}/start")
+        call("POST", f"/api/attempts/{aid}/answers/batch", {"clientInstanceId": "equiv", "sequence": 1,
+             "answerMutations": [{"questionId": r1_qid[number], "value": written}], "reviewMutations": []})
+        call("POST", f"/api/attempts/{aid}/submit", {"idempotencyKey": str(uuid.uuid4())})
+        for _ in range(30):
+            st, rep = call("GET", f"/api/reports/attempts/{aid}")
+            if st == 200 and rep.get("questions"):
+                return next(q["isCorrect"] for q in rep["questions"] if q["questionId"] == r1_qid[number])
+            time.sleep(1)
+        return None
+
+    for number, written, key, expect, why in [
+            (1, "the population", "population",  True,  "mao tu dau cau (key in ra la '(the) population')"),
+            (2, "suburbs.",       "suburbs",     True,  "dau cham cuoi cau"),
+            (3, "BusinessMen",    "businessmen", True,  "chu hoa"),
+            (3, "businessman",    "businessmen", False, "CONTROL: so it khong phai so nhieu"),
+            (1, "populaton",      "population",  False, "CONTROL: sai chinh ta van mat diem")]:
+        got = mark_one(number, written)
+        check(f"{written!r} vs key {key!r} -> {'dung' if expect else 'sai'}", got is expect, why)
+
+print("\n=== 9. HET GIO VAN DUOC CHAM ===")
+# Khong ai bam gi ca: dong ho het, va server phai tu ket thuc va cham bai.
+if r1 is not None:
+    _, c = call("POST", "/api/attempts", {"examId": r1["examId"], "examVersionId": r1["examVersionId"],
+                                          "candidateName": "Het gio", "sectionType": "Reading"})
+    expired_id = c["attemptId"]
+    call("POST", f"/api/attempts/{expired_id}/start")
+    call("POST", f"/api/attempts/{expired_id}/answers/batch", {"clientInstanceId": "expiry", "sequence": 1,
+         "answerMutations": [{"questionId": r1_qid[1], "value": "population"}], "reviewMutations": []})
+    moved = subprocess.run(["docker", "exec", DB_CONTAINER, "psql", "-U", DB_USER, "-d", DB_NAME, "-c",
+                            "UPDATE attempt.attempts SET target_end_at_utc = now() - interval '1 minute' "
+                            f"WHERE id = '{expired_id}'"], capture_output=True)
+    if moved.returncode != 0:
+        check("day han chot ve qua khu", False, moved.stderr.decode()[:60])
+    else:
+        rep = None
+        for _ in range(45):
+            st, rep_try = call("GET", f"/api/reports/attempts/{expired_id}")
+            if st == 200 and rep_try.get("questions"):
+                rep = rep_try
+                break
+            time.sleep(1)
+        _, view = call("GET", f"/api/attempts/{expired_id}")
+        check("bai het gio van duoc cham", rep is not None and rep["correctCount"] == 1,
+              f"{rep['correctCount']}/40, band {rep['band']}" if rep else "khong co bao cao")
+        check("trang thai la Expired, khong gia vo la Submitted", view.get("status") == "Expired",
+              str(view.get("status")))
 
 print("\n" + "=" * 58)
 passed = sum(1 for _, ok, _ in results if ok)
