@@ -2,6 +2,15 @@ spring:
   application:
     name: ielts-api
 
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+
   servlet:
     multipart:
       # A Listening recording is a few megabytes. The upload service refuses
@@ -102,6 +111,13 @@ ielts:
     # read-only there. Empty disables uploading rather than failing at runtime.
     root: ${IELTS_MEDIA_UPLOAD_ROOT:}
   candidate:
+    password-reset:
+      # Off unless a mail host is configured too. A reset flow that cannot send
+      # the email is worse than none: it tells a candidate to check an inbox
+      # that will stay empty.
+      enabled: ${PASSWORD_RESET_ENABLED:false}
+      site-url: ${PASSWORD_RESET_SITE_URL:}
+      from-address: ${PASSWORD_RESET_FROM:}
     google:
       # From Google Cloud Console. Empty means Google sign-in is off: the SPA
       # draws no button and the endpoint refuses every token, because without a

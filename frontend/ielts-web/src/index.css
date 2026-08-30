@@ -2767,6 +2767,12 @@ input:focus-visible {
   .marking-panel { position: static; }
 }
 
+.candidate-forgot {
+  align-self: flex-start;
+  margin: -0.2rem 0 0.3rem;
+  font-size: 0.8rem;
+}
+
 /* Google's button is drawn by their script, so this only spaces it. */
 .candidate-google {
   display: flex;

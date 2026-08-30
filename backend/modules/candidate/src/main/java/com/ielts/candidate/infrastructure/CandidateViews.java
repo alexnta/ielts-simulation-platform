@@ -23,6 +23,12 @@ public final class CandidateViews {
     public record LoginRequest(String email, String password) {
     }
 
+    public record ForgotPasswordRequest(String email) {
+    }
+
+    public record ResetPasswordRequest(String token, String newPassword) {
+    }
+
     /** The id token Google Identity Services hands the browser. */
     public record GoogleLoginRequest(String credential) {
     }
@@ -32,7 +38,7 @@ public final class CandidateViews {
      * is public by design — it identifies the application, it does not authorise
      * anything.
      */
-    public record AuthProviders(boolean googleEnabled, String googleClientId) {
+    public record AuthProviders(boolean googleEnabled, String googleClientId, boolean passwordResetEnabled) {
     }
 
     public record ChangePasswordRequest(String currentPassword, String newPassword) {

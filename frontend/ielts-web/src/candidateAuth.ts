@@ -99,16 +99,60 @@ export async function signIn(email: string, password: string): Promise<SignedIn 
   }
 }
 
-export type AuthProviders = { googleEnabled: boolean; googleClientId: string }
+export type AuthProviders = {
+  googleEnabled: boolean
+  googleClientId: string
+  passwordResetEnabled: boolean
+}
 
 /** Which sign-in methods this deployment has configured. */
 export async function authProviders(): Promise<AuthProviders> {
   try {
     const response = await fetch(`${api}/api/candidates/auth/providers`)
-    if (!response.ok) return { googleEnabled: false, googleClientId: '' }
+    if (!response.ok) return offlineProviders
     return await response.json() as AuthProviders
   } catch {
-    return { googleEnabled: false, googleClientId: '' }
+    return offlineProviders
+  }
+}
+
+const offlineProviders: AuthProviders = {
+  googleEnabled: false, googleClientId: '', passwordResetEnabled: false,
+}
+
+/**
+ * Asks for a reset link. Always reports success: the server deliberately answers
+ * the same whether or not the address has an account, and repeating that here is
+ * the point rather than an omission.
+ */
+export type Done = { ok: true } | { ok: false; error: string }
+
+export async function requestPasswordReset(email: string): Promise<Done> {
+  try {
+    const response = await fetch(`${api}/api/candidates/auth/forgot-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    })
+    return response.ok ? { ok: true } : { ok: false, error: 'Could not send the reset email.' }
+  } catch {
+    return { ok: false, error: 'Cannot reach the server.' }
+  }
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<Done> {
+  try {
+    const response = await fetch(`${api}/api/candidates/auth/reset-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, newPassword }),
+    })
+    if (!response.ok) {
+      return { ok: false, error: await readError(response, 'That reset link is no longer valid.') }
+    }
+    return { ok: true }
+  } catch {
+    return { ok: false, error: 'Cannot reach the server.' }
   }
 }
 

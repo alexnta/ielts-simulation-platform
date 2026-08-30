@@ -163,6 +163,27 @@ resume, autosave, submit, the report and the PDF alike. That is not decoration: 
 somebody signed in for belongs to them, and the server answers not-found to anyone else, so a
 call that forgets the token gets a 404 for the candidate's own paper.
 
+### Resetting a forgotten password
+
+Set `PASSWORD_RESET_ENABLED=true` along with `SMTP_HOST`, `PASSWORD_RESET_SITE_URL` and
+`PASSWORD_RESET_FROM`, and a "Forgot your password?" link appears under the sign-in form. With any
+of them missing the feature is off: the SPA is told and draws no link, and the endpoint does
+nothing. That is deliberate — a reset flow that cannot send the email is worse than none, because
+it tells a candidate to check an inbox that will stay empty.
+
+Asking for a link **always** answers the same way, whatever address is given. Saying "no such
+account" would turn the endpoint into a way to find out which addresses are registered, which is
+the usual mistake in a forgotten-password flow; the SPA repeats the same wording for the same
+reason.
+
+The token is 32 random bytes, emailed once and stored only as a SHA-256 hash — the table is a list
+of ways into accounts, so reading it must not be enough to use it. It works once, expires in an
+hour, and asking again retires any earlier link, so a message sent to an address the candidate has
+since lost cannot still be used. Completing a reset bumps the account's token version, which signs
+out every device: if somebody else knew the old password, that is the point.
+
+Most providers need an app password in `SMTP_PASSWORD` rather than the account password.
+
 ### Signing in with Google
 
 Set `GOOGLE_OAUTH_CLIENT_ID` and a "Continue with Google" button appears next to the password

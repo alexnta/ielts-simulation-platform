@@ -2,10 +2,13 @@ package com.ielts.candidate;
 
 import com.ielts.candidate.infrastructure.CandidateAccountService;
 import com.ielts.candidate.infrastructure.CandidateGoogleProperties;
+import com.ielts.candidate.infrastructure.PasswordResetService;
 import com.ielts.candidate.infrastructure.CandidateViews.AuthProviders;
 import com.ielts.candidate.infrastructure.CandidateViews.CandidateSummary;
 import com.ielts.candidate.infrastructure.CandidateViews.ChangePasswordRequest;
+import com.ielts.candidate.infrastructure.CandidateViews.ForgotPasswordRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.GoogleLoginRequest;
+import com.ielts.candidate.infrastructure.CandidateViews.ResetPasswordRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.LoginRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.RegisterRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.RegisterResult;
@@ -48,8 +51,14 @@ public class CandidateController {
     private final CandidateAccountService candidates;
     private final CandidateGoogleProperties googleProperties;
 
-    public CandidateController(CandidateAccountService candidates, CandidateGoogleProperties googleProperties) {
+    private final PasswordResetService passwordResets;
+
+    public CandidateController(
+            CandidateAccountService candidates,
+            CandidateGoogleProperties googleProperties,
+            PasswordResetService passwordResets) {
         this.googleProperties = googleProperties;
+        this.passwordResets = passwordResets;
         this.candidates = candidates;
     }
 
@@ -105,10 +114,42 @@ public class CandidateController {
                 : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(result.error()));
     }
 
+    /**
+     * Asks for a reset link.
+     *
+     * <p>Always accepted, whatever the address. Answering differently for an
+     * address that has an account would turn this into a way to find out which
+     * addresses are registered.
+     */
+    @PostMapping("/api/candidates/auth/forgot-password")
+    public ResponseEntity<?> forgotPassword(@RequestBody ForgotPasswordRequest request) {
+        if (request != null && !isBlank(request.email())) {
+            passwordResets.request(request.email());
+        }
+        return ResponseEntity.accepted().build();
+    }
+
+    @PostMapping("/api/candidates/auth/reset-password")
+    public ResponseEntity<?> resetPassword(@RequestBody ResetPasswordRequest request) {
+        if (request == null || isBlank(request.token()) || isBlank(request.newPassword())) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("A reset link and a new password are both required."));
+        }
+        if (request.newPassword().length() < 10 || request.newPassword().length() > 128) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("Password must be between 10 and 128 characters."));
+        }
+
+        return passwordResets.reset(request.token(), request.newPassword())
+                .<ResponseEntity<?>>map(error -> ResponseEntity.badRequest().body(new ErrorResponse(error)))
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     /** Which sign-in methods this deployment has configured. */
     @GetMapping("/api/candidates/auth/providers")
     public ResponseEntity<AuthProviders> authProviders() {
-        return ResponseEntity.ok(new AuthProviders(googleProperties.isEnabled(), googleProperties.getClientId()));
+        return ResponseEntity.ok(new AuthProviders(
+                googleProperties.isEnabled(), googleProperties.getClientId(), passwordResets.isUsable()));
     }
 
     @GetMapping("/api/candidates/me")

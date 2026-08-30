@@ -6,6 +6,7 @@ import { formatRemaining, isFinished, isTimeUp, measureServerOffset, secondsRema
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
 import { ResultPage } from './ResultPage'
+import { ResetPasswordPage } from './ResetPasswordPage'
 import { ExamImage } from './ExamImage'
 import { SkillLauncher, type LauncherMode } from './SkillLauncher'
 import { AdminApp } from './admin/AdminApp'
@@ -96,6 +97,7 @@ function App() {
     <Routes>
       <Route path="/" element={<CandidateApp />} />
       <Route path="/results/:attemptId" element={<ResultPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/admin/*" element={<AdminApp />} />
     </Routes>
   )

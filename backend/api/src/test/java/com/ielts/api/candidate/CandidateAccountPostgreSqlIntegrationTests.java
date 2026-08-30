@@ -324,6 +324,58 @@ class CandidateAccountPostgreSqlIntegrationTests {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
+    @Test
+    @DisplayName("says the same thing whether or not the address has an account")
+    void forgottenPasswordNeverRevealsWhoHasAnAccount() {
+        String registered = unique("known");
+        register(registered, "Candidate", "candidate-password-1");
+
+        // Identical status and identical body, so the endpoint cannot be used to
+        // work out which addresses are on the roll. That is the usual mistake in
+        // a forgotten-password flow and the reason this test exists.
+        ResponseEntity<String> known = rest.postForEntity("/api/candidates/auth/forgot-password",
+                Map.of("email", registered), String.class);
+        ResponseEntity<String> unknown = rest.postForEntity("/api/candidates/auth/forgot-password",
+                Map.of("email", unique("nobody")), String.class);
+
+        assertThat(known.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(unknown.getStatusCode()).isEqualTo(known.getStatusCode());
+        assertThat(unknown.getBody()).isEqualTo(known.getBody());
+    }
+
+    @Test
+    @DisplayName("refuses a reset token it has never issued")
+    void refusesAnUnknownResetToken() {
+        ResponseEntity<JsonNode> response = rest.postForEntity("/api/candidates/auth/reset-password",
+                Map.of("token", "not-a-token-this-server-issued", "newPassword", "brand-new-password"),
+                JsonNode.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().get("error").stringValue()).isEqualTo("That reset link is no longer valid.");
+    }
+
+    @Test
+    @DisplayName("refuses a reset with no token, or a password too short to be worth hashing")
+    void refusesAnIncompleteReset() {
+        assertThat(rest.postForEntity("/api/candidates/auth/reset-password",
+                Map.of("token", "", "newPassword", "brand-new-password"), JsonNode.class)
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        assertThat(rest.postForEntity("/api/candidates/auth/reset-password",
+                Map.of("token", "something", "newPassword", "short"), JsonNode.class)
+                .getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("tells the SPA that password reset is off when no mail host is configured")
+    void reportsPasswordResetOffWithoutMail() {
+        JsonNode providers = rest.getForEntity("/api/candidates/auth/providers", JsonNode.class).getBody();
+
+        // This class configures no SMTP host, and that is a supported state: the
+        // SPA draws no "Forgot password?" link rather than one that cannot work.
+        assertThat(providers.get("passwordResetEnabled").asBoolean()).isFalse();
+    }
+
     private UUID startAttempt(String token) {
         JsonNode created = rest.exchange("/api/attempts", HttpMethod.POST,
                 new HttpEntity<>(Map.of(

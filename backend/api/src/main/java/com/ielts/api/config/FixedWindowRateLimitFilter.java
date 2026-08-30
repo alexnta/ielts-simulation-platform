@@ -40,7 +40,9 @@ public class FixedWindowRateLimitFilter extends OncePerRequestFilter {
     private static final String ADMIN_LOGIN_PATH = "/api/admin/auth/login";
     /** Every way in for a candidate: guessing a password and farming addresses both count here. */
     private static final Set<String> CANDIDATE_SIGN_IN_PATHS =
-            Set.of("/api/candidates/auth/login", "/api/candidates/auth/google", "/api/candidates/register");
+            Set.of("/api/candidates/auth/login", "/api/candidates/auth/google",
+                    "/api/candidates/auth/forgot-password", "/api/candidates/auth/reset-password",
+                    "/api/candidates/register");
 
     /**
      * Caps what a flood of distinct addresses can cost in memory. Reaching it
