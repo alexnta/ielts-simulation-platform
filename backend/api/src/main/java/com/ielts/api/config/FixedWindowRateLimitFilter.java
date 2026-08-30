@@ -38,11 +38,21 @@ public class FixedWindowRateLimitFilter extends OncePerRequestFilter {
 
     private static final Duration WINDOW = Duration.ofMinutes(1);
     private static final String ADMIN_LOGIN_PATH = "/api/admin/auth/login";
-    /** Every way in for a candidate: guessing a password and farming addresses both count here. */
+    /**
+     * Every way in for a candidate: guessing a password and farming addresses both count here.
+     *
+     * <p>Joining a class is one of them. The code is six characters from a
+     * 32-letter alphabet, which is a billion codes and sounds like enough - but
+     * the guesser is not looking for one code, they are looking for any class,
+     * so the search shortens in proportion to how many exist. Under the public
+     * allowance a deployment with a few hundred classes is a day or two of
+     * sustained guessing; under this one it is months. A student types their
+     * code once, so nothing legitimate notices the difference.
+     */
     private static final Set<String> CANDIDATE_SIGN_IN_PATHS =
             Set.of("/api/candidates/auth/login", "/api/candidates/auth/google",
                     "/api/candidates/auth/forgot-password", "/api/candidates/auth/reset-password",
-                    "/api/candidates/register");
+                    "/api/candidates/register", "/api/classes/join");
 
     /**
      * Caps what a flood of distinct addresses can cost in memory. Reaching it

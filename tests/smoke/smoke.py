@@ -361,7 +361,9 @@ if teacher_token:
     check("a teacher opens a class", status == 200 and class_id, f"HTTP {status}")
     check("the class has a code a student could type", bool(join_code) and len(join_code) == 6, join_code or "")
 
-    status, joined = call("POST", "/api/classes/join", {"joinCode": join_code}, token=token_a)
+    # Joining shares the sign-in window - a class code is a way in and is
+    # throttled like one - so this waits the limiter out like the others.
+    status, joined = auth_call("POST", "/api/classes/join", {"joinCode": join_code}, token=token_a)
     check("a student joins with the code", status == 200, f"HTTP {status}")
     check("the student is not handed the class code back", "joinCode" not in joined, "")
 
