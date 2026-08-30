@@ -59,12 +59,14 @@
   sign-in is rate limited per caller), and `load/` (k6, not on pull requests because it writes
   thousands of attempts). CI builds the compose stack and runs the first two.
 
-- Five old branches exist and **none of them should be merged.** `feat/full-skill-coverage` is the
-  only one carrying commits main does not have, and it predates the Java port: main holds the same
-  five subjects under later hashes, and merging the branch would delete 35,728 lines - the whole
-  Java backend, the classroom module and every suite under `tests/` - and bring the removed ASP.NET
-  host back. The other four are fully contained in main. They are left in place rather than deleted
-  because that is the operator's call, but nothing on them is wanted.
+- **`main` is the only branch, local and remote** (2026-08-30). Five stale ones were deleted after
+  checking each against `origin/main`. Four were fully contained in it. The fifth,
+  `feat/full-skill-coverage`, was not - it predated the Java port, main holds its five subjects
+  under later hashes, and merging it would have deleted 35,728 lines including the whole Java
+  backend, the classroom module and every suite under `tests/`, while restoring the ASP.NET host
+  that was deliberately removed. Its tip was `5f87d8dd14fec86f0bbc6de7d4e4ee01f6c83a35`; the objects
+  survive in this clone until git collects them, so `git branch <name> 5f87d8d` brings it back if
+  anyone ever wants to look.
 
 ## Decisions Pending
 
