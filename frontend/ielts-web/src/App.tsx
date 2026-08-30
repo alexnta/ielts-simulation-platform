@@ -5,6 +5,7 @@ import { countWords } from './wordCount'
 import { formatRemaining, isFinished, isTimeUp, measureServerOffset, secondsRemaining } from './examClock'
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
+import { SpeakingWorkspace } from './SpeakingWorkspace'
 import { ResultPage } from './ResultPage'
 import { ResetPasswordPage } from './ResetPasswordPage'
 import { ExamImage } from './ExamImage'
@@ -338,7 +339,6 @@ function CandidateApp() {
   }
 
   async function startExam(exam: ExamSummary, skill: Skill) {
-    if (skill !== 'Reading' && skill !== 'Writing' && skill !== 'Listening') return
     setSession(null)
     localStorage.removeItem(sessionStorageKey)
     setBusy(true)
@@ -692,7 +692,14 @@ function CandidateApp() {
             </div>
             {!answersLocked && <button onClick={() => void saveAndRestore()} disabled={busy} title="Save now and restore pending local changes"><Save size={15} aria-hidden="true" />Save</button>}
             <button onClick={exitAttempt}>Exit</button>
-            {!answersLocked && <button className="submit-button" onClick={() => setSubmitOpen(true)}><Send size={15} aria-hidden="true" />Submit</button>}
+            {/* Speaking answers nothing, so there is nothing to submit: a
+                submitted set comes back as a report of nought out of nought.
+                Exit is the way out of a practice session. */}
+            {!answersLocked && section?.type !== 'Speaking' && (
+              <button className="submit-button" onClick={() => setSubmitOpen(true)}>
+                <Send size={15} aria-hidden="true" />Submit
+              </button>
+            )}
           </div>
         </div>
       </header>
@@ -701,6 +708,7 @@ function CandidateApp() {
         {section?.type === 'Reading' && <ReadingWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={answersLocked} highlights={highlights} notes={notes} onAnswer={updateAnswer} onReview={updateReview} onCreateHighlight={createHighlight} onRemoveHighlight={removeHighlight} onAddNote={addNote} onRemoveNote={removeNote} />}
         {section?.type === 'Listening' && <ListeningWorkspace section={section} answers={answers} reviewFlags={reviewFlags} disabled={answersLocked} onAnswer={updateAnswer} onReview={updateReview} onPlaybackChange={handlePlaybackChange} />}
         {section?.type === 'Writing' && <WritingWorkspace attempt={attempt} answers={answers} locked={answersLocked} onAnswer={updateAnswer} />}
+        {section?.type === 'Speaking' && <SpeakingWorkspace section={section} />}
         {!section && <div className="workspace-message">This section is unavailable.</div>}
       </div>
       {session && attempt.status !== 'InProgress' && (

@@ -48,6 +48,8 @@ public final class CatalogDraftImport {
     private static final int DEFAULT_READING_SECONDS = 3600;
     private static final int DEFAULT_WRITING_SECONDS = 3600;
     private static final int DEFAULT_LISTENING_SECONDS = 1800;
+    /** 11 to 14 minutes in the real interview; the practice screen paces itself. */
+    private static final int DEFAULT_SPEAKING_SECONDS = 900;
 
     private static final Pattern WORD_BANK_PREFIX =
             Pattern.compile("^[ \t]*([ivxlcdmIVXLCDM]+|\\d+)[.)][ \t]*(.+)$");
@@ -161,8 +163,18 @@ public final class CatalogDraftImport {
                 version.getSections().add(section);
                 buildListeningParts(section, sourceSection, scope);
             }
+            case "speaking" -> {
+                Section section = new Section(
+                        scope.of("section:" + sourceId + ":speaking"),
+                        version,
+                        ExamSectionType.SPEAKING,
+                        duration != null ? duration : DEFAULT_SPEAKING_SECONDS,
+                        displayOrder);
+                version.getSections().add(section);
+                buildSpeakingParts(section, sourceSection, scope);
+            }
             default -> throw new IllegalStateException(
-                    "Unsupported section type '" + type + "'. Use Reading, Writing or Listening.");
+                    "Unsupported section type '" + type + "'. Use Reading, Writing, Listening or Speaking.");
         }
     }
 
@@ -276,6 +288,99 @@ public final class CatalogDraftImport {
                     taskNumber));
             ordinal++;
         }
+    }
+
+    /**
+     * A Speaking section: one part per stage of the interview, each holding the
+     * prompts an examiner would put.
+     *
+     * <p>The prompts are questions with no accepted answers, which is what makes
+     * the rest of the system leave them alone: the grader already treats a
+     * key-less question as pending-manual and keeps it out of the objective
+     * count, and only an Essay is ever queued for marking. Nothing is recorded
+     * and nothing is scored — this is a rehearsal against the real prompts and
+     * the real clock.
+     */
+    private static void buildSpeakingParts(Section section, JsonNode sourceSection, IdScope scope) {
+        List<JsonNode> parts = new ArrayList<>(requiredArray(sourceSection, "parts"));
+        parts.sort(Comparator.comparingInt(item -> requiredInt(item, "part_number")));
+
+        int number = 1;
+        for (JsonNode sourcePart : parts) {
+            String partId = requiredString(sourcePart, "id");
+            int partNumber = requiredInt(sourcePart, "part_number");
+            Part part = new Part(
+                    scope.of("part:" + partId),
+                    section,
+                    partNumber,
+                    requiredString(sourcePart, "title"),
+                    partNumber);
+            section.getParts().add(part);
+
+            ObjectNode content = MAPPER.createObjectNode();
+            content.put("schemaVersion", CatalogPublication.CONTENT_SCHEMA_VERSION);
+            content.put("kind", "speaking");
+            content.put("stage", partNumber);
+            String guidance = optionalString(sourcePart, "guidance");
+            if (guidance != null) {
+                content.put("guidance", guidance);
+            }
+
+            QuestionGroup group = new QuestionGroup(
+                    scope.of("group:" + partId),
+                    part,
+                    requiredString(sourcePart, "title"),
+                    guidance != null ? guidance : "Answer aloud, as you would to an examiner.",
+                    content.toString());
+            part.getQuestionGroups().add(group);
+
+            JsonNode cueCard = sourcePart.get("cue_card");
+            if (cueCard != null && cueCard.isObject()) {
+                group.getQuestions().add(speakingQuestion(
+                        scope.of("question:" + partId + ":cue"), group, number, cueCardDefinition(cueCard, number)));
+                number++;
+                continue;
+            }
+
+            for (JsonNode prompt : requiredArray(sourcePart, "prompts")) {
+                ObjectNode definition = MAPPER.createObjectNode();
+                definition.put("schemaVersion", CatalogPublication.CONTENT_SCHEMA_VERSION);
+                definition.put("prompt", prompt.isString() ? prompt.stringValue() : prompt.toString());
+                group.getQuestions().add(speakingQuestion(
+                        scope.of("question:" + partId + ":" + number), group, number, definition.toString()));
+                number++;
+            }
+        }
+    }
+
+    private static Question speakingQuestion(UUID id, QuestionGroup group, int number, String definitionJson) {
+        // No acceptedAnswers, deliberately: that absence is what keeps a prompt
+        // out of the score rather than a special case somewhere downstream.
+        ObjectNode answerKey = MAPPER.createObjectNode();
+        answerKey.put("schemaVersion", CatalogPublication.CONTENT_SCHEMA_VERSION);
+        answerKey.put("evaluation", "practice");
+        return new Question(
+                id, group, number, QuestionType.SPEAKING_PROMPT, definitionJson, answerKey.toString(), number);
+    }
+
+    /** The Part 2 card, with the two timings a candidate rehearses against. */
+    private static String cueCardDefinition(JsonNode cueCard, int number) {
+        ObjectNode definition = MAPPER.createObjectNode();
+        definition.put("schemaVersion", CatalogPublication.CONTENT_SCHEMA_VERSION);
+        definition.put("prompt", requiredString(cueCard, "topic"));
+
+        ObjectNode card = definition.putObject("cueCard");
+        card.put("topic", requiredString(cueCard, "topic"));
+        ArrayNode bullets = card.putArray("bullets");
+        for (JsonNode bullet : array(cueCard, "bullets")) {
+            bullets.add(bullet.isString() ? bullet.stringValue() : bullet.toString());
+        }
+        Integer preparation = optionalInt(cueCard, "preparation_seconds");
+        Integer talk = optionalInt(cueCard, "talk_seconds");
+        card.put("preparationSeconds", preparation != null ? preparation : 60);
+        card.put("talkSeconds", talk != null ? talk : 120);
+        card.put("number", number);
+        return definition.toString();
     }
 
     private static List<JsonNode> orderedGroups(JsonNode container) {

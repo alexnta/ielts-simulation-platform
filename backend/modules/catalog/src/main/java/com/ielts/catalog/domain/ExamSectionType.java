@@ -4,6 +4,12 @@ public enum ExamSectionType {
 
     LISTENING("Listening"),
     READING("Reading"),
+    /**
+     * Speaking is practice only: there is no recording and no mark. A section
+     * holds the prompts an examiner would put, so a candidate can rehearse
+     * against the real thing and the real clock.
+     */
+    SPEAKING("Speaking"),
     WRITING("Writing");
 
     private final String displayName;

@@ -6,6 +6,7 @@
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
 - Current phase: Phase 6 (full skill coverage) complete; Phase 5 hardening still has REL-003/005/007/008 open.
+- Latest (2026-08-30, second pass): password reset by email, a second Listening test from the CC BY 4.0 dataset, Speaking as a practice section with two published sets, and a generated `infra/compose/.env.prod` awaiting three operator values. The Cambridge licensing question is settled as personal, non-commercial use.
 - Current sprint (2026-08-30): five pieces of work landed in one pass — the marking queue's context, the score on its own page, Google sign-in, the marking screen itself (descriptors, per-criterion comments, notes on the essay), and exam editing with media upload. See the 2026-08-30 sections of the checklist. Next are real Listening content beyond Cambridge 16 Test 1, load testing, and dashboards.
 - Last updated: 2026-08-30.
 
@@ -129,8 +130,11 @@ back marked and recorded as Expired rather than pretending it was submitted.
    not the Cambridge paper it claims to be. Either re-OCR the question pages from the book, or
    build from `ocr-cam20`, which does carry two Listening question papers — though no Listening
    answer keys, so those would have to come from somewhere too.
-2. Redeploy the production stack so the hardening is actually live, and check afterwards that a
-   test left to run out of time comes back marked.
+2. Redeploy the production stack. `compose.prod.yaml` was validated structurally on 2026-08-30
+   (all six services and every variable resolve) and `infra/compose/.env.prod` now exists with
+   generated secrets. Three values are still marked FILL-ME — the domain, the TLS email and the
+   media root — because only the operator knows them, and the stack refuses to start until they
+   are set. After deploying, check that a test left to run out of time comes back marked.
 3. Decide whether to re-grade the papers marked before answer equivalence existed. They are
    findable — `answer_equivalence_version IS NULL` — and some of them contain a right answer
    marked wrong. Re-grading moves a score somebody has already been shown, so it is a decision,

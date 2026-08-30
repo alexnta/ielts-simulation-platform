@@ -15,7 +15,13 @@ public enum QuestionType {
     MULTIPLE_SELECT("MultipleSelect"),
     YES_NO_NOT_GIVEN("YesNoNotGiven"),
     TABLE_COMPLETION("TableCompletion"),
-    MATCHING_HEADINGS("MatchingHeadings");
+    MATCHING_HEADINGS("MatchingHeadings"),
+    /**
+     * A question an examiner asks aloud. It carries no accepted answers, so the
+     * grader already treats it as pending-manual and leaves it out of the
+     * objective count, and nothing queues it for marking.
+     */
+    SPEAKING_PROMPT("SpeakingPrompt");
 
     private final String displayName;
 

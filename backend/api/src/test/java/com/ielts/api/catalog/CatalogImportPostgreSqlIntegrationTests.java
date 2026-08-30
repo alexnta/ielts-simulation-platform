@@ -257,6 +257,72 @@ class CatalogImportPostgreSqlIntegrationTests {
         assertThat(result.outcome()).isEqualTo("Immutable");
     }
 
+    @Test
+    @Transactional
+    @DisplayName("publishes a Speaking section, whose prompts carry no answer key at all")
+    void publishesSpeakingPromptsWithoutAnswerKeys() {
+        CatalogImportResult imported = importer.importSource(null, null, speakingSource("SRC-SPEAKING"));
+
+        assertThat(imported.outcome()).isEqualTo("Imported");
+        // Four Part 1 questions, the Part 2 card, two Part 3 questions.
+        assertThat(imported.questionCount()).isEqualTo(7);
+
+        // Nothing is recorded and nothing is marked, so there is nothing for a
+        // prompt to be marked against. Every other question type still must have
+        // a key: publishing one without marks a right answer wrong.
+        publish(imported.examVersionId());
+        var version = examVersions.findById(imported.examVersionId()).orElseThrow();
+        assertThat(version.getStatus().displayName()).isEqualTo("Published");
+
+        var prompts = version.getSections().get(0).getParts().stream()
+                .flatMap(part -> part.getQuestionGroups().stream())
+                .flatMap(group -> group.getQuestions().stream())
+                .toList();
+        assertThat(prompts).allSatisfy(question -> {
+            assertThat(question.getType().displayName()).isEqualTo("SpeakingPrompt");
+            assertThat(question.getAnswerKeyJson()).doesNotContain("acceptedAnswers");
+        });
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("keeps the Part 2 card's timings, which are what the candidate rehearses against")
+    void keepsTheCueCardTimings() {
+        CatalogImportResult imported = importer.importSource(null, null, speakingSource("SRC-CUE"));
+
+        String cueCard = examVersions.findById(imported.examVersionId()).orElseThrow()
+                .getSections().get(0).getParts().stream()
+                .filter(part -> part.getNumber() == 2)
+                .flatMap(part -> part.getQuestionGroups().stream())
+                .flatMap(group -> group.getQuestions().stream())
+                .findFirst().orElseThrow()
+                .getDefinitionJson();
+
+        assertThat(cueCard).contains("\"preparationSeconds\":60").contains("\"talkSeconds\":120");
+        assertThat(MAPPER.readTree(cueCard).get("cueCard").get("bullets").size()).isEqualTo(2);
+    }
+
+    /** One Speaking set: interview questions, a cue card, discussion questions. */
+    private static String speakingSource(String examId) {
+        return """
+                {
+                  "id": "%s", "title": "Speaking set", "test_type": "Academic",
+                  "sections": [{"type": "Speaking", "duration_seconds": 900, "parts": [
+                    {"id": "%s-p1", "part_number": 1, "title": "Part 1",
+                     "prompts": ["Where do you live?", "Do you work or study?",
+                                 "What do you do at weekends?", "Do you like cooking?"]},
+                    {"id": "%s-p2", "part_number": 2, "title": "Part 2",
+                     "cue_card": {"topic": "Describe a book you enjoyed.",
+                                  "bullets": ["what it was about", "why you liked it"],
+                                  "preparation_seconds": 60, "talk_seconds": 120}},
+                    {"id": "%s-p3", "part_number": 3, "title": "Part 3",
+                     "prompts": ["Do people read less than they used to?",
+                                 "How do children learn to enjoy reading?"]}
+                  ]}]
+                }
+                """.formatted(examId, examId, examId, examId);
+    }
+
     private void publish(java.util.UUID versionId) {
         inTransaction.executeWithoutResult(status -> {
             var version = examVersions.findById(versionId).orElseThrow();

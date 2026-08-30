@@ -9,7 +9,7 @@ const skills: { name: LauncherMode; label: string; description: string }[] = [
   { name: 'Reading', label: 'Reading', description: 'Read Academic passages and complete the questions.' },
   { name: 'Writing', label: 'Writing', description: 'Complete Task 1 and Task 2 in one timed workspace.' },
   { name: 'Full', label: 'Full test', description: 'Sit Listening, Reading and Writing back to back, each with its own timer.' },
-  { name: 'Speaking', label: 'Speaking', description: 'Speaking practice will be added after the current MVP.' },
+  { name: 'Speaking', label: 'Speaking', description: 'Rehearse the examiner\u2019s questions and the Part 2 card against the clock.' },
 ]
 
 const skillIcons: Record<LauncherMode, typeof Headphones> = {
@@ -90,7 +90,7 @@ export function SkillLauncher({
             <button key={skill.name} className={selectedSkill === skill.name ? 'active' : ''} onClick={() => onSelectSkill(skill.name)} aria-pressed={selectedSkill === skill.name}>
               <Icon size={19} aria-hidden="true" />
               {skill.label}
-              {skill.name === 'Speaking' && <span className="soon-label">Soon</span>}
+
             </button>
           )
         })}
@@ -163,7 +163,10 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
   }
 
   const section = exam.sections.find((item) => item.type === mode)
-  const runnable = (mode === 'Reading' || mode === 'Writing' || mode === 'Listening') && Boolean(section)
+  // The full-test branch has already returned, so this is a single skill and the
+  // section being present is the whole condition. It used to name the three
+  // skills explicitly, which is what kept Speaking unstartable once it existed.
+  const runnable = Boolean(section)
   return (
     <article className={`exam-list-item${runnable ? '' : ' unavailable'}`}>
       <div className="exam-number" aria-hidden="true">{String(index).padStart(2, '0')}</div>

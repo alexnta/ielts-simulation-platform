@@ -48,3 +48,18 @@ are transcribed from published Cambridge IELTS practice books supplied by the op
   stands on personal use rather than on a licence. Opening the deployment beyond that — a public
   site, other institutions, anything paid — is a different question and would need one.
 - Answer keys remain server-only in `AnswerKeyJson` and never reach a candidate response.
+
+
+## Speaking Practice Sets
+
+`CAM20-SPEAKING-02` and `CAM20-SPEAKING-03` are transcribed from the Speaking sections of
+published IELTS practice material supplied by the operator, via `ocr-cam20`.
+
+- Preparation: `~/ielts-content/exams/build_speaking_cam20.py` pulls the three parts out of the
+  OCR text. Part 2 becomes a cue card with its bullets and the standard 60/120-second timings.
+- Status: same footing as the Cambridge material above — personal, non-commercial use on a
+  private deployment, not redistributed.
+- Quality: the OCR is readable but imperfect, and a few prompts carry artefacts ("amuseum" for
+  "a museum"). They are left as transcribed rather than silently rewritten; correct them in the
+  console's **Edit content** screen, which is what it is for.
+- Set 1 is not built: its OCR does not carry all three parts.

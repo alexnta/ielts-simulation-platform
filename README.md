@@ -230,6 +230,26 @@ The countdown itself is measured against the server's clock, not the browser's: 
 `GET /api/time`, keeps the difference, and re-checks it on a schedule and every time the tab or
 the connection comes back. A machine with a wrong clock shows the right amount of time left.
 
+## Speaking
+
+Speaking is practice, not an examination. Nothing is recorded and nothing is marked — that stays
+out of scope — so what a section holds is the prompts an examiner would put and the clock they
+would put them against, which is the part that is hard to rehearse alone.
+
+A set has the three stages. Parts 1 and 3 are lists of questions. Part 2 is the cue card, with a
+minute to prepare that rolls straight into two minutes to talk, because that is how the real turn
+goes; the clock reads from elapsed wall-clock time rather than counted ticks, so a backgrounded
+tab does not quietly gain the candidate extra seconds.
+
+A prompt is a question with no accepted answers, and that absence is the whole mechanism: the
+grader already treats a key-less question as pending-manual and leaves it out of the objective
+count, and only an Essay is ever queued for marking. Nothing downstream needed a special case.
+Publication validation exempts `SpeakingPrompt` alongside `Essay` — every other type must still
+carry a key, because publishing one without marks a right answer wrong.
+
+Sets are imported like any other exam. `~/ielts-content/exams/build_speaking_cam20.py` builds them
+from OCR'd prompt pages; OCR being what it is, check the wording in **Edit content** afterwards.
+
 ## Editing an exam, and uploading its media
 
 A draft can be opened and edited: **Edit content** on the exam list, or from the

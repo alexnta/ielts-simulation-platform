@@ -107,6 +107,7 @@ public final class CatalogPublication {
         String expectedKind = switch (sectionType) {
             case LISTENING -> "audio";
             case READING -> "passage";
+            case SPEAKING -> "speaking";
             case WRITING -> "writing";
         };
         requireString(root, "kind", path, errors, expectedKind);
@@ -116,6 +117,9 @@ public final class CatalogPublication {
             case "passage" -> requireNonEmptyArray(root, "blocks", path, errors);
             case "audio" -> requireObject(root, "media", path, errors);
             case "writing" -> requireString(root, "taskLabel", path, errors, null);
+            // A speaking part carries only which stage of the interview it is.
+            // There is nothing to read, hear or fill in, so nothing more to require.
+            case "speaking" -> requirePositiveInt(root, "stage", path, errors);
             default -> {
             }
         }
@@ -151,7 +155,10 @@ public final class CatalogPublication {
         }
 
         validateSchemaVersion(answerKey, path + " answer key", errors);
-        if (type != QuestionType.ESSAY) {
+        // An essay is marked by a person and a speaking prompt is not marked at
+        // all, so neither has anything to be marked against. Everything else
+        // must: a question published without a key marks a right answer wrong.
+        if (type != QuestionType.ESSAY && type != QuestionType.SPEAKING_PROMPT) {
             requireNonEmptyArray(answerKey, "acceptedAnswers", path + " answer key", errors);
         }
     }
@@ -218,6 +225,13 @@ public final class CatalogPublication {
         JsonNode value = root.get(propertyName);
         if (value == null || !value.isArray() || value.isEmpty()) {
             errors.add(path + " " + propertyName + " must be a non-empty array.");
+        }
+    }
+
+    private static void requirePositiveInt(JsonNode root, String propertyName, String path, List<String> errors) {
+        JsonNode value = root.get(propertyName);
+        if (value == null || !value.isIntegralNumber() || value.asInt() <= 0) {
+            errors.add(path + " " + propertyName + " must be a positive whole number.");
         }
     }
 

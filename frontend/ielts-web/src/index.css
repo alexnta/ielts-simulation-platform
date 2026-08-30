@@ -2733,6 +2733,49 @@ input:focus-visible {
   .marking-filters { grid-template-columns: 1fr; }
 }
 
+/* Speaking practice: the prompts an examiner would put, and the clock. */
+.speaking-workspace { display: flex; flex-direction: column; min-height: 0; }
+.speaking-body { padding: 1.2rem 1.4rem; overflow-y: auto; }
+
+.speaking-note {
+  display: flex; align-items: center; gap: 0.4rem;
+  margin: 0 0 1rem; padding: 0.5rem 0.75rem;
+  background: #eef4fd; border: 1px solid #cfe0fa; border-radius: 5px;
+  font-size: 0.85rem; color: #35414d;
+}
+
+.speaking-prompts { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.85rem; }
+.speaking-prompts li { font-size: 1.02rem; line-height: 1.6; }
+
+.speaking-cue { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 1.4rem; align-items: start; }
+
+/* Boxed, because the real Part 2 card is a card. */
+.speaking-card {
+  border: 1px solid #b7c2cc; border-radius: 6px; padding: 1.2rem 1.4rem; background: #ffffff;
+}
+.speaking-card h3 { margin: 0 0 0.9rem; font-size: 1.1rem; line-height: 1.5; }
+.speaking-card-lead { margin: 0 0 0.4rem; font-size: 0.9rem; color: #46505a; }
+.speaking-card ul { margin: 0; padding-left: 1.3rem; display: grid; gap: 0.35rem; }
+.speaking-card li { font-size: 0.98rem; line-height: 1.55; }
+
+.speaking-timer {
+  position: sticky; top: 1rem; text-align: center;
+  border: 1px solid #d8dde2; border-radius: 6px; padding: 1rem; background: #ffffff;
+}
+.speaking-timer strong { display: block; font-size: 2.4rem; font-variant-numeric: tabular-nums; }
+.speaking-phase {
+  display: block; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: #5f6872;
+}
+/* Colour is not the only signal: the phase is written above the clock. */
+.speaking-timer.talking { border-color: #1f6feb; background: #f4f8fe; }
+.speaking-timer.done { border-color: #e0b400; background: #fdf9ec; }
+.speaking-done { margin: 0.6rem 0 0; font-size: 0.8rem; color: #46505a; }
+
+@media (max-width: 900px) {
+  .speaking-cue { grid-template-columns: 1fr; }
+  .speaking-timer { position: static; }
+}
+
 /* Writing marking: essay on the left, bands on the right, like a marker's desk. */
 .marking-layout { display: grid; grid-template-columns: minmax(0, 1fr) 22rem; gap: 1.5rem; align-items: start; }
 
