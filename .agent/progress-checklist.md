@@ -244,3 +244,28 @@ An audit of the whole platform, then the five things it found, in the order they
 - The OCR extractor was wrong twice and both were caught by reading its output rather than trusting it: it dropped any question the OCR had wrapped across two lines, which is exactly the longest Part 3 questions, and it glued the "Please answer the questions 1-6" heading onto the first question. Set 2 gained its sixth Part 3 question as a result; Set 3 was already right, which the importer reported as a duplicate rather than stacking a version.
 - Verified in the browser: the Speaking tile starts, three part tabs render, the cue card shows its topic and four bullets, and the clock counts down from 3:00, pauses without drifting, and resumes.
 - Submit is hidden for a Speaking section. Nothing is answered, so a submitted set comes back as a report of nought out of nought — checked, and it degrades without crashing, but showing a candidate that is worse than not offering the button. Exit is the way out of a practice session.
+
+## Classroom (design recorded 2026-08-30, not built)
+
+The decision is in `.agent/architecture.md` under Service Boundaries → Classroom. These are the
+steps it breaks into; the product is useful to a teacher from `CLASS-003` onwards, and nothing
+before `CLASS-004` may be built on the staff-sees-everything shortcut in
+`ReportController.mayNotSee`, because taking that back out later is harder than not leaning on it.
+
+- [x] `CLASS-000` `DONE` Record the boundary decision before writing code, per the review trigger in
+  `.agent/constraints.md`: what the module owns, teacher as a third role rather than a rename,
+  assignment rather than ownership of exams, no class id on an attempt, and what is deliberately
+  left out.
+- [ ] `CLASS-001` `TODO` Classroom module: schema `classroom` in the `V7xx` range, a class with a
+  join code and an owning teacher, and membership. Nothing else in this step.
+- [ ] `CLASS-002` `TODO` Assignment of an exam version to a class, and "my classes" in the candidate
+  SPA beside the public library rather than instead of it.
+- [ ] `CLASS-003` `TODO` Teacher view: who in my class sat what, and the band. Reads the existing
+  report model; adds no new scoring.
+- [ ] `CLASS-004` `TODO` `ClassroomMembership` contract, and `ReportController.mayNotSee` plus the
+  Writing marking queue narrowed from "any staff" to "the attempt's owner, an administrator, or a
+  teacher of a class this student is in". Touches Report and Scoring.
+- [ ] `CLASS-005` `TODO` `TEACHER(3)` in `AdminRole`, and the console policies that go with it.
+- [ ] `CLASS-006` `TODO` Teacher-authored content, scoped: the existing import flow plus a visibility
+  flag on the exam, at which point the candidate library stops being one list for everyone.
+

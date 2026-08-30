@@ -53,6 +53,76 @@ Consumes submitted-attempt events. It owns objective answer matching, alternate 
 
 Builds read models from grading events, stores history and skill analysis, and generates JSON/PDF reports asynchronously. It does not query another service's database.
 
+### Classroom
+
+Owns classes, who is in them, and which exam versions are assigned to them. It owns no exam, no
+attempt, no candidate and no staff account: it holds the relationships between things the other
+modules own, and asks those modules for anything it needs to display.
+
+Not built yet. What follows is the decision it will be built to.
+
+#### Classes, and what they scope (2026-08-30)
+
+The product is becoming a place where a teacher runs a class rather than a library anyone can
+walk into. Almost everything that needs is already here — candidate accounts, staff accounts with
+roles, immutable published content, a marking queue that already resolves whose paper it is across
+three modules. What is missing is scope: which people, which papers, and who may look at whose
+result. That is what this module adds, and it adds nothing else.
+
+**Teacher is a third role, not a rename of Admin.** `AdminRole` is persisted as the integer the
+.NET enum used (Admin = 1, Editor = 2), and the display string travels in the JWT role claim,
+through `AdminPolicies`, and into `ReportController.mayNotSee`. Renaming would touch all of it and
+still leave the job undone, because somebody has to create teacher accounts and publish the
+material that is shared between classes. `TEACHER(3)` is added beside the two that exist. The
+console may print "Teacher" wherever it likes; the value on the wire does not move.
+
+**A class is assigned an exam; it does not own one.** The alternative — an exam belongs to a class —
+forces a copy of every Cambridge paper into every class that wants it, and makes the same paper in
+five classes into five things that can drift apart. Assignment is a row in this module pointing at
+an exam version, so `catalog.exam_versions` is not touched at all. That matters beyond tidiness:
+attempts reference versions, and a version that could be edited to suit one class would move ground
+under a paper somebody has already sat.
+
+**An attempt is not stamped with a class.** Ownership of an attempt is already decided, by the
+candidate who sat it, and `AttemptAccessPolicy` is the one place that answers it. Adding a class id
+to the attempt would create a second answer to the same question and make the same paper sat twice,
+for two classes, into something the model cannot describe. A teacher sees a result because the
+student is in their class and the paper is assigned to it — a fact this module can answer without
+Attempt knowing classes exist.
+
+**The authorization axis stops being binary, and that is the expensive part.** Today staff means
+staff: `ReportController.mayNotSee` grants any Admin or Editor sight of any attempt in the system.
+A classroom makes it relational — this teacher may see this student because they share a class —
+and that predicate has to be answerable from Report and from Scoring's marking queue. It arrives as
+`ClassroomMembership` in the contracts block, owned by this module for the same reason
+`AttemptAccessPolicy` is owned by Attempt: one rule, in the module that knows the answer, rather
+than two copies that drift. Until that contract exists, no teacher-facing screen should be built on
+top of the staff-sees-everything shortcut, because removing it later is harder than not writing it.
+
+**Sitting a test without an account survives.** It is the low-friction path into the product and it
+works. The public library stays open and anonymous; class material requires signing in, because a
+class is a list of people and an anonymous attempt belongs to nobody. Both live together.
+
+**Visibility, deliberately deferred.** In this first shape, published still means every candidate
+can see it, and a class only adds organisation — "my classes" beside the public library, not
+instead of it. Content only a teacher's own class may see needs a visibility flag on the exam and a
+read path that stops being one list for everyone, and that is worth doing when teachers actually
+author content rather than in advance of it. Publication itself keeps its current job: the
+validation gate and the point after which content is immutable.
+
+Persistence: schema `classroom`, migrations in the `V7xx` range, following the one-schema-per-module
+numbering the other five use.
+
+**Out of scope, and not by accident.** Streaks, experience points, leaderboards and daily goals are
+motivation mechanics for a five-minute lesson; this is a sixty-minute examination somebody sits
+because they have a test booked. Borrowing them would be copying the shape of a different product.
+The value here is narrower: a teacher assigns papers, sees who sat them, sees the bands, and marks
+their own class's Writing.
+
+Still open, to be decided when the work starts rather than now: whether a class may have more than
+one teacher, and what a student leaving a class should do to results the teacher has already seen.
+A student being in several classes is assumed and should not be designed against.
+
 ## Data and Contract Rules
 
 - Module-owned persistence is mandatory; shared database does not permit shared repositories or cross-module table access.
