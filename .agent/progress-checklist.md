@@ -305,4 +305,10 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
 - [x] `ADM-008` `DONE` Staff addresses are shown as typed, matching the candidate fix. It matters
   more here: `currentMarker()` writes the address into `scoring.writing_submissions`, so every essay
   marked before this records the marker in capitals. Those rows are left as they are.
+- [x] `A11Y-001` `DONE` An axe scan at WCAG 2.1 AA over five screens, in CI. NFR-A11Y-001 and -002
+  were Must requirements held up entirely by hand, and the scan found two things hands had missed:
+  the pane resizer is a focusable `role="separator"`, which is a window splitter and must carry
+  `aria-valuenow` - without it a screen reader announces a control with no value while the arrow
+  keys move something the listener cannot hear move - and three greys failed contrast, worst at
+  2.12 against a required 3.0. Both fixed rather than waived.
 

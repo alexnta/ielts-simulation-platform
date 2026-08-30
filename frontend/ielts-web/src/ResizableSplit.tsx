@@ -63,6 +63,12 @@ export function ResizableSplit({ storageKey, ariaLabel, left, right }: Props) {
     }
   }, [applyRatio, ratio])
 
+  // A focusable separator is a window splitter, and a splitter must say where it
+  // is: without aria-valuenow a screen reader announces a control with no value
+  // and no range, and the arrow keys move something the listener cannot hear
+  // move. The axe scan reports the omission as critical.
+  const percent = Math.round(ratio * 100)
+
   const style = {
     '--split-left': `${ratio * 100}fr`,
     '--split-right': `${(1 - ratio) * 100}fr`,
@@ -76,6 +82,10 @@ export function ResizableSplit({ storageKey, ariaLabel, left, right }: Props) {
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize panes. Use arrow keys to adjust."
+        aria-valuenow={percent}
+        aria-valuemin={Math.round(minRatio * 100)}
+        aria-valuemax={Math.round(maxRatio * 100)}
+        aria-valuetext={`Passage pane ${percent}% of the width`}
         title="Drag or use arrow keys to resize"
         tabIndex={0}
         onPointerDown={handlePointerDown}

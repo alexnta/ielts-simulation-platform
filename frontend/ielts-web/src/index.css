@@ -89,7 +89,7 @@ input {
 }
 
 .library-brand span:not(.brand-mark) {
-  color: #707982;
+  color: #5f6870;
   font-size: 0.73rem;
 }
 
@@ -148,7 +148,7 @@ input {
 }
 
 .library-intro label span {
-  color: #747c84;
+  color: #5f6870;
   font-weight: 400;
 }
 
@@ -249,7 +249,7 @@ input {
 
 .exam-number {
   font-family: Georgia, serif;
-  color: #adb3b9;
+  color: #7d858c;
   font-size: 1.85rem;
 }
 
@@ -2051,7 +2051,7 @@ input:focus-visible {
 }
 
 .admin-brand span:not(.brand-mark) {
-  color: #707982;
+  color: #5f6870;
   font-size: 0.73rem;
 }
 
@@ -2427,7 +2427,7 @@ input:focus-visible {
 }
 
 .admin-type-tag {
-  color: #707982;
+  color: #5f6870;
   font-size: 0.75rem;
   margin-left: 6px;
 }

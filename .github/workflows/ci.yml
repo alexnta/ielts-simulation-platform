@@ -71,6 +71,9 @@ jobs:
       - name: Typecheck the specs
         working-directory: tests/e2e
         run: npm run typecheck
+      # The browser specs and the axe scan run together: the scan needs the same
+      # stack and the same pages, and a contrast regression should fail the same
+      # build a broken submit button does.
       - name: Sit a paper in a browser
         working-directory: tests/e2e
         run: npm test

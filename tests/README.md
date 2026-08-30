@@ -54,6 +54,13 @@ npm test                       # or: E2E_BASE_URL=http://localhost:8090 npm test
 One worker on purpose: sign-in is rate limited per caller per minute, and every
 worker is the same caller.
 
+`accessibility.spec.ts` runs an axe scan over the library, the exam workspace,
+the submit dialog, the result page and the console, at WCAG 2.1 AA. It is a
+floor rather than a proof: a scan cannot tell whether a label makes sense or
+whether the focus order is sane, both of which were checked by hand. What it
+catches is the regression - a colour darkened for a redesign, a control that
+loses its name, a heading level that skips.
+
 ## `load/` - does autosave hold up a classroom?
 
 k6. Thirty candidates typing into the same Reading paper at once, asserting
