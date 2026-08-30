@@ -1,5 +1,13 @@
 # Out of Scope for MVP
 
+> **Superseded in places (2026-08-30).** Several entries below were built after
+> this list was written, at the operator's request: candidate accounts and social
+> login (Google), the admin authoring UI, PDF report generation, the IndexedDB
+> replay queue, and Redis write-behind buffering. They are left in place as a
+> record of what the MVP deliberately excluded, not as a description of what
+> exists. Speaking, AI-assisted grading, General Training, payments, official
+> score claims and kiosk lockdown remain genuinely out of scope.
+
 The following items are intentionally deferred and must not expand the MVP acceptance target without an explicit scope decision:
 
 - Speaking recording, playback, transcription, or assessment.
