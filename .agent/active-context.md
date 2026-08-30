@@ -5,7 +5,7 @@
 - Memory layer: initialized and current.
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, Admin, Candidate and Classroom modules are implemented; SPA covers Listening, Reading, Writing, Speaking, post-submit results, classes, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
-- Current phase: Phase 6 (full skill coverage) complete. Phase 5 hardening has REL-005/007/008 open; REL-003 now has a k6 harness and is IN_PROGRESS rather than TODO. Classroom is `CLASS-001` to `CLASS-005` done, `CLASS-006` deliberately not started.
+- Current phase: Phase 6 (full skill coverage) complete. Of Phase 5 hardening, REL-007 is closed and REL-005/008 remain open; REL-003 has a k6 harness and is IN_PROGRESS rather than TODO. Classroom is `CLASS-001` to `CLASS-005` done; `CLASS-006` is designed and deliberately not started.
 - Latest (2026-08-30, second pass): password reset by email, a second Listening test from the CC BY 4.0 dataset, Speaking as a practice section with two published sets, and a generated `infra/compose/.env.prod` awaiting three operator values. The Cambridge licensing question is settled as personal, non-commercial use.
 - Latest (2026-08-30, first pass): five pieces of work in one go — the marking queue's context, the score on its own page, Google sign-in, the marking screen itself (descriptors, per-criterion comments, notes on the essay), and exam editing with media upload. See the 2026-08-30 sections of the checklist.
 - Latest (2026-08-30, third pass): a hardening pass, then Classroom. Hardening: `/actuator/health`
@@ -19,6 +19,16 @@
   six-character code, papers are assigned to the class, and a register shows who sat what with the
   band. Teacher is a third staff role. Staff-sees-everything is now relational for that role and
   unchanged for Admin and Editor.
+- Latest (2026-08-30, fifth pass): a hardening and operations pass. `/api/classes/join` moved behind
+  the sign-in window - forty guesses had come back 400 with no 429 among them, and the search
+  shortens in proportion to how many classes exist. Staff addresses show as typed, matching the
+  candidate fix, which also corrects the marker of record written onto every essay from now on. A
+  teacher's marking queue became a query about their students rather than a filter over every essay
+  in the deployment. `CAM-FULL-TEST-01` gives the Full test tab real content for the first time. An
+  axe scan at WCAG 2.1 AA runs in CI and found two real defects on its first run. REL-007 closed
+  with an opt-in collector/Prometheus/Grafana profile, verified running. The restore was rehearsed
+  and written up. An exam can be renamed, which immediately exposed a seeder that looked its exam up
+  by code and threw a duplicate-key violation on every start once it was renamed.
 - Last updated: 2026-08-30.
 
 ## Confirmed Baseline
@@ -48,6 +58,13 @@
   (standard library only, safe to point at a deployment), `e2e/` (Playwright, one worker because
   sign-in is rate limited per caller), and `load/` (k6, not on pull requests because it writes
   thousands of attempts). CI builds the compose stack and runs the first two.
+
+- Five old branches exist and **none of them should be merged.** `feat/full-skill-coverage` is the
+  only one carrying commits main does not have, and it predates the Java port: main holds the same
+  five subjects under later hashes, and merging the branch would delete 35,728 lines - the whole
+  Java backend, the classroom module and every suite under `tests/` - and bring the removed ASP.NET
+  host back. The other four are fully contained in main. They are left in place rather than deleted
+  because that is the operator's call, but nothing on them is wanted.
 
 ## Decisions Pending
 

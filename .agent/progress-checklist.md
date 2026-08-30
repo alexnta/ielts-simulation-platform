@@ -325,3 +325,16 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
   doing it, not by reading it. The e2e specs and the smoke suite learned the same lesson and now
   locate the seeded exam by its id too.
 
+### Where CLASS-006 was left (2026-08-30)
+
+Started and backed out rather than left half-built. The shape is settled and is in
+`.agent/architecture.md`: a `visibility` column on `catalog.exams` (`Public`, the default and what
+every existing exam is, or `Classes`), a candidate library read that stops being one list for
+everyone, and a contract from Classroom answering which exam versions a given candidate's classes
+have been assigned. Two files existed - the migration and the enum - and were removed, because a
+migration adding a column nothing reads is worse than no migration at all.
+
+The open question underneath it is not technical: whether a Teacher may import and publish content
+at all. Publication is the validation gate and an Admin action today, and a teacher publishing a
+paper that turns out to be `Public` is the mistake the whole feature has to make impossible.
+
