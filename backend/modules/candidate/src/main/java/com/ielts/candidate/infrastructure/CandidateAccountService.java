@@ -36,8 +36,10 @@ public class CandidateAccountService {
                     "An account with email '" + email.trim() + "' already exists.");
         }
 
+        // The raw address, not the normalised one: the constructor derives the
+        // matching key itself and keeps what was typed for display.
         Candidate candidate = new Candidate(
-                UUID.randomUUID(), normalizedEmail, displayName, PasswordHasher.hash(password));
+                UUID.randomUUID(), email, displayName, PasswordHasher.hash(password));
         candidates.save(candidate);
         return new RegisterResult("Registered", toSummary(candidate), null);
     }
@@ -53,6 +55,12 @@ public class CandidateAccountService {
         }
 
         Candidate candidate = found.get();
+        // The one moment the plaintext is legitimately in hand is just after it
+        // verified, so an account hashed at the old cost is upgraded here rather
+        // than left weak until its owner happens to change their password.
+        if (PasswordHasher.needsRehash(candidate.getPasswordHash())) {
+            candidate.upgradePasswordHash(PasswordHasher.hash(password));
+        }
         candidate.recordLogin(OffsetDateTime.now(ZoneOffset.UTC));
         candidates.save(candidate);
 
@@ -90,7 +98,7 @@ public class CandidateAccountService {
         if (candidate == null) {
             // No password: this account has never had one, and password sign-in
             // for it fails on the same branch as a wrong password.
-            candidate = new Candidate(UUID.randomUUID(), normalizedEmail, identity.displayName(), null);
+            candidate = new Candidate(UUID.randomUUID(), identity.email(), identity.displayName(), null);
         } else if (!candidate.isActive()) {
             return new SignInResult(false, null, null, null, "Google sign-in could not be verified.");
         }

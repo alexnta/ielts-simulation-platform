@@ -3,6 +3,7 @@ package com.ielts.api.candidate;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -70,9 +71,13 @@ class CandidateAccountPostgreSqlIntegrationTests {
 
         assertThat(registered.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(registered.getBody().get("candidate").get("displayName").stringValue()).isEqualTo("Nguyen Van A");
-        // Stored upper-cased, so signing in is not case-sensitive.
-        assertThat(registered.getBody().get("candidate").get("email").stringValue()).isEqualTo(email.toUpperCase());
+        // Read back as it was typed. The upper-cased form is the matching key and
+        // stays behind the repository; showing it was how every address in the
+        // console and the account panel ended up in capitals.
+        assertThat(registered.getBody().get("candidate").get("email").stringValue()).isEqualTo(email);
 
+        // Matching is still case-insensitive: the same account signs in with the
+        // address in capitals.
         String token = signIn(email.toUpperCase(), "candidate-password-1");
         JsonNode me = rest.exchange("/api/candidates/me", HttpMethod.GET,
                 new HttpEntity<>(bearer(token)), JsonNode.class).getBody();
@@ -383,6 +388,21 @@ class CandidateAccountPostgreSqlIntegrationTests {
                         "examVersionId", VERSION_ID.toString(),
                         "sectionType", "Reading"), bearer(token)), JsonNode.class).getBody();
         return UUID.fromString(created.get("attemptId").stringValue());
+    }
+
+    @Test
+    @DisplayName("keeps the address as it was typed, and still matches it case-insensitively")
+    void storesTheTypedAddressForDisplay() {
+        String email = unique("Mixed.Case");
+        ResponseEntity<JsonNode> registered = register(email, "Mixed Case", "candidate-password-1");
+
+        assertThat(registered.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(registered.getBody().get("candidate").get("email").stringValue()).isEqualTo(email);
+
+        String token = signIn(email.toUpperCase(Locale.ROOT), "candidate-password-1");
+        JsonNode me = rest.exchange("/api/candidates/me", HttpMethod.GET,
+                new HttpEntity<>(bearer(token)), JsonNode.class).getBody();
+        assertThat(me.get("email").stringValue()).isEqualTo(email);
     }
 
     private ResponseEntity<JsonNode> register(String email, String displayName, String password) {

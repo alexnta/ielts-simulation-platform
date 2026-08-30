@@ -187,7 +187,9 @@ class WritingMarkingPostgreSqlIntegrationTests {
 
         JsonNode attempt = queuedAttempt("", attemptId);
         assertThat(attempt.get("candidateName").stringValue()).isEqualTo(displayName);
-        assertThat(attempt.get("candidateEmail").stringValue()).isEqualTo(email.toUpperCase());
+        // The address as the candidate typed it: a marker reading a queue should
+        // not be shown SOMEBODY@EXAMPLE.COM.
+        assertThat(attempt.get("candidateEmail").stringValue()).isEqualTo(email);
         assertThat(attempt.get("examCode").stringValue()).isNotBlank();
         assertThat(attempt.get("examId").stringValue()).isEqualTo(EXAM_ID.toString());
 

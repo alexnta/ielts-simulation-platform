@@ -29,8 +29,13 @@ public class Candidate implements Persistable<UUID> {
     @Column(name = "id", nullable = false)
     private UUID id;
 
+    /** The matching key: upper-cased, uniquely indexed, never shown to anyone. */
     @Column(name = "email", nullable = false, length = 256)
     private String email;
+
+    /** The same address as the candidate typed it. This is the one humans read. */
+    @Column(name = "display_email", nullable = false, length = 256)
+    private String displayEmail;
 
     @Column(name = "display_name", nullable = false, length = 200)
     private String displayName;
@@ -62,6 +67,7 @@ public class Candidate implements Persistable<UUID> {
         this.id = id;
         this.newRecord = true;
         this.email = normalizeEmail(email);
+        this.displayEmail = email.trim();
         this.displayName = displayName.trim();
         this.passwordHash = passwordHash;
     }
@@ -95,6 +101,17 @@ public class Candidate implements Persistable<UUID> {
         return googleSubject;
     }
 
+    /**
+     * Replaces the stored hash with an equivalent one at the current cost, after
+     * the password itself has been verified unchanged. The token version is
+     * deliberately left alone: nothing about the credential changed, so signing
+     * every device out would be punishing the account for the platform's own
+     * upgrade.
+     */
+    public void upgradePasswordHash(String passwordHash) {
+        this.passwordHash = passwordHash;
+    }
+
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.tokenVersion++;
@@ -109,7 +126,17 @@ public class Candidate implements Persistable<UUID> {
         return id;
     }
 
+    /**
+     * The address as it was typed, for display and for addressing mail to. Use
+     * {@link #normalizeEmail(String)} and {@link #getNormalizedEmail()} for
+     * anything that has to match one account against another.
+     */
     public String getEmail() {
+        return displayEmail;
+    }
+
+    /** The upper-cased form the unique index and every lookup are built on. */
+    public String getNormalizedEmail() {
         return email;
     }
 
