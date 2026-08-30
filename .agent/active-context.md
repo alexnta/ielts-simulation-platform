@@ -135,8 +135,9 @@ back marked and recorded as Expired rather than pretending it was submitted.
    findable — `answer_equivalence_version IS NULL` — and some of them contain a right answer
    marked wrong. Re-grading moves a score somebody has already been shown, so it is a decision,
    not a cleanup.
-4. Resolve the Cambridge licensing question in `docs/content-attribution.md` before this
-   deployment is shown to anyone beyond the class.
+4. Settled 2026-08-30. The operator's position is personal, non-commercial use on a private
+   deployment, with no redistribution; that is recorded in `docs/content-attribution.md`. It
+   becomes a live question again only if the deployment is opened beyond that.
 5. Done 2026-08-30. The autosave and IndexedDB replay path has 21 tests, and the replay decision
    itself was extracted into `src/attemptRecovery.ts` so it could be tested at all.
 6. REL-003 load testing and REL-007 dashboards remain open from Phase 5.

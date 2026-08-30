@@ -22,8 +22,10 @@ are transcribed from published Cambridge IELTS practice books supplied by the op
 - Preparation: page images were OCR'd, then the passages, questions and answer keys were
   reviewed by hand against the printed answer keys. The Listening map for questions 15-20 was
   cropped from the source page.
-- Status: **not cleared for public distribution.** Cambridge IELTS books are copyrighted and
-  the publisher does not licence redistribution. This content is loaded for local coursework
-  and classroom demonstration. Obtain a licence, or replace it with openly licensed material,
-  before exposing this deployment to a wider audience.
+- Status: **personal, non-commercial use on a private deployment** — the operator's stated
+  position, recorded 2026-08-30. The material is not redistributed: the repository holding it is
+  private, the deployment is the operator's own, and there is no commercial intent. Cambridge
+  IELTS books remain copyrighted and the publisher does not licence redistribution, so this
+  stands on personal use rather than on a licence. Opening the deployment beyond that — a public
+  site, other institutions, anything paid — is a different question and would need one.
 - Answer keys remain server-only in `AnswerKeyJson` and never reach a candidate response.
