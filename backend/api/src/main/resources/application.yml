@@ -91,6 +91,11 @@ ielts:
       email: ${ADMIN_SEED_EMAIL:}
       password: ${ADMIN_SEED_PASSWORD:}
   candidate:
+    google:
+      # From Google Cloud Console. Empty means Google sign-in is off: the SPA
+      # draws no button and the endpoint refuses every token, because without a
+      # client id there is no audience to check one against.
+      client-id: ${GOOGLE_OAUTH_CLIENT_ID:}
     jwt:
       # Its own key, so a leaked candidate token can never be replayed as staff
       # even if the audience check were ever relaxed.

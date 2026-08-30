@@ -22,6 +22,14 @@ type ExamOption = { id: string; label: string }
 
 const emptyBands: Bands = { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }
 
+/**
+ * How many sittings are drawn at once. The queue is not paged on the server —
+ * candidate and exam names are resolved at read time, so the filter has to see
+ * every row — but a term's worth of papers is still too many to put on screen,
+ * so the table grows on request instead.
+ */
+const pageSize = 25
+
 export function MarkingPage() {
   const navigate = useNavigate()
   const [attempts, setAttempts] = useState<WritingQueueAttempt[]>([])
@@ -30,6 +38,7 @@ export function MarkingPage() {
   const [examId, setExamId] = useState('')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [visible, setVisible] = useState(pageSize)
   const [open, setOpen] = useState<WritingSubmissionDetails | null>(null)
   const [prompt, setPrompt] = useState('')
   const [error, setError] = useState('')
@@ -58,6 +67,7 @@ export function MarkingPage() {
       if (!response.ok) throw new Error(String(response.status))
       const body = await response.json() as { attempts: WritingQueueAttempt[] }
       setAttempts(body.attempts)
+      setVisible(pageSize)
       // Only offer exams that actually have papers, and only refresh the list
       // from an unnarrowed response so choosing one cannot empty the dropdown.
       if (!examId) setExamOptions(distinctExams(body.attempts))
@@ -177,7 +187,7 @@ export function MarkingPage() {
             </tr>
           </thead>
           <tbody>
-            {attempts.map((attempt) => (
+            {attempts.slice(0, visible).map((attempt) => (
               <tr key={attempt.attemptId}>
                 <td>
                   {attempt.candidateName
@@ -211,6 +221,14 @@ export function MarkingPage() {
             {attempts.length === 0 && <tr><td colSpan={5}>Nothing to mark.</td></tr>}
           </tbody>
         </table>
+      )}
+
+      {!loading && attempts.length > visible && (
+        <div className="marking-more">
+          <button onClick={() => setVisible((current) => current + pageSize)}>
+            Show more — {attempts.length - visible} sitting{attempts.length - visible === 1 ? '' : 's'} not shown
+          </button>
+        </div>
       )}
     </section>
   )

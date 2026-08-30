@@ -99,6 +99,41 @@ export async function signIn(email: string, password: string): Promise<SignedIn 
   }
 }
 
+export type AuthProviders = { googleEnabled: boolean; googleClientId: string }
+
+/** Which sign-in methods this deployment has configured. */
+export async function authProviders(): Promise<AuthProviders> {
+  try {
+    const response = await fetch(`${api}/api/candidates/auth/providers`)
+    if (!response.ok) return { googleEnabled: false, googleClientId: '' }
+    return await response.json() as AuthProviders
+  } catch {
+    return { googleEnabled: false, googleClientId: '' }
+  }
+}
+
+/**
+ * Exchanges the id token Google gave the browser for one of ours. The server
+ * verifies it; nothing here is trusted, and this function never sees a password.
+ */
+export async function signInWithGoogle(credential: string): Promise<SignedIn | Failure> {
+  try {
+    const response = await fetch(`${api}/api/candidates/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ credential }),
+    })
+    if (!response.ok) {
+      return { ok: false, error: await readError(response, `Google sign-in failed (${response.status}).`) }
+    }
+    const result = await response.json() as { token: string; candidate: CandidateProfile }
+    store(result.token, result.candidate)
+    return { ok: true, profile: result.candidate }
+  } catch {
+    return { ok: false, error: 'Cannot reach the server.' }
+  }
+}
+
 export async function register(
   email: string, displayName: string, password: string,
 ): Promise<SignedIn | Failure> {

@@ -53,7 +53,10 @@ export function AttemptHistory({ entries, exams, onOpenResult }: Props) {
               <td>{entry.sectionType}{entry.testSessionId ? ' (full test)' : ''}</td>
               <td><span className={`attempt-status attempt-status-${entry.status.toLowerCase()}`}>{entry.status}</span></td>
               <td>
-                {entry.status === 'Submitted'
+                {/* Expired is a finished paper too: running out of time is how
+                    most people end a section, and it is marked exactly the same
+                    way, so it has a result to look at. */}
+                {entry.status === 'Submitted' || entry.status === 'Expired'
                   ? (
                     <button
                       type="button"

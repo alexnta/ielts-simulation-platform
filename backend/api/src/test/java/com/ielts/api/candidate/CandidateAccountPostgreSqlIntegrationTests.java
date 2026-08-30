@@ -36,6 +36,10 @@ import tools.jackson.databind.JsonNode;
 @TestPropertySource(properties = {
         "ielts.admin.jwt.secret-key=integration-test-admin-jwt-secret-key-32ch",
         "ielts.candidate.jwt.secret-key=integration-test-candidate-jwt-secret-32ch",
+        // Switches Google sign-in on so the endpoint can be exercised. No test
+        // here holds a token Google actually signed, which is the point: these
+        // pin that anything else is refused.
+        "ielts.candidate.google.client-id=integration-test.apps.googleusercontent.com",
         "ielts.admin.seed.email=staff@ielts.test",
         "ielts.admin.seed.password=seed-staff-password",
         "ielts.rate-limiting.public-api-permit-limit=10000",
@@ -276,6 +280,48 @@ class CandidateAccountPostgreSqlIntegrationTests {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(response.getBody().get("error").stringValue())
                 .isEqualTo("Password must be between 10 and 128 characters.");
+    }
+
+    @Test
+    @DisplayName("tells the SPA which sign-in methods are configured, and never a secret")
+    void reportsConfiguredSignInMethods() {
+        JsonNode providers = rest.getForEntity("/api/candidates/auth/providers", JsonNode.class).getBody();
+
+        assertThat(providers.get("googleEnabled").asBoolean()).isTrue();
+        assertThat(providers.get("googleClientId").stringValue())
+                .isEqualTo("integration-test.apps.googleusercontent.com");
+        // A client id identifies the application; it authorises nothing. Anything
+        // that would authorise something must never appear here.
+        assertThat(providers.toString()).doesNotContain("secret").doesNotContain("clientSecret");
+    }
+
+    @Test
+    @DisplayName("refuses a Google credential it cannot verify, and signs nobody in")
+    void refusesAnUnverifiableGoogleCredential() {
+        // Shaped like a JWT, signed by nobody Google knows. The unsigned variant
+        // is the classic attack: a token whose signature is simply left off.
+        String unsigned = "eyJhbGciOiJub25lIiwia2lkIjoiZmFrZSJ9"
+                + ".eyJpc3MiOiJodHRwczovL2FjY291bnRzLmdvb2dsZS5jb20iLCJhdWQiOiJpbnRlZ3JhdGlvbi10ZXN0LmFwcHMuZ29"
+                + "vZ2xldXNlcmNvbnRlbnQuY29tIiwic3ViIjoiOTk5IiwiZW1haWwiOiJhdHRhY2tlckBpZWx0cy50ZXN0IiwiZW1haWx"
+                + "fdmVyaWZpZWQiOnRydWV9.";
+
+        for (String credential : List.of(unsigned, "not-a-jwt", "a.b.c")) {
+            ResponseEntity<JsonNode> response = rest.postForEntity(
+                    "/api/candidates/auth/google", Map.of("credential", credential), JsonNode.class);
+
+            assertThat(response.getStatusCode()).as("credential %s", credential)
+                    .isEqualTo(HttpStatus.UNAUTHORIZED);
+            assertThat(response.getBody().has("token")).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("refuses a Google sign-in with no credential at all")
+    void refusesAnEmptyGoogleCredential() {
+        ResponseEntity<JsonNode> response = rest.postForEntity(
+                "/api/candidates/auth/google", Map.of("credential", ""), JsonNode.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     private UUID startAttempt(String token) {

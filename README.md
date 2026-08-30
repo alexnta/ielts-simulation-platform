@@ -163,6 +163,31 @@ resume, autosave, submit, the report and the PDF alike. That is not decoration: 
 somebody signed in for belongs to them, and the server answers not-found to anyone else, so a
 call that forgets the token gets a 404 for the candidate's own paper.
 
+### Signing in with Google
+
+Set `GOOGLE_OAUTH_CLIENT_ID` and a "Continue with Google" button appears next to the password
+form. Leave it empty and Google sign-in is simply off: the SPA is told so and draws nothing, and
+the endpoint refuses every token — without a client id there is no audience to check one against,
+and a token Google issued for some other site would otherwise be perfectly valid here.
+
+To get the id: Google Cloud Console → APIs & Services → Credentials → Create credentials →
+OAuth client ID → **Web application**, then add your origin (`http://localhost:8090`, and your
+real domain in production) under *Authorised JavaScript origins*. There is no client secret in
+this flow; the browser gets an id token and the server verifies it. What the server checks, in
+order: the signature against Google's published keys, that the audience is this client id, that
+the issuer is Google, that it has not expired, and that the email is verified.
+
+An account is matched on Google's `sub` claim first and the verified email only as a fallback —
+that fallback is what links an account somebody first made with a password to the Google identity
+for the same address. The other order would be wrong: an email can be given up and reassigned at
+the provider, and matching on it alone would hand the new holder the old account. An account made
+through Google has no password at all, and password sign-in for it fails on the same branch as a
+wrong password.
+
+Turning it on widens the SPA's Content-Security-Policy, because Google's button is drawn by a
+script from `accounts.google.com` inside a frame from the same origin. That is in `nginx.conf`
+and applies whether or not a client id is set; with none set, nothing is ever loaded from there.
+
 Accounts live in their own `candidate` schema with their own signing key and their own token
 audience, separate from the staff accounts in `admin`. A candidate token opens nothing in the
 console and a staff token is not a candidate — both directions are covered by tests. Set

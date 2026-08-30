@@ -22,6 +22,8 @@
 - The countdown is drawn against a measured server offset (`GET /api/time`), re-measured periodically and on focus/reconnect. The browser clock is never the authority for anything.
 - An attempt a signed-in candidate sat is theirs alone: everything that reads or changes it answers not-found to anyone else. An attempt sat without an account stays open to whoever holds its id, which is what makes a walk-in sitting work. The SPA therefore sends the candidate token on every attempt and report call, not only on the two that create one — omitting it returns 404 for the candidate's own paper, which is exactly how the signed-in flow was broken until 2026-08-30.
 
+- Candidates may sign in with Google when `GOOGLE_OAUTH_CLIENT_ID` is set. Unset is a supported configuration: the SPA is told so, draws no button and never loads Google's script, and the endpoint refuses every token because there is no audience to check one against. Enabling it widens the SPA's CSP for `accounts.google.com`.
+
 ## Decisions Pending
 
 - Writing evaluation policy (manual-only Essay remains `PendingManual`; no band for Writing-only attempts).

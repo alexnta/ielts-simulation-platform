@@ -1,8 +1,11 @@
 package com.ielts.candidate;
 
 import com.ielts.candidate.infrastructure.CandidateAccountService;
+import com.ielts.candidate.infrastructure.CandidateGoogleProperties;
+import com.ielts.candidate.infrastructure.CandidateViews.AuthProviders;
 import com.ielts.candidate.infrastructure.CandidateViews.CandidateSummary;
 import com.ielts.candidate.infrastructure.CandidateViews.ChangePasswordRequest;
+import com.ielts.candidate.infrastructure.CandidateViews.GoogleLoginRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.LoginRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.RegisterRequest;
 import com.ielts.candidate.infrastructure.CandidateViews.RegisterResult;
@@ -43,8 +46,10 @@ public class CandidateController {
     }
 
     private final CandidateAccountService candidates;
+    private final CandidateGoogleProperties googleProperties;
 
-    public CandidateController(CandidateAccountService candidates) {
+    public CandidateController(CandidateAccountService candidates, CandidateGoogleProperties googleProperties) {
+        this.googleProperties = googleProperties;
         this.candidates = candidates;
     }
 
@@ -81,6 +86,29 @@ public class CandidateController {
         return result.success()
                 ? ResponseEntity.ok(new SignedIn(result.token(), result.expiresAtUtc(), result.candidate()))
                 : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(result.error()));
+    }
+
+    /**
+     * Google sign-in. The browser sends the id token Google gave it; nothing in
+     * it is believed until {@code GoogleIdentityVerifier} has checked the
+     * signature and that the audience is this application.
+     */
+    @PostMapping("/api/candidates/auth/google")
+    public ResponseEntity<?> googleLogin(@RequestBody GoogleLoginRequest request) {
+        if (request == null || isBlank(request.credential())) {
+            return ResponseEntity.badRequest().body(new ErrorResponse("A Google credential is required."));
+        }
+
+        SignInResult result = candidates.signInWithGoogle(request.credential());
+        return result.success()
+                ? ResponseEntity.ok(new SignedIn(result.token(), result.expiresAtUtc(), result.candidate()))
+                : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(result.error()));
+    }
+
+    /** Which sign-in methods this deployment has configured. */
+    @GetMapping("/api/candidates/auth/providers")
+    public ResponseEntity<AuthProviders> authProviders() {
+        return ResponseEntity.ok(new AuthProviders(googleProperties.isEnabled(), googleProperties.getClientId()));
     }
 
     @GetMapping("/api/candidates/me")

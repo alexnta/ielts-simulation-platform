@@ -9,6 +9,8 @@ public interface CandidateRepository extends JpaRepository<Candidate, UUID> {
 
     Optional<Candidate> findByEmail(String email);
 
+    Optional<Candidate> findByGoogleSubject(String googleSubject);
+
     boolean existsByEmail(String email);
 
     boolean existsByIdAndActiveTrueAndTokenVersion(UUID id, int tokenVersion);

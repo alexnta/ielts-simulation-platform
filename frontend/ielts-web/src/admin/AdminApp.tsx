@@ -28,6 +28,7 @@ export function AdminApp() {
       <header className="admin-header">
         <div className="admin-brand"><span className="brand-mark">I</span><div><strong>IELTS Admin Panel</strong><span>Content management</span></div></div>
         <nav className="admin-nav" aria-label="Admin">
+          {claims && <Link to="/admin">Exams</Link>}
           {claims && <Link to="/admin/marking">Marking</Link>}
           {claims?.role === 'Admin' && <Link to="/admin/users">Users</Link>}
           {claims && <Link to="/admin/account">{claims.email}</Link>}

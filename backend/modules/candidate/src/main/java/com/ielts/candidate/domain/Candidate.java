@@ -35,8 +35,13 @@ public class Candidate implements Persistable<UUID> {
     @Column(name = "display_name", nullable = false, length = 200)
     private String displayName;
 
-    @Column(name = "password_hash", nullable = false, length = 512)
+    /** Null for an account that only ever signs in through Google. */
+    @Column(name = "password_hash", length = 512)
     private String passwordHash;
+
+    /** Google's stable subject claim, set once the account is linked. */
+    @Column(name = "google_subject", length = 64)
+    private String googleSubject;
 
     @Column(name = "is_active", nullable = false)
     private boolean active = true;
@@ -75,6 +80,21 @@ public class Candidate implements Persistable<UUID> {
      * signed in with the old password is signed out rather than left running
      * until the token expires.
      */
+    /**
+     * Links this account to a Google identity. The subject is only ever set, not
+     * changed: re-pointing an existing account at a different Google account
+     * would be an account takeover with extra steps.
+     */
+    public void linkGoogle(String googleSubject) {
+        if (this.googleSubject == null) {
+            this.googleSubject = googleSubject;
+        }
+    }
+
+    public String getGoogleSubject() {
+        return googleSubject;
+    }
+
     public void changePassword(String passwordHash) {
         this.passwordHash = passwordHash;
         this.tokenVersion++;

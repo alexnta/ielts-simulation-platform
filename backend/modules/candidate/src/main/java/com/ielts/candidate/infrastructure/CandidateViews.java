@@ -23,6 +23,18 @@ public final class CandidateViews {
     public record LoginRequest(String email, String password) {
     }
 
+    /** The id token Google Identity Services hands the browser. */
+    public record GoogleLoginRequest(String credential) {
+    }
+
+    /**
+     * What the SPA needs to decide whether to draw a Google button. The client id
+     * is public by design — it identifies the application, it does not authorise
+     * anything.
+     */
+    public record AuthProviders(boolean googleEnabled, String googleClientId) {
+    }
+
     public record ChangePasswordRequest(String currentPassword, String newPassword) {
     }
 

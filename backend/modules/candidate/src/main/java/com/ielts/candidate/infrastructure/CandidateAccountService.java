@@ -19,8 +19,11 @@ public class CandidateAccountService {
 
     private final CandidateRepository candidates;
     private final CandidateTokenService tokens;
+    private final GoogleIdentityVerifier google;
 
-    public CandidateAccountService(CandidateRepository candidates, CandidateTokenService tokens) {
+    public CandidateAccountService(
+            CandidateRepository candidates, CandidateTokenService tokens, GoogleIdentityVerifier google) {
+        this.google = google;
         this.candidates = candidates;
         this.tokens = tokens;
     }
@@ -50,6 +53,49 @@ public class CandidateAccountService {
         }
 
         Candidate candidate = found.get();
+        candidate.recordLogin(OffsetDateTime.now(ZoneOffset.UTC));
+        candidates.save(candidate);
+
+        BearerTokenService.IssuedToken issued = tokens.issue(
+                candidate.getId().toString(),
+                candidate.getEmail(),
+                CandidatePrincipal.ROLE,
+                candidate.getTokenVersion());
+        return new SignInResult(true, issued.token(), issued.expiresAtUtc(), toSummary(candidate), null);
+    }
+
+    /**
+     * Signs in with a Google id token, creating the account on first use.
+     *
+     * <p>Matching is by Google's subject first and the verified email only as a
+     * fallback, which is what links an account somebody first made with a
+     * password to the Google identity for the same address. The other order
+     * would be wrong: an email can be given up and reassigned at the provider,
+     * and matching on it alone would hand the new holder the old account.
+     */
+    @Transactional
+    public SignInResult signInWithGoogle(String idToken) {
+        Optional<GoogleIdentityVerifier.GoogleIdentity> verified = google.verify(idToken);
+        if (verified.isEmpty()) {
+            return new SignInResult(false, null, null, null, "Google sign-in could not be verified.");
+        }
+
+        GoogleIdentityVerifier.GoogleIdentity identity = verified.get();
+        String normalizedEmail = Candidate.normalizeEmail(identity.email());
+
+        Candidate candidate = candidates.findByGoogleSubject(identity.subject())
+                .or(() -> candidates.findByEmail(normalizedEmail))
+                .orElse(null);
+
+        if (candidate == null) {
+            // No password: this account has never had one, and password sign-in
+            // for it fails on the same branch as a wrong password.
+            candidate = new Candidate(UUID.randomUUID(), normalizedEmail, identity.displayName(), null);
+        } else if (!candidate.isActive()) {
+            return new SignInResult(false, null, null, null, "Google sign-in could not be verified.");
+        }
+
+        candidate.linkGoogle(identity.subject());
         candidate.recordLogin(OffsetDateTime.now(ZoneOffset.UTC));
         candidates.save(candidate);
 

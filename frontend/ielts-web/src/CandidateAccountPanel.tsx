@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { LogIn, LogOut, UserPlus } from 'lucide-react'
 import { register, signIn, signOutCandidate, type CandidateProfile } from './candidateAuth'
+import { GoogleSignInButton } from './GoogleSignInButton'
 
 type Props = {
   profile: CandidateProfile | null
@@ -110,6 +111,11 @@ export function CandidateAccountPanel({ profile, onChange }: Props) {
       {mode === 'register' && <p className="candidate-account-hint">At least 10 characters.</p>}
 
       {error && <p className="admin-error" role="alert">{error}</p>}
+
+      <GoogleSignInButton
+        onSignedIn={(signedIn) => { setOpen(false); setError(''); onChange(signedIn) }}
+        onError={setError}
+      />
 
       <div className="candidate-account-actions">
         <button type="submit" className="admin-primary" disabled={busy}>
