@@ -21,4 +21,14 @@ public interface WritingSubmissionRepository extends JpaRepository<WritingSubmis
     List<WritingSubmission> findAllByOrderByStatusAscSubmittedAtUtcAsc();
 
     List<WritingSubmission> findByStatusOrderBySubmittedAtUtcAsc(WritingMarkingStatus status);
+
+    /**
+     * The same two reads, restricted to a set of attempts. A teacher's queue is
+     * their own students' papers, and resolving that after the read would mean
+     * loading every essay in the deployment on every request they make.
+     */
+    List<WritingSubmission> findByAttemptIdInOrderByStatusAscSubmittedAtUtcAsc(Collection<UUID> attemptIds);
+
+    List<WritingSubmission> findByStatusAndAttemptIdInOrderBySubmittedAtUtcAsc(
+            WritingMarkingStatus status, Collection<UUID> attemptIds);
 }

@@ -95,7 +95,9 @@ class WritingMarkingPostgreSqlIntegrationTests {
         assertThat(submission.get("mode").stringValue()).isEqualTo("Criteria");
         // Trimmed, because a marker's stray spacing is not feedback.
         assertThat(submission.get("feedback").stringValue()).isEqualTo("Clear structure.");
-        assertThat(submission.get("markedBy").stringValue()).isEqualTo("MARKER@IELTS.TEST");
+        // The marker of record reads as the address was configured, not as the
+        // upper-cased key the lookup is built on.
+        assertThat(submission.get("markedBy").stringValue()).isEqualTo("marker@ielts.test");
     }
 
     @Test
@@ -286,7 +288,7 @@ class WritingMarkingPostgreSqlIntegrationTests {
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
         String annotationId = created.getBody().get("annotation").get("id").stringValue();
         assertThat(created.getBody().get("annotation").get("createdBy").stringValue())
-                .isEqualTo("MARKER@IELTS.TEST");
+                .isEqualTo("marker@ielts.test");
 
         JsonNode notes = openTask(task).get("annotations");
         assertThat(notes.size()).isEqualTo(1);

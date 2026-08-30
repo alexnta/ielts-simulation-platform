@@ -3,6 +3,7 @@ package com.ielts.contracts;
 import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -36,4 +37,16 @@ public interface CandidateAttemptDirectory {
      * everything, because "no students yet" must not read as "all students".
      */
     List<SatAttempt> attemptsOf(Collection<UUID> candidateIds, Collection<UUID> examVersionIds);
+
+    /**
+     * Just the attempt ids these candidates sat, of any paper.
+     *
+     * <p>For a caller that needs to narrow a query it is about to run rather
+     * than describe what was sat: the marking queue starts from submissions,
+     * which carry an attempt id and no candidate, so without this it can only
+     * load every submission in the deployment and throw most of them away.
+     *
+     * <p>An empty input returns an empty set, not everything.
+     */
+    Set<UUID> attemptIdsOf(Collection<UUID> candidateIds);
 }

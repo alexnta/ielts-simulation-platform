@@ -1,6 +1,7 @@
 package com.ielts.scoring.infrastructure;
 
 import com.ielts.contracts.AttemptCandidateDirectory;
+import com.ielts.contracts.CandidateAttemptDirectory;
 import com.ielts.contracts.CandidateDirectory;
 import com.ielts.contracts.CandidateDirectory.CandidateSummary;
 import com.ielts.contracts.CatalogExamDirectory;
@@ -55,6 +56,8 @@ public class WritingMarkingService {
     private final OutboxSignal outboxSignal;
     private final WritingAnnotationRepository annotations;
     private final AttemptCandidateDirectory attemptCandidates;
+    /** The other direction: which attempts a set of students sat, to narrow a teacher's queue. */
+    private final CandidateAttemptDirectory candidateAttempts;
     private final CandidateDirectory candidates;
     private final CatalogExamDirectory examDirectory;
 
@@ -64,6 +67,7 @@ public class WritingMarkingService {
             OutboxSignal outboxSignal,
             WritingAnnotationRepository annotations,
             AttemptCandidateDirectory attemptCandidates,
+            CandidateAttemptDirectory candidateAttempts,
             CandidateDirectory candidates,
             CatalogExamDirectory examDirectory) {
         this.writingSubmissions = writingSubmissions;
@@ -71,6 +75,7 @@ public class WritingMarkingService {
         this.outboxSignal = outboxSignal;
         this.annotations = annotations;
         this.attemptCandidates = attemptCandidates;
+        this.candidateAttempts = candidateAttempts;
         this.candidates = candidates;
         this.examDirectory = examDirectory;
     }
@@ -116,18 +121,32 @@ public class WritingMarkingService {
      * has an empty queue, which is the answer, not a reason to fall back to
      * showing them everyone's.
      *
-     * <p>The filter is applied after the rows are projected, for the same reason
-     * the name search is: the candidate on a submission is resolved through a
-     * contract rather than joined to, so there is nothing to narrow in the query
-     * itself. That is right at a class's size and would not be at report size.
+     * <p>The narrowing happens before the read, not after it. A submission carries
+     * an attempt id and no candidate, so the obvious implementation - project
+     * every row, then drop the ones that are not this teacher's - means every
+     * teacher's every request loads every essay in the deployment. Asking Attempt
+     * which attempts those students sat turns it back into a query about them.
+     * The exam and name filters stay where they are: those really do need the
+     * projected row, and by then it is a page rather than a table.
      */
     @Transactional(readOnly = true)
     public List<WritingQueueAttempt> getQueue(
             String status, UUID examId, String search, Set<UUID> visibleCandidates) {
+        // An empty set is a real answer - a teacher with no students has an empty
+        // queue - and must not fall through to the unnarrowed read below.
+        Set<UUID> theirAttempts = null;
+        if (visibleCandidates != null) {
+            if (visibleCandidates.isEmpty()) {
+                return List.of();
+            }
+            theirAttempts = candidateAttempts.attemptIdsOf(visibleCandidates);
+            if (theirAttempts.isEmpty()) {
+                return List.of();
+            }
+        }
+
         WritingMarkingStatus parsed = WritingMarkingStatus.parseOrNull(status);
-        List<WritingSubmission> matched = parsed == null
-                ? writingSubmissions.findAllByOrderByStatusAscSubmittedAtUtcAsc()
-                : writingSubmissions.findByStatusOrderBySubmittedAtUtcAsc(parsed);
+        List<WritingSubmission> matched = readMatching(parsed, theirAttempts);
 
         Set<UUID> attemptIds = new LinkedHashSet<>();
         matched.forEach(item -> attemptIds.add(item.getAttemptId()));
@@ -153,8 +172,10 @@ public class WritingMarkingService {
             if (needle != null && !matches(attempt, needle)) {
                 continue;
             }
-            // A walk-in sitting has no candidate, so it is in nobody's class and
-            // a teacher never sees it.
+            // The query above already restricted the read to this teacher's
+            // students. This stays as the check that decides it: a walk-in
+            // sitting has no candidate, is in nobody's class, and must never
+            // appear even if the narrowing above is ever loosened.
             if (visibleCandidates != null
                     && (attempt.candidateId() == null || !visibleCandidates.contains(attempt.candidateId()))) {
                 continue;
@@ -168,6 +189,23 @@ public class WritingMarkingService {
                 .comparing((WritingQueueAttempt item) -> item.markedTaskCount() >= item.taskCount())
                 .thenComparing(WritingQueueAttempt::submittedAtUtc));
         return List.copyOf(queue);
+    }
+
+    /**
+     * The queue's read, restricted to a set of attempts when there is one. Four
+     * repository methods rather than two because a status filter and a teacher
+     * narrowing can each be present or not, and building predicates for that in
+     * a Specification would be less readable than saying it.
+     */
+    private List<WritingSubmission> readMatching(WritingMarkingStatus status, Set<UUID> onlyAttempts) {
+        if (onlyAttempts == null) {
+            return status == null
+                    ? writingSubmissions.findAllByOrderByStatusAscSubmittedAtUtcAsc()
+                    : writingSubmissions.findByStatusOrderBySubmittedAtUtcAsc(status);
+        }
+        return status == null
+                ? writingSubmissions.findByAttemptIdInOrderByStatusAscSubmittedAtUtcAsc(onlyAttempts)
+                : writingSubmissions.findByStatusAndAttemptIdInOrderBySubmittedAtUtcAsc(status, onlyAttempts);
     }
 
     private static boolean matches(WritingQueueAttempt attempt, String needle) {

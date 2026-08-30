@@ -31,6 +31,9 @@ public interface AttemptRepository extends JpaRepository<Attempt, UUID> {
     List<Attempt> findByCandidateIdInAndExamVersionIdIn(
             Collection<UUID> candidateIds, Collection<UUID> examVersionIds);
 
+    /** Every attempt these candidates sat, for a caller narrowing a query to them. */
+    List<Attempt> findByCandidateIdIn(Collection<UUID> candidateIds);
+
     /**
      * Attempts whose deadline has passed but which have no submission yet, so
      * running out of time still produces a marked paper. Both live statuses are

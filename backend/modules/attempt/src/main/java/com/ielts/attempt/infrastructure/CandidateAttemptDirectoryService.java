@@ -4,7 +4,9 @@ import com.ielts.attempt.domain.Attempt;
 import com.ielts.contracts.CandidateAttemptDirectory;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,5 +48,16 @@ public class CandidateAttemptDirectoryService implements CandidateAttemptDirecto
                         attempt.getStatus().displayName(),
                         attempt.getSubmittedAtUtc()))
                 .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Set<UUID> attemptIdsOf(Collection<UUID> candidateIds) {
+        if (candidateIds == null || candidateIds.isEmpty()) {
+            return Set.of();
+        }
+        return attempts.findByCandidateIdIn(candidateIds).stream()
+                .map(Attempt::getId)
+                .collect(Collectors.toSet());
     }
 }
