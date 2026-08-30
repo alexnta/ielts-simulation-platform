@@ -92,6 +92,7 @@ public final class ObjectiveGrader {
                 band,
                 bandConversion.version(),
                 bandConversion.isProvisional(),
+                AnswerEquivalence.VERSION,
                 gradedAtUtc,
                 outcomes);
     }

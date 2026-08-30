@@ -49,6 +49,18 @@ public final class ScoringContracts {
             BigDecimal band,
             int bandConversionVersion,
             boolean isBandProvisional,
+            /**
+             * Which answer-equivalence rules marked this paper. Null for a result
+             * graded before the rules were versioned, which is the truth about
+             * those results rather than a default standing in for it.
+             *
+             * <p>Optional, and {@code schemaVersion} deliberately stays 1: the
+             * consumer gate is an equality check, so bumping it would dead-letter
+             * every graded event still sitting in the outbox at deploy time and
+             * lose those candidates their reports. An added optional field is
+             * compatible in both directions and costs nobody anything.
+             */
+            Integer answerEquivalenceVersion,
             OffsetDateTime gradedAtUtc,
             List<GradedQuestionOutcomeV1> questions) {
     }

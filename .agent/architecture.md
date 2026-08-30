@@ -215,7 +215,13 @@ Multiple-select is unaffected: those answers are option ids, not English, and th
 
 **Scope of effect.** Grading is idempotent per event, so attempts already graded keep the result they were shown; the rules apply to everything graded from here. Re-grading historical attempts would move scores candidates have already seen and is a deliberate operation, not a side effect of deploying this.
 
-**Not done, and why.** The version is not yet carried in `GradedAttemptResultV1`, because that is an event and read-model schema change and `constraints.md` requires a decision of its own. Until it is, a stored result does not say which rules produced it.
+**Provenance (decision, 2026-08-30).** `GradedAttemptResultV1` carries `answerEquivalenceVersion`, so a score records the rules that produced it and the column can be queried to decide what a re-grade would cover. Three things were settled to make that safe, and the reasoning matters more than the field:
+
+- **The schema version stays 1.** `AttemptGradedConsumer` gates on `schemaVersion != GRADED_ATTEMPT_V1` — an equality check. Bumping to 2 would reject every `AttemptGraded` event still unprocessed in the scoring outbox at deploy time, retry it to the dead-letter table, and lose those candidates their reports. An optional added field is compatible in both directions; a version bump would buy nothing and cost that.
+- **The field is nullable, and null is the honest value** for the results already stored: they were graded before the rules were versioned, and defaulting them to 1 would claim they were marked under rules that did not exist yet. It is also what makes them findable if they are ever re-graded.
+- **Both directions were asserted rather than assumed** (`GradedResultCompatibilityTests`): a document written before the field still reads, with null rather than zero; and a document carrying a field the reader does not know about still reads, which is what makes a rollback or a half-finished deploy safe.
+
+`report.attempt_reports` gains a nullable `answer_equivalence_version` column in `V402`, mirroring `band_conversion_version`, because "which papers were marked under the old rules" is a query, not a JSON field.
 
 ### Provisional Band Conversion
 

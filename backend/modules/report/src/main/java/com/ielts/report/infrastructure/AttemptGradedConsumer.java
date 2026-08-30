@@ -70,6 +70,7 @@ public class AttemptGradedConsumer implements IntegrationEventConsumer {
                     gradedResult.answeredCount(),
                     gradedResult.band(),
                     gradedResult.bandConversionVersion(),
+                    gradedResult.answerEquivalenceVersion(),
                     gradedResult.isBandProvisional(),
                     gradedResult.gradedAtUtc(),
                     gradedEvent.gradedResultJson()));
@@ -82,6 +83,7 @@ public class AttemptGradedConsumer implements IntegrationEventConsumer {
                     gradedResult.answeredCount(),
                     gradedResult.band(),
                     gradedResult.bandConversionVersion(),
+                    gradedResult.answerEquivalenceVersion(),
                     gradedResult.isBandProvisional(),
                     gradedResult.gradedAtUtc(),
                     gradedEvent.gradedResultJson());

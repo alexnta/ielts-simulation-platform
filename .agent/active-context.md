@@ -36,7 +36,7 @@
 - The Listening audio asset is a 90-second silence placeholder; real recordings must replace it before any Listening release.
 - The SPA test suite covers the exam clock, the word count and the answer inputs. It does not cover the autosave/replay path, the workspaces, or the admin console; those are still only checked by hand.
 - Answer equivalence V1 covers optional leading articles, hyphen/space, typographic punctuation and a fixed British/American list. It does **not** cover synonyms, word order, or numbers written out; those still have to be listed in the key by hand, and a missing one still marks a right answer wrong. The admin key editor now says which is which.
-- `AnswerEquivalence.VERSION` is not carried in `GradedAttemptResultV1`, so a stored result does not record which rules produced it. Adding it is an event and read-model schema change and needs its own decision.
+- Results graded before 2026-08-30 carry a null `answerEquivalenceVersion`: they were marked before the rules were versioned. That is queryable, so a re-grade can be scoped, but no re-grade has been run — scores candidates have already seen are unchanged.
 - Two behaviours that a Java port gets wrong by default and that are now pinned by tests: Spring Data turns `save` into a merge for an entity with an assigned id (silently overwriting another exam's rows on an id collision), and `@Transactional` does nothing when the method is called from another method of the same bean (releasing the `FOR UPDATE` row lock immediately). Both were found by comparison against the .NET host, not by reading the code.
 - Four .NET behaviours the code still reproduces because stored hashes and ids depend on them: unsigned Guid ordering, `Utf8JsonWriter`'s escape set, mixed-endian `Guid.ToByteArray`, and decimal division keeping the minimal scale. All are pinned by test and explained in `docs/dotnet-compatibility.md`; the .NET host is gone, so those tests are the only thing holding the line.
 
@@ -102,8 +102,10 @@ back marked and recorded as Expired rather than pretending it was submitted.
    `~/ielts-content/media/cam16`); Test 1 is the worked example to copy.
 2. Redeploy the production stack so the hardening is actually live, and check afterwards that a
    test left to run out of time comes back marked.
-3. Carry the answer-equivalence version in the graded result, so a score records the rules that
-   produced it. It is an event and read-model schema change, hence a decision of its own.
+3. Decide whether to re-grade the papers marked before answer equivalence existed. They are
+   findable — `answer_equivalence_version IS NULL` — and some of them contain a right answer
+   marked wrong. Re-grading moves a score somebody has already been shown, so it is a decision,
+   not a cleanup.
 4. Resolve the Cambridge licensing question in `docs/content-attribution.md` before this
    deployment is shown to anyone beyond the class.
 5. Extend the SPA suite past the clock and the inputs: the autosave and IndexedDB replay path is

@@ -53,6 +53,10 @@ public class AttemptReport implements Persistable<UUID> {
     @Column(name = "band_conversion_version", nullable = false)
     private int bandConversionVersion;
 
+    /** Null for a report graded before the answer-equivalence rules were versioned. */
+    @Column(name = "answer_equivalence_version")
+    private Integer answerEquivalenceVersion;
+
     @Column(name = "is_band_provisional", nullable = false)
     private boolean bandProvisional;
 
@@ -82,6 +86,7 @@ public class AttemptReport implements Persistable<UUID> {
             int answeredCount,
             BigDecimal band,
             int bandConversionVersion,
+            Integer answerEquivalenceVersion,
             boolean bandProvisional,
             OffsetDateTime gradedAtUtc,
             String resultJson) {
@@ -96,6 +101,7 @@ public class AttemptReport implements Persistable<UUID> {
         this.answeredCount = answeredCount;
         this.band = band;
         this.bandConversionVersion = bandConversionVersion;
+        this.answerEquivalenceVersion = answerEquivalenceVersion;
         this.bandProvisional = bandProvisional;
         this.gradedAtUtc = gradedAtUtc;
         this.resultJson = resultJson;
@@ -128,6 +134,7 @@ public class AttemptReport implements Persistable<UUID> {
             int answeredCount,
             BigDecimal band,
             int bandConversionVersion,
+            Integer answerEquivalenceVersion,
             boolean bandProvisional,
             OffsetDateTime gradedAtUtc,
             String resultJson) {
@@ -136,6 +143,7 @@ public class AttemptReport implements Persistable<UUID> {
         this.answeredCount = answeredCount;
         this.band = band;
         this.bandConversionVersion = bandConversionVersion;
+        this.answerEquivalenceVersion = answerEquivalenceVersion;
         this.bandProvisional = bandProvisional;
         this.gradedAtUtc = gradedAtUtc;
         this.resultJson = resultJson;

@@ -58,6 +58,7 @@ public class ReportService {
                 objective.band(),
                 objective.bandConversionVersion(),
                 objective.isBandProvisional(),
+                objective.answerEquivalenceVersion(),
                 objective.gradedAtUtc(),
                 objective.questions(),
                 writing));

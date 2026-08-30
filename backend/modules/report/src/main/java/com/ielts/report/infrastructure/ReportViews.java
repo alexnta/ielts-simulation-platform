@@ -29,6 +29,8 @@ public final class ReportViews {
             BigDecimal band,
             int bandConversionVersion,
             boolean isBandProvisional,
+            /** Null for a result graded before the answer-equivalence rules were versioned. */
+            Integer answerEquivalenceVersion,
             OffsetDateTime gradedAtUtc,
             List<GradedQuestionOutcomeV1> questions,
             JsonNode writing) {
