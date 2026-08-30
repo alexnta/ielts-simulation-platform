@@ -130,6 +130,31 @@ class AdminPostgreSqlIntegrationTests {
     }
 
     @Test
+    @DisplayName("a staff address is listed as it was typed, and still matches case-insensitively")
+    void staffAddressIsListedAsTyped() {
+        String adminToken = login(SEED_EMAIL, SEED_PASSWORD);
+        String typed = "Mixed.Case-" + java.util.UUID.randomUUID() + "@School.Edu";
+        createUser(adminToken, typed, "mixed-case-pw-1", "Editor");
+
+        ResponseEntity<JsonNode> listing = rest.exchange("/api/admin/users", HttpMethod.GET,
+                new HttpEntity<>(bearer(adminToken)), JsonNode.class);
+        boolean listedAsTyped = false;
+        for (JsonNode user : listing.getBody().get("users")) {
+            if (typed.equals(user.get("email").asText())) {
+                listedAsTyped = true;
+            }
+        }
+        // The upper-cased form is the matching key and stays behind the
+        // repository. Showing it was how every address in the console, and every
+        // marker-of-record stamped on an essay, ended up in capitals.
+        assertThat(listedAsTyped).as("the console lists the address as typed").isTrue();
+
+        // Matching is unchanged: the same account signs in with it in capitals.
+        assertThat(loginResponse(typed.toUpperCase(java.util.Locale.ROOT), "mixed-case-pw-1").getStatusCode())
+                .isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
     @DisplayName("the user listing never exposes password hashes")
     void userListingNeverExposesPasswordHashes() {
         String adminToken = login(SEED_EMAIL, SEED_PASSWORD);

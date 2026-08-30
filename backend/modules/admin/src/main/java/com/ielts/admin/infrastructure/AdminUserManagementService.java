@@ -49,7 +49,7 @@ public class AdminUserManagementService {
                     "An account with email '" + email.trim() + "' already exists.");
         }
 
-        AdminUser user = new AdminUser(UUID.randomUUID(), normalizedEmail, PasswordHasher.hash(password), role);
+        AdminUser user = new AdminUser(UUID.randomUUID(), email, PasswordHasher.hash(password), role);
         users.save(user);
         return new AdminUserResult("Created", null, toSummary(user));
     }

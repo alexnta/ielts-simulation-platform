@@ -17,9 +17,13 @@ public class AdminUser {
     @Column(name = "id", nullable = false)
     private UUID id;
 
-    /** Stored upper-cased, so lookups are case-insensitive without a functional index. */
+    /** The matching key: upper-cased, uniquely indexed, never shown to anyone. */
     @Column(name = "email", nullable = false, length = 256)
     private String email;
+
+    /** The same address as it was typed. This is the one humans read. */
+    @Column(name = "display_email", nullable = false, length = 256)
+    private String displayEmail;
 
     @Column(name = "password_hash", nullable = false, length = 512)
     private String passwordHash;
@@ -50,6 +54,7 @@ public class AdminUser {
     public AdminUser(UUID id, String email, String passwordHash, AdminRole role) {
         this.id = id;
         this.email = normalizeEmail(email);
+        this.displayEmail = email.trim();
         this.passwordHash = passwordHash;
         this.role = role;
     }
@@ -63,7 +68,18 @@ public class AdminUser {
         return id;
     }
 
+    /**
+     * The address as it was typed, for display and for the marker-of-record
+     * stamped on a marked essay. Use {@link #normalizeEmail(String)} and
+     * {@link #getNormalizedEmail()} for anything that matches one account
+     * against another.
+     */
     public String getEmail() {
+        return displayEmail;
+    }
+
+    /** The upper-cased form the unique index and every lookup are built on. */
+    public String getNormalizedEmail() {
         return email;
     }
 

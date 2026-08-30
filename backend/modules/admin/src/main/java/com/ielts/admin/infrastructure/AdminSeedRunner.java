@@ -35,6 +35,8 @@ public class AdminSeedRunner implements ApplicationRunner {
             return;
         }
 
-        users.save(new AdminUser(UUID.randomUUID(), normalizedEmail, PasswordHasher.hash(password)));
+        // The raw address, not the normalised one: the constructor derives the
+        // matching key itself and keeps what was configured for display.
+        users.save(new AdminUser(UUID.randomUUID(), email, PasswordHasher.hash(password)));
     }
 }
