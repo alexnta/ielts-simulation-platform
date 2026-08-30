@@ -2675,6 +2675,44 @@ input:focus-visible {
   .marking-panel { position: static; }
 }
 
+/* The score has its own page: no countdown above it, no paper below it. */
+.result-page {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+
+/* The back control stays at the left edge; the title block is centred so it
+   sits over the score card rather than beside it. */
+.result-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  margin-bottom: 0.5rem;
+  text-align: center;
+}
+
+.result-page-back { align-self: flex-start; }
+
+.result-page-header h1 { margin: 0.15rem 0 0; font-size: 1.6rem; }
+.result-page-candidate { margin: 0.2rem 0 0; color: #5f6872; font-size: 0.9rem; }
+
+.result-page-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background: none;
+  border: 1px solid #c8cfd5;
+  border-radius: 5px;
+  padding: 0.35rem 0.7rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 720px) {
+  .result-page { padding: 1.25rem 1rem 3rem; }
+}
+
 /* Candidate view of a Writing mark. */
 .writing-result { margin-top: 1.25rem; text-align: left; }
 .writing-result h3 { margin: 0 0 0.6rem; font-size: 1rem; }

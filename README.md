@@ -139,11 +139,29 @@ Answer keys live in a server-only `answer_key_json` column. They never appear in
 snapshot, a score report or the post-submission review, which shows only whether each answer
 was right.
 
+## The score is its own page
+
+A finished paper sends the candidate to `/results/{attemptId}`, away from the exam shell. The
+score used to be appended under the paper the candidate had just sat, so they read their band
+with the countdown still above it and the passage — or the audio player — still below: the test
+looked like it was running while its own result was on screen. Reviewing your answers happens on
+that page too, and reopening a finished attempt goes straight there rather than back into the
+workspace.
+
+Giving it a URL also makes a result something to return to: `Your tests` links to it, and it
+survives a refresh. A full test keeps the exam shell until its last section is finished, because
+the session still has to be advanced; the result page comes after that.
+
 ## Candidate accounts
 
 An account is optional. Anyone can sit a test without one and it works exactly as before; an
 account only means the attempt is kept, so the candidate can come back to `Your tests` and open
 the result again.
+
+Every call that touches an attempt carries the candidate's token when there is one — start,
+resume, autosave, submit, the report and the PDF alike. That is not decoration: an attempt
+somebody signed in for belongs to them, and the server answers not-found to anyone else, so a
+call that forgets the token gets a 404 for the candidate's own paper.
 
 Accounts live in their own `candidate` schema with their own signing key and their own token
 audience, separate from the staff accounts in `admin`. A candidate token opens nothing in the

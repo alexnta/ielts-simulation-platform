@@ -1,6 +1,7 @@
 import { useEffectEvent } from 'react'
 import { useEffect, useState } from 'react'
 import { Award, Download, FileText, ListChecks, Loader2, PenLine } from 'lucide-react'
+import { withCandidateAuth } from './candidateAuth'
 import type { ReviewOutcome } from './ReviewView'
 
 type GradedQuestionOutcome = {
@@ -93,7 +94,12 @@ export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Pr
   /** Returns true once the report exists, which stops the polling loop. */
   async function fetchReport() {
     try {
-      const response = await fetch(`${api}/api/reports/attempts/${attemptId}`)
+      // An attempt a candidate signed in for is theirs alone, so the report is
+      // refused without their token. Anonymous sittings send no header and are
+      // readable by whoever holds the id, which is what makes a walk-in work.
+      const response = await fetch(`${api}/api/reports/attempts/${attemptId}`, {
+        headers: withCandidateAuth(),
+      })
       if (!response.ok) return false
       const loaded = await response.json() as GradedAttemptReport
       setReport(loaded)
@@ -113,16 +119,25 @@ export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Pr
   async function requestPdf() {
     setPdfState('requested')
     try {
-      const enqueued = await fetch(`${api}/api/reports/attempts/${attemptId}/pdf`, { method: 'POST' })
+      const enqueued = await fetch(`${api}/api/reports/attempts/${attemptId}/pdf`, {
+        method: 'POST', headers: withCandidateAuth(),
+      })
       if (!enqueued.ok) throw new Error('PDF request failed')
       const job = await enqueued.json() as { jobId: string }
       for (let attempt = 0; attempt < 30; attempt++) {
         await new Promise((resolve) => window.setTimeout(resolve, 1000))
-        const status = await fetch(`${api}/api/reports/pdf/${job.jobId}`)
+        const status = await fetch(`${api}/api/reports/pdf/${job.jobId}`, { headers: withCandidateAuth() })
         if (!status.ok) continue
         const body = await status.json() as { status: string; error?: string }
         if (body.status === 'Completed') {
-          setPdfHref(`${api}/api/reports/pdf/${job.jobId}/file`)
+          // The file is behind the same ownership check, and a plain <a href>
+          // cannot carry the token, so it is fetched here and handed to the link
+          // as a blob instead.
+          const file = await fetch(`${api}/api/reports/pdf/${job.jobId}/file`, {
+            headers: withCandidateAuth(),
+          })
+          if (!file.ok) break
+          setPdfHref(URL.createObjectURL(await file.blob()))
           setPdfState('ready')
           return
         }
@@ -135,6 +150,9 @@ export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Pr
       setPdfState('failed')
     }
   }
+
+  // The blob outlives the fetch that made it, so it has to be handed back.
+  useEffect(() => () => { if (pdfHref.startsWith('blob:')) URL.revokeObjectURL(pdfHref) }, [pdfHref])
 
   if (!report) {
     return gaveUp ? (
@@ -197,7 +215,7 @@ export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Pr
       </ul>
       <div className="result-actions">
         {pdfState === 'ready'
-          ? <a className="result-pdf-link" href={pdfHref} download><Download size={16} aria-hidden="true" />Download PDF report</a>
+          ? <a className="result-pdf-link" href={pdfHref} download={`ielts-${sectionType.toLowerCase()}-report.pdf`}><Download size={16} aria-hidden="true" />Download PDF report</a>
           : <button onClick={() => void requestPdf()} disabled={pdfState === 'requested'}>
               {pdfState === 'requested' ? <Loader2 className="result-spinner-inline" size={15} aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
               {pdfState === 'requested' ? 'Preparing PDF...' : 'Download PDF report'}

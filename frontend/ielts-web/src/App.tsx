@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useNavigate } from 'react-router-dom'
 import { Save, Send, TriangleAlert, Volume2, X } from 'lucide-react'
 import { countWords } from './wordCount'
 import { formatRemaining, isFinished, isTimeUp, measureServerOffset, secondsRemaining } from './examClock'
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
-import { ResultView } from './ResultView'
-import { ReviewView, type ReviewOutcome } from './ReviewView'
+import { ResultPage } from './ResultPage'
 import { ExamImage } from './ExamImage'
 import { SkillLauncher, type LauncherMode } from './SkillLauncher'
 import { AdminApp } from './admin/AdminApp'
@@ -95,12 +94,14 @@ function App() {
   return (
     <Routes>
       <Route path="/" element={<CandidateApp />} />
+      <Route path="/results/:attemptId" element={<ResultPage />} />
       <Route path="/admin/*" element={<AdminApp />} />
     </Routes>
   )
 }
 
 function CandidateApp() {
+  const navigate = useNavigate()
   const [exams, setExams] = useState<ExamSummary[]>([])
   const [attempt, setAttempt] = useState<Attempt | null>(null)
   const [candidateName, setCandidateName] = useState('')
@@ -121,7 +122,6 @@ function CandidateApp() {
   const [notes, setNotes] = useState<AttemptNote[]>([])
   const [audioNowPlaying, setAudioNowPlaying] = useState('')
   const [clientInstanceId] = useState(getClientInstanceId)
-  const [reviewing, setReviewing] = useState<ReviewOutcome[] | null>(null)
   const [session, setSession] = useState<TestSessionView | null>(null)
   const [candidate, setCandidate] = useState<CandidateProfile | null>(() => storedCandidateProfile())
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([])
@@ -288,12 +288,29 @@ function CandidateApp() {
     }
   }
 
+  /**
+   * The name that goes on the paper. A signed-in candidate's account name wins
+   * over the walk-in box, which the launcher locks and leaves empty for them —
+   * without this their own paper came back headed "Anonymous".
+   */
+  function sittingName(): string | null {
+    return candidate?.displayName || candidateName || null
+  }
+
   async function resumeAttempt(attemptId: string) {
     const sentAt = wallClockMs()
     try {
-      const response = await fetch(`${api}/api/attempts/${attemptId}`)
+      const response = await fetch(`${api}/api/attempts/${attemptId}`, { headers: withCandidateAuth() })
       if (!response.ok) { localStorage.removeItem(attemptStorageKey); return }
       const loaded = await response.json() as Attempt
+      // A paper that is already finished has nothing left to sit. Reopening the
+      // workspace for it would put a running clock above a test that is over,
+      // so it goes to its result instead.
+      if (isFinished(loaded.status)) {
+        localStorage.removeItem(attemptStorageKey)
+        navigate(`/results/${loaded.attemptId}`)
+        return
+      }
       loadAttempt(loaded, sentAt)
       await replayQueuedChanges(loaded, true)
     } catch {
@@ -327,12 +344,14 @@ function CandidateApp() {
         // Signed in or not: the header is simply absent when nobody is, and the
         // attempt is then kept against nobody.
         method: 'POST', headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: candidateName || null, sectionType: skill }),
+        body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: sittingName(), sectionType: skill }),
       })
       if (!createResponse.ok) throw new Error('Create failed')
       const created = await createResponse.json() as Attempt
       const startSentAt = wallClockMs()
-      const startResponse = await fetch(`${api}/api/attempts/${created.attemptId}/start`, { method: 'POST' })
+      const startResponse = await fetch(`${api}/api/attempts/${created.attemptId}/start`, {
+        method: 'POST', headers: withCandidateAuth(),
+      })
       if (!startResponse.ok) throw new Error('Start failed')
       const started = await startResponse.json() as Attempt
       localStorage.setItem(attemptStorageKey, started.attemptId)
@@ -352,7 +371,7 @@ function CandidateApp() {
     try {
       const response = await fetch(`${api}/api/test-sessions`, {
         method: 'POST', headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: candidateName || null, sections }),
+        body: JSON.stringify({ examId: exam.examId, examVersionId: exam.examVersionId, candidateName: sittingName(), sections }),
       })
       if (!response.ok) throw new Error('Session failed')
       const created = await response.json() as TestSessionView
@@ -371,11 +390,10 @@ function CandidateApp() {
     localStorage.setItem(sessionStorageKey, view.sessionId)
     if (!view.currentAttemptId) { setMessage('Full test complete.'); return }
     const sentAt = wallClockMs()
-    const response = await fetch(`${api}/api/attempts/${view.currentAttemptId}`)
+    const response = await fetch(`${api}/api/attempts/${view.currentAttemptId}`, { headers: withCandidateAuth() })
     if (!response.ok) { setMessage('Could not open the next section.'); return }
     const loaded = await response.json() as Attempt
     localStorage.setItem(attemptStorageKey, loaded.attemptId)
-    setReviewing(null)
     loadAttempt(loaded, sentAt)
     setMessage(`${loaded.sectionType} section started.`)
   }
@@ -384,14 +402,18 @@ function CandidateApp() {
     if (!session) return
     setBusy(true)
     try {
-      const response = await fetch(`${api}/api/test-sessions/${session.sessionId}/advance`, { method: 'POST' })
+      const response = await fetch(`${api}/api/test-sessions/${session.sessionId}/advance`, {
+        method: 'POST', headers: withCandidateAuth(),
+      })
       if (!response.ok) { setMessage('Could not move to the next section.'); return }
       const next = await response.json() as TestSessionView
       if (next.status === 'Completed' || !next.currentAttemptId) {
+        const lastAttemptId = attempt?.attemptId
         setSession(next)
         localStorage.removeItem(sessionStorageKey)
         exitAttempt()
         setMessage('Full test complete. Well done.')
+        if (lastAttemptId) navigate(`/results/${lastAttemptId}`)
         return
       }
 
@@ -438,7 +460,7 @@ function CandidateApp() {
   async function transmitMutationBatch(batch: PendingMutationBatch) {
     try {
       const response = await fetch(`${api}/api/attempts/${batch.attemptId}/answers/batch`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(batch),
       })
       if (!response.ok) { setMessage(response.status === 409 ? 'Changes conflicted with server state' : 'Save rejected'); return false }
@@ -506,13 +528,18 @@ function CandidateApp() {
     setMessage('Submitting...')
     try {
       const response = await fetch(`${api}/api/attempts/${attempt.attemptId}/submit`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idempotencyKey: getSubmitKey(attempt.attemptId) }),
+        method: 'POST',
+        headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ idempotencyKey: getSubmitKey(attempt.attemptId) }),
       })
       if (!response.ok) { setMessage('Submission conflicted with server state'); return }
       const result = await response.json() as SubmitResult
       setAttempt((current) => current ? { ...current, status: result.status, lastAcceptedSequence: result.acceptedSequence } : current)
       setMessage(result.outcome === 'Submitted' || result.outcome === 'Duplicate' ? 'Test submitted' : result.outcome)
       setSubmitOpen(false)
+      // A full test keeps the shell until its last section is finished, because
+      // the session still has to be advanced. A single skill is done here.
+      if (!session) navigate(`/results/${attempt.attemptId}`)
     } catch {
       setConnectionState('Offline')
       setMessage('Could not submit while offline')
@@ -531,7 +558,7 @@ function CandidateApp() {
     if (!attempt) return true
     const sentAt = wallClockMs()
     try {
-      const response = await fetch(`${api}/api/attempts/${attempt.attemptId}`)
+      const response = await fetch(`${api}/api/attempts/${attempt.attemptId}`, { headers: withCandidateAuth() })
       if (!response.ok) return false
       const loaded = await response.json() as Attempt
       applyServerTime(loaded.serverNowUtc, sentAt)
@@ -544,6 +571,7 @@ function CandidateApp() {
       setMessage(loaded.status === 'Expired'
         ? 'Time is up. Your answers were submitted automatically.'
         : 'Test submitted')
+      if (!session) navigate(`/results/${loaded.attemptId}`)
       return true
     } catch {
       setConnectionState('Offline')
@@ -555,7 +583,6 @@ function CandidateApp() {
     localStorage.removeItem(attemptStorageKey)
     localStorage.removeItem(sessionStorageKey)
     setSession(null)
-    setReviewing(null)
     setAttempt(null)
     setAnswers({})
     setReviewFlags({})
@@ -586,7 +613,7 @@ function CandidateApp() {
           <AttemptHistory
             entries={history}
             exams={exams}
-            onOpenResult={(attemptId) => void resumeAttempt(attemptId)}
+            onOpenResult={(attemptId) => navigate(`/results/${attemptId}`)}
           />
         )}
       </>
@@ -659,11 +686,9 @@ function CandidateApp() {
           Time is up. Your answers are being submitted and marked — this takes a moment.
         </div>
       )}
-      {midSession || timeIsUp ? null : finished
-        ? reviewing
-          ? <ReviewView attempt={attempt} outcomes={reviewing} onBack={() => setReviewing(null)} />
-          : <ResultView attemptId={attempt.attemptId} sectionType={attempt.sectionType} api={api} onExit={exitAttempt} onReview={setReviewing} />
-        : attempt.status !== 'InProgress' && <div className="completion-banner" role="status">This {attempt.sectionType} test is {attempt.status.toLowerCase()}.</div>}
+      {!midSession && !timeIsUp && !finished && attempt.status !== 'InProgress' && (
+        <div className="completion-banner" role="status">This {attempt.sectionType} test is {attempt.status.toLowerCase()}.</div>
+      )}
 
       {submitOpen && (
         <div className="modal-backdrop" role="presentation" onMouseDown={() => setSubmitOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') setSubmitOpen(false) }}>

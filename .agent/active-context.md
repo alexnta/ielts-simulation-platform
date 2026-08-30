@@ -17,9 +17,10 @@
 - Redis 7 is the write-behind buffer for Attempt answer mutations: per-client namespaced hash (`attempt:latest:*`), bounded mutation stream, index set, and per-attempt flush locks. PostgreSQL remains the only source of truth.
 - Integration events flow Attempt submit → outbox → Scoring (inbox dedup) → `AttemptGraded` → Report read model. Band conversion V1 is provisional and must never be presented as an official IELTS score.
 - Frontend is React 19/TS/Vite/Tailwind; question renderers cover TFNG, YNNG, MCQ, matching (drag/click/keyboard), table-completion, summary word-bank, gap fill, and essay editing.
+- The candidate SPA has three routes: `/` (library and exam shell), `/results/:attemptId` (the score, its review and the PDF), and `/admin/*`. A finished paper leaves the exam shell — the score is never drawn under a running countdown.
 - Server owns timer, attempt state, accepted answer ordering, submission, grading, and ending an attempt whose time has run out. Expiry produces the same immutable submission snapshot a submit does, so a candidate who runs out of time — the ordinary way a section ends — is marked like anyone else. The SPA stops taking answers at zero and waits; it never submits on the deadline's behalf.
 - The countdown is drawn against a measured server offset (`GET /api/time`), re-measured periodically and on focus/reconnect. The browser clock is never the authority for anything.
-- An attempt a signed-in candidate sat is theirs alone: everything that reads or changes it answers not-found to anyone else. An attempt sat without an account stays open to whoever holds its id, which is what makes a walk-in sitting work.
+- An attempt a signed-in candidate sat is theirs alone: everything that reads or changes it answers not-found to anyone else. An attempt sat without an account stays open to whoever holds its id, which is what makes a walk-in sitting work. The SPA therefore sends the candidate token on every attempt and report call, not only on the two that create one — omitting it returns 404 for the candidate's own paper, which is exactly how the signed-in flow was broken until 2026-08-30.
 
 ## Decisions Pending
 
