@@ -1,6 +1,13 @@
 import { useEffect, useEffectEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AdminUnauthorizedError, adminFetch, bandOptions, type WritingQueueItem, type WritingSubmissionDetails } from './api'
+import {
+  AdminUnauthorizedError,
+  adminFetch,
+  bandOptions,
+  type WritingQueueAttempt,
+  type WritingQueueTask,
+  type WritingSubmissionDetails,
+} from './api'
 
 const criteria = [
   ['taskAchievement', 'Task Achievement'],
@@ -11,13 +18,18 @@ const criteria = [
 
 type CriterionKey = (typeof criteria)[number][0]
 type Bands = Record<CriterionKey, number>
+type ExamOption = { id: string; label: string }
 
 const emptyBands: Bands = { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }
 
 export function MarkingPage() {
   const navigate = useNavigate()
-  const [items, setItems] = useState<WritingQueueItem[]>([])
+  const [attempts, setAttempts] = useState<WritingQueueAttempt[]>([])
+  const [examOptions, setExamOptions] = useState<ExamOption[]>([])
   const [filter, setFilter] = useState<'PendingReview' | 'Marked' | ''>('PendingReview')
+  const [examId, setExamId] = useState('')
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [open, setOpen] = useState<WritingSubmissionDetails | null>(null)
   const [prompt, setPrompt] = useState('')
   const [error, setError] = useState('')
@@ -25,16 +37,30 @@ export function MarkingPage() {
   const [loading, setLoading] = useState(true)
   const loadFromEffect = useEffectEvent(load)
 
-  useEffect(() => { void loadFromEffect() }, [filter])
+  // Typing in the search box should not fire a request per keystroke.
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => { void loadFromEffect() }, [filter, examId, debouncedSearch])
 
   async function load() {
     setLoading(true)
     setError('')
     try {
-      const response = await adminFetch(`/api/admin/marking/writing${filter ? `?status=${filter}` : ''}`)
+      const query = new URLSearchParams()
+      if (filter) query.set('status', filter)
+      if (examId) query.set('examId', examId)
+      if (debouncedSearch) query.set('q', debouncedSearch)
+      const suffix = query.toString()
+      const response = await adminFetch(`/api/admin/marking/writing${suffix ? `?${suffix}` : ''}`)
       if (!response.ok) throw new Error(String(response.status))
-      const body = await response.json() as { items: WritingQueueItem[] }
-      setItems(body.items)
+      const body = await response.json() as { attempts: WritingQueueAttempt[] }
+      setAttempts(body.attempts)
+      // Only offer exams that actually have papers, and only refresh the list
+      // from an unnarrowed response so choosing one cannot empty the dropdown.
+      if (!examId) setExamOptions(distinctExams(body.attempts))
     } catch (exception) {
       if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
       setError('Could not load the marking queue.')
@@ -43,12 +69,12 @@ export function MarkingPage() {
     }
   }
 
-  async function openSubmission(item: WritingQueueItem) {
+  async function openSubmission(taskId: string) {
     setError('')
     setMessage('')
     setPrompt('')
     try {
-      const response = await adminFetch(`/api/admin/marking/writing/${item.id}`)
+      const response = await adminFetch(`/api/admin/marking/writing/${taskId}`)
       if (!response.ok) throw new Error(String(response.status))
       const details = await response.json() as WritingSubmissionDetails
       setOpen(details)
@@ -78,66 +104,145 @@ export function MarkingPage() {
     }
   }
 
+  if (open) {
+    return (
+      <section className="admin-content">
+        {message && <p className="admin-success" role="status">{message}</p>}
+        <MarkingForm
+          submission={open}
+          prompt={prompt}
+          onCancel={() => setOpen(null)}
+          onOpenTask={(taskId) => void openSubmission(taskId)}
+          onSaved={(saved) => {
+            setOpen(null)
+            setMessage(`Task ${saved.taskNumber} marked as band ${saved.overallBand?.toFixed(1)}.`)
+            void load()
+          }}
+          onUnauthorized={() => navigate('/admin/login')}
+        />
+      </section>
+    )
+  }
+
   return (
     <section className="admin-content">
       <div className="admin-toolbar">
         <div><p className="section-eyebrow">Writing</p><h1>Marking queue</h1></div>
         <div className="admin-toolbar-actions">
-          <select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)} aria-label="Filter by status">
+          <button onClick={() => void load()} disabled={loading}>Refresh</button>
+          <Link to="/admin" role="button">Back to exam list</Link>
+        </div>
+      </div>
+
+      <div className="marking-filters">
+        <div className="admin-field">
+          <label htmlFor="marking-search">Find a candidate or exam</label>
+          <input
+            id="marking-search"
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Name, email or exam code"
+          />
+        </div>
+        <div className="admin-field">
+          <label htmlFor="marking-exam">Exam</label>
+          <select id="marking-exam" value={examId} onChange={(event) => setExamId(event.target.value)}>
+            <option value="">All exams</option>
+            {examOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+          </select>
+        </div>
+        <div className="admin-field">
+          <label htmlFor="marking-status">Status</label>
+          <select id="marking-status" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
             <option value="PendingReview">Awaiting marking</option>
             <option value="Marked">Marked</option>
             <option value="">All</option>
           </select>
-          <button onClick={() => void load()} disabled={loading}>Refresh</button>
-          <Link to="/admin" role="button">Back to exam list</Link>
         </div>
       </div>
 
       {error && <p className="admin-error" role="alert">{error}</p>}
       {message && <p className="admin-success" role="status">{message}</p>}
 
-      {open
-        ? <MarkingForm
-            submission={open}
-            prompt={prompt}
-            onCancel={() => setOpen(null)}
-            onSaved={(saved) => { setOpen(null); setMessage(`Task ${saved.taskNumber} marked as band ${saved.overallBand?.toFixed(1)}.`); void load() }}
-            onUnauthorized={() => navigate('/admin/login')}
-          />
-        : loading ? <p>Loading...</p> : (
-          <table className="admin-table">
-            <thead>
-              <tr>
-                <th scope="col">Submitted</th><th scope="col">Task</th><th scope="col">Words</th>
-                <th scope="col">Status</th><th scope="col">Band</th><th scope="col">Marked by</th>
-                <th scope="col"><span className="sr-only">Actions</span></th>
+      {loading ? <p>Loading...</p> : (
+        <table className="admin-table">
+          <thead>
+            <tr>
+              <th scope="col">Candidate</th>
+              <th scope="col">Exam</th>
+              <th scope="col">Submitted</th>
+              <th scope="col">Progress</th>
+              <th scope="col">Tasks</th>
+            </tr>
+          </thead>
+          <tbody>
+            {attempts.map((attempt) => (
+              <tr key={attempt.attemptId}>
+                <td>
+                  {attempt.candidateName
+                    ? <><strong>{attempt.candidateName}</strong><span className="admin-subtle">{attempt.candidateEmail}</span></>
+                    : <span className="admin-subtle">Walk-in sitting — no account</span>}
+                </td>
+                <td>
+                  <strong>{attempt.examCode ?? '—'}</strong>
+                  <span className="admin-subtle">{attempt.examName}</span>
+                </td>
+                <td>{new Date(attempt.submittedAtUtc).toLocaleString('en-US')}</td>
+                <td><ProgressBadge attempt={attempt} /></td>
+                <td className="marking-task-cell">
+                  {attempt.tasks.map((task) => (
+                    <button
+                      key={task.id}
+                      className={task.status === 'Marked' ? 'marking-task' : 'marking-task pending'}
+                      onClick={() => void openSubmission(task.id)}
+                    >
+                      <span className="marking-task-name">Task {task.taskNumber}</span>
+                      <span className="marking-task-meta">
+                        {task.wordCount} words · {task.status === 'Marked'
+                          ? `band ${task.overallBand?.toFixed(1)}`
+                          : 'not marked'}
+                      </span>
+                    </button>
+                  ))}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {items.map((item) => (
-                <tr key={item.id}>
-                  <td>{new Date(item.submittedAtUtc).toLocaleString('en-US')}</td>
-                  <td>Task {item.taskNumber}</td>
-                  <td>{item.wordCount}</td>
-                  <td><span className={`admin-badge ${item.status === 'Marked' ? 'published' : 'draft'}`}>{item.status === 'Marked' ? 'Marked' : 'Awaiting marking'}</span></td>
-                  <td>{item.overallBand === null ? '—' : item.overallBand.toFixed(1)}</td>
-                  <td>{item.markedBy ?? '—'}</td>
-                  <td><button onClick={() => void openSubmission(item)}>{item.status === 'Marked' ? 'Review' : 'Mark'}</button></td>
-                </tr>
-              ))}
-              {items.length === 0 && <tr><td colSpan={7}>Nothing to mark.</td></tr>}
-            </tbody>
-          </table>
-        )}
+            ))}
+            {attempts.length === 0 && <tr><td colSpan={5}>Nothing to mark.</td></tr>}
+          </tbody>
+        </table>
+      )}
     </section>
   )
 }
 
-function MarkingForm({ submission, prompt, onCancel, onSaved, onUnauthorized }: {
+function ProgressBadge({ attempt }: { attempt: WritingQueueAttempt }) {
+  if (attempt.status === 'Marked') {
+    return <span className="admin-badge published">Marked</span>
+  }
+  if (attempt.status === 'PartiallyMarked') {
+    return <span className="admin-badge draft">{attempt.markedTaskCount} of {attempt.taskCount} marked</span>
+  }
+  return <span className="admin-badge missing">Awaiting marking</span>
+}
+
+/** Exams that actually have papers in the queue, for the narrowing dropdown. */
+function distinctExams(attempts: WritingQueueAttempt[]): ExamOption[] {
+  const byId = new Map<string, string>()
+  for (const attempt of attempts) {
+    if (!byId.has(attempt.examId)) {
+      byId.set(attempt.examId, attempt.examCode ?? attempt.examName ?? attempt.examId)
+    }
+  }
+  return [...byId].map(([id, label]) => ({ id, label })).sort((left, right) => left.label.localeCompare(right.label))
+}
+
+function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnauthorized }: {
   submission: WritingSubmissionDetails
   prompt: string
   onCancel: () => void
   onSaved: (saved: WritingSubmissionDetails) => void
+  onOpenTask: (taskId: string) => void
   onUnauthorized: () => void
 }) {
   const [mode, setMode] = useState<'Criteria' | 'Overall'>(submission.mode ?? 'Criteria')
@@ -175,58 +280,116 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onUnauthorized }: 
   }
 
   return (
-    <div className="marking-layout">
-      <section className="marking-essay">
-        <header>
-          <h2>Writing Task {submission.taskNumber}</h2>
-          <p className="admin-hint">{submission.wordCount} words · submitted {new Date(submission.submittedAtUtc).toLocaleString('en-US')}</p>
-        </header>
-        {prompt && <blockquote className="marking-prompt">{prompt}</blockquote>}
-        <article className="marking-text">
-          {submission.essayText.split('\n').map((line, index) => <p key={index}>{line || ' '}</p>)}
-        </article>
-      </section>
-
-      <aside className="marking-panel">
-        <div className="admin-tabs" role="tablist" aria-label="Marking method">
-          <button role="tab" aria-selected={mode === 'Criteria'} className={mode === 'Criteria' ? 'active' : ''} onClick={() => setMode('Criteria')}>Four criteria</button>
-          <button role="tab" aria-selected={mode === 'Overall'} className={mode === 'Overall' ? 'active' : ''} onClick={() => setMode('Overall')}>Single band</button>
+    <>
+      <div className="admin-toolbar">
+        <div>
+          <p className="section-eyebrow">
+            {submission.examCode ?? 'Unknown exam'}
+            {submission.examName ? ` · ${submission.examName}` : ''}
+          </p>
+          <h1>{submission.candidateName ?? 'Walk-in sitting'}</h1>
+          <p className="admin-hint">
+            {submission.candidateEmail ?? 'No account was signed in for this sitting.'}
+          </p>
         </div>
+        <div className="admin-toolbar-actions">
+          <button onClick={onCancel} disabled={busy}>Back to queue</button>
+        </div>
+      </div>
 
-        {mode === 'Criteria' ? (
-          <>
-            {criteria.map(([key, label]) => (
-              <div className="admin-field" key={key}>
-                <label htmlFor={`band-${key}`}>{label}</label>
-                <select id={`band-${key}`} value={bands[key]} onChange={(event) => setBands((current) => ({ ...current, [key]: Number(event.target.value) }))}>
-                  {bandOptions.map((band) => <option key={band} value={band}>{band.toFixed(1)}</option>)}
-                </select>
-              </div>
-            ))}
-            <p className="marking-derived">Overall band <strong>{derived.toFixed(1)}</strong> <span>average {average.toFixed(2)}, rounded to the nearest half band</span></p>
-          </>
-        ) : (
-          <div className="admin-field">
-            <label htmlFor="band-overall">Overall band</label>
-            <select id="band-overall" value={overall} onChange={(event) => setOverall(Number(event.target.value))}>
-              {bandOptions.map((band) => <option key={band} value={band}>{band.toFixed(1)}</option>)}
-            </select>
+      <SiblingTasks tasks={submission.attemptTasks} currentId={submission.id} onOpenTask={onOpenTask} busy={busy} />
+
+      <div className="marking-layout">
+        <section className="marking-essay">
+          <header>
+            <h2>Writing Task {submission.taskNumber}</h2>
+            <p className="admin-hint">{submission.wordCount} words · submitted {new Date(submission.submittedAtUtc).toLocaleString('en-US')}</p>
+          </header>
+          {prompt && <blockquote className="marking-prompt">{prompt}</blockquote>}
+          <article className="marking-text">
+            {submission.essayText.split('\n').map((line, index) => <p key={index}>{line || ' '}</p>)}
+          </article>
+        </section>
+
+        <aside className="marking-panel">
+          <div className="admin-tabs" role="tablist" aria-label="Marking method">
+            <button role="tab" aria-selected={mode === 'Criteria'} className={mode === 'Criteria' ? 'active' : ''} onClick={() => setMode('Criteria')}>Four criteria</button>
+            <button role="tab" aria-selected={mode === 'Overall'} className={mode === 'Overall' ? 'active' : ''} onClick={() => setMode('Overall')}>Single band</button>
           </div>
-        )}
 
-        <div className="admin-field">
-          <label htmlFor="marking-feedback">Feedback for the candidate</label>
-          <textarea id="marking-feedback" rows={7} value={feedback} onChange={(event) => setFeedback(event.target.value)} maxLength={4000} placeholder="What went well, and what to work on next." />
-        </div>
+          {mode === 'Criteria' ? (
+            <>
+              {criteria.map(([key, label]) => (
+                <div className="admin-field" key={key}>
+                  <label htmlFor={`band-${key}`}>{label}</label>
+                  <select id={`band-${key}`} value={bands[key]} onChange={(event) => setBands((current) => ({ ...current, [key]: Number(event.target.value) }))}>
+                    {bandOptions.map((band) => <option key={band} value={band}>{band.toFixed(1)}</option>)}
+                  </select>
+                </div>
+              ))}
+              <p className="marking-derived">Overall band <strong>{derived.toFixed(1)}</strong> <span>average {average.toFixed(2)}, rounded to the nearest half band</span></p>
+            </>
+          ) : (
+            <div className="admin-field">
+              <label htmlFor="band-overall">Overall band</label>
+              <select id="band-overall" value={overall} onChange={(event) => setOverall(Number(event.target.value))}>
+                {bandOptions.map((band) => <option key={band} value={band}>{band.toFixed(1)}</option>)}
+              </select>
+            </div>
+          )}
 
-        {errors.length > 0 && <ul className="admin-error-list" role="alert">{errors.map((item) => <li key={item}>{item}</li>)}</ul>}
+          <div className="admin-field">
+            <label htmlFor="marking-feedback">Feedback for the candidate</label>
+            <textarea id="marking-feedback" rows={7} value={feedback} onChange={(event) => setFeedback(event.target.value)} maxLength={4000} placeholder="What went well, and what to work on next." />
+          </div>
 
-        <div className="admin-row-actions">
-          <button className="admin-primary" onClick={() => void save()} disabled={busy}>{busy ? 'Saving...' : 'Save mark'}</button>
-          <button onClick={onCancel} disabled={busy}>Cancel</button>
-        </div>
-        <p className="admin-hint">The candidate sees a Writing band only after every task of their attempt has been marked.</p>
-      </aside>
-    </div>
+          {errors.length > 0 && <ul className="admin-error-list" role="alert">{errors.map((item) => <li key={item}>{item}</li>)}</ul>}
+
+          <div className="admin-row-actions">
+            <button className="admin-primary" onClick={() => void save()} disabled={busy}>{busy ? 'Saving...' : 'Save mark'}</button>
+            <button onClick={onCancel} disabled={busy}>Cancel</button>
+          </div>
+          <p className="admin-hint">The candidate sees a Writing band only after every task of their attempt has been marked.</p>
+        </aside>
+      </div>
+    </>
+  )
+}
+
+/**
+ * The attempt's other tasks, so a marker giving Task 2 a band can see what they
+ * gave Task 1. Task 2 counts double towards the Writing band, so the two are
+ * meant to be judged against each other rather than in isolation.
+ */
+function SiblingTasks({ tasks, currentId, onOpenTask, busy }: {
+  tasks: WritingQueueTask[]
+  currentId: string
+  onOpenTask: (taskId: string) => void
+  busy: boolean
+}) {
+  if (tasks.length < 2) return null
+
+  return (
+    <nav className="marking-siblings" aria-label="Tasks in this attempt">
+      {tasks.map((task) => {
+        const current = task.id === currentId
+        return (
+          <button
+            key={task.id}
+            className={`marking-task${current ? ' current' : ''}${task.status === 'Marked' ? '' : ' pending'}`}
+            onClick={() => { if (!current) onOpenTask(task.id) }}
+            aria-current={current ? 'true' : undefined}
+            disabled={busy || current}
+          >
+            <span className="marking-task-name">Task {task.taskNumber}{current ? ' — marking now' : ''}</span>
+            <span className="marking-task-meta">
+              {task.wordCount} words · {task.status === 'Marked'
+                ? `band ${task.overallBand?.toFixed(1)}`
+                : 'not marked'}
+            </span>
+          </button>
+        )
+      })}
+    </nav>
   )
 }

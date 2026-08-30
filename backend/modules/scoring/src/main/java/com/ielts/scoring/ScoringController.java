@@ -4,7 +4,7 @@ import com.ielts.contracts.AdminPrincipal;
 import com.ielts.scoring.infrastructure.WritingMarkingService;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
-import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueItem;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueAttempt;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingSubmissionDetails;
 import java.util.List;
 import java.util.UUID;
@@ -31,7 +31,7 @@ public class ScoringController {
     public record ScoringStatus(String status) {
     }
 
-    public record QueueResponse(List<WritingQueueItem> items) {
+    public record QueueResponse(List<WritingQueueAttempt> attempts) {
     }
 
     public record ErrorResponse(String error) {
@@ -51,10 +51,18 @@ public class ScoringController {
         return ResponseEntity.ok(new ScoringStatus("scoring-module-ready"));
     }
 
+    /**
+     * The queue a marker works from. {@code status} filters by task state,
+     * {@code examId} narrows to one exam, and {@code q} searches the candidate
+     * and exam names the queue is labelled with.
+     */
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
     @GetMapping("/api/admin/marking/writing")
-    public ResponseEntity<QueueResponse> queue(@RequestParam(name = "status", required = false) String status) {
-        return ResponseEntity.ok(new QueueResponse(marking.getQueue(status)));
+    public ResponseEntity<QueueResponse> queue(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "examId", required = false) UUID examId,
+            @RequestParam(name = "q", required = false) String q) {
+        return ResponseEntity.ok(new QueueResponse(marking.getQueue(status, examId, q)));
     }
 
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")

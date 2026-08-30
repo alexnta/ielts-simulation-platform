@@ -2057,6 +2057,14 @@ input:focus-visible {
   font-size: 0.73rem;
 }
 
+/* The nav is a row of links and a button with nothing between them otherwise,
+   so they render as one run-on word: "MarkingUsersadmin@..." */
+.admin-nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
 .admin-nav a {
   color: #a12631;
   font-size: 0.85rem;
@@ -2602,6 +2610,35 @@ input:focus-visible {
 @media (max-width: 640px) {
   .review-row { grid-template-columns: 1.8rem 1fr; }
   .review-badge { grid-column: 2; justify-self: start; }
+}
+
+/* Marking queue: one row per attempt, because that is the unit of work. */
+.marking-filters {
+  display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.9rem; margin-bottom: 1rem;
+}
+
+.admin-subtle { display: block; color: #5f6872; font-size: 0.8rem; margin-top: 0.1rem; }
+
+.marking-task-cell { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+.marking-siblings { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1rem; }
+
+/* A task chip states its band in words as well as its colour, so the marked
+   and unmarked states are distinguishable without relying on colour alone. */
+.marking-task {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem;
+  padding: 0.4rem 0.7rem; border: 1px solid #b7dfc0; border-radius: 5px;
+  background: #e2f2e5; color: #235c31; cursor: pointer; text-align: left;
+}
+.marking-task.pending { border-color: #e7d49a; background: #fdf3d7; color: #7a5b00; }
+.marking-task.current { outline: 2px solid #1f6feb; outline-offset: 1px; cursor: default; }
+.marking-task:disabled { cursor: default; opacity: 1; }
+.marking-task-name { font-weight: 600; font-size: 0.85rem; }
+.marking-task-meta { font-size: 0.78rem; opacity: 0.85; }
+
+@media (max-width: 720px) {
+  .marking-filters { grid-template-columns: 1fr; }
 }
 
 /* Writing marking: essay on the left, bands on the right, like a marker's desk. */

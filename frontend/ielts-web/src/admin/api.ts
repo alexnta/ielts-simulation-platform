@@ -115,7 +115,42 @@ export type AdminUserSummary = {
   lastLoginAt: string | null
 }
 
-export type WritingQueueItem = {
+export type WritingTaskStatus = 'PendingReview' | 'Marked'
+
+/** One essay in the queue: the unit a marker gives a band to. */
+export type WritingQueueTask = {
+  id: string
+  taskNumber: number
+  wordCount: number
+  submittedAtUtc: string
+  status: WritingTaskStatus
+  overallBand: number | null
+  markedAtUtc: string | null
+  markedBy: string | null
+}
+
+/**
+ * The queue groups by attempt, because Task 2 is weighted double against Task 1
+ * and the candidate sees a Writing band only once both are marked. A walk-in
+ * sitting has no candidate, so the name and email are null.
+ */
+export type WritingQueueAttempt = {
+  attemptId: string
+  examId: string
+  examVersionId: string
+  examCode: string | null
+  examName: string | null
+  candidateId: string | null
+  candidateName: string | null
+  candidateEmail: string | null
+  submittedAtUtc: string
+  status: WritingTaskStatus | 'PartiallyMarked'
+  taskCount: number
+  markedTaskCount: number
+  tasks: WritingQueueTask[]
+}
+
+export type WritingSubmissionDetails = {
   id: string
   attemptId: string
   examId: string
@@ -124,13 +159,10 @@ export type WritingQueueItem = {
   taskNumber: number
   wordCount: number
   submittedAtUtc: string
-  status: 'PendingReview' | 'Marked'
+  status: WritingTaskStatus
   overallBand: number | null
   markedAtUtc: string | null
   markedBy: string | null
-}
-
-export type WritingSubmissionDetails = WritingQueueItem & {
   essayText: string
   mode: 'Criteria' | 'Overall' | null
   taskAchievement: number | null
@@ -138,6 +170,12 @@ export type WritingSubmissionDetails = WritingQueueItem & {
   lexicalResource: number | null
   grammaticalRange: number | null
   feedback: string | null
+  examCode: string | null
+  examName: string | null
+  candidateId: string | null
+  candidateName: string | null
+  candidateEmail: string | null
+  attemptTasks: WritingQueueTask[]
 }
 
 /** Half-band steps from 0 to 9, the only values IELTS reports. */

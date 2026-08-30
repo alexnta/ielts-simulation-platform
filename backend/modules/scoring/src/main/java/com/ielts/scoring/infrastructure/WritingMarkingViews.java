@@ -10,12 +10,9 @@ public final class WritingMarkingViews {
     private WritingMarkingViews() {
     }
 
-    public record WritingQueueItem(
+    /** One essay in the queue: the unit a marker actually gives a band to. */
+    public record WritingQueueTask(
             UUID id,
-            UUID attemptId,
-            UUID examId,
-            UUID examVersionId,
-            UUID questionId,
             int taskNumber,
             int wordCount,
             OffsetDateTime submittedAtUtc,
@@ -25,6 +22,40 @@ public final class WritingMarkingViews {
             String markedBy) {
     }
 
+    /**
+     * The queue groups by attempt rather than by essay, because that is the unit
+     * of work: Task 2 is weighted double against Task 1, and the candidate is
+     * shown a Writing band only once both are marked. Two loose rows invited a
+     * marker to give Task 2 a band without knowing what they had just given
+     * Task 1.
+     *
+     * <p>{@code candidateName} and {@code candidateEmail} are null for a walk-in
+     * sitting nobody signed in for. That is a real state, not missing data.
+     */
+    public record WritingQueueAttempt(
+            UUID attemptId,
+            UUID examId,
+            UUID examVersionId,
+            String examCode,
+            String examName,
+            UUID candidateId,
+            String candidateName,
+            String candidateEmail,
+            OffsetDateTime submittedAtUtc,
+            String status,
+            int taskCount,
+            int markedTaskCount,
+            List<WritingQueueTask> tasks) {
+    }
+
+    /**
+     * One essay opened for marking, with the context the marker needs around it:
+     * which exam it belongs to, who wrote it, and how the attempt's other task
+     * stands.
+     *
+     * @param attemptTasks every task of this attempt, so the marker can see the
+     *                     sibling's band while giving this one
+     */
     public record WritingSubmissionDetails(
             UUID id,
             UUID attemptId,
@@ -44,7 +75,13 @@ public final class WritingMarkingViews {
             BigDecimal overallBand,
             String feedback,
             String markedBy,
-            OffsetDateTime markedAtUtc) {
+            OffsetDateTime markedAtUtc,
+            String examCode,
+            String examName,
+            UUID candidateId,
+            String candidateName,
+            String candidateEmail,
+            List<WritingQueueTask> attemptTasks) {
     }
 
     /** Either four criteria bands, or one overall band. The caller picks the mode. */

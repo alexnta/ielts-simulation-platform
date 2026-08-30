@@ -1,5 +1,10 @@
 package com.ielts.scoring.infrastructure;
 
+import com.ielts.contracts.AttemptCandidateDirectory;
+import com.ielts.contracts.CandidateDirectory;
+import com.ielts.contracts.CandidateDirectory.CandidateSummary;
+import com.ielts.contracts.CatalogExamDirectory;
+import com.ielts.contracts.CatalogExamDirectory.ExamSummary;
 import com.ielts.contracts.IntegrationEventTypes;
 import com.ielts.contracts.PlatformJson;
 import com.ielts.contracts.ScoringContractVersions;
@@ -12,15 +17,23 @@ import com.ielts.scoring.domain.WritingMarkingStatus;
 import com.ielts.scoring.domain.WritingSubmission;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
-import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueItem;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueAttempt;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueTask;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingSubmissionDetails;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,43 +46,95 @@ public class WritingMarkingService {
     private final WritingSubmissionRepository writingSubmissions;
     private final ScoringOutboxRepository outbox;
     private final OutboxSignal outboxSignal;
+    private final AttemptCandidateDirectory attemptCandidates;
+    private final CandidateDirectory candidates;
+    private final CatalogExamDirectory examDirectory;
 
     public WritingMarkingService(
             WritingSubmissionRepository writingSubmissions,
             ScoringOutboxRepository outbox,
-            OutboxSignal outboxSignal) {
+            OutboxSignal outboxSignal,
+            AttemptCandidateDirectory attemptCandidates,
+            CandidateDirectory candidates,
+            CatalogExamDirectory examDirectory) {
         this.writingSubmissions = writingSubmissions;
         this.outbox = outbox;
         this.outboxSignal = outboxSignal;
+        this.attemptCandidates = attemptCandidates;
+        this.candidates = candidates;
+        this.examDirectory = examDirectory;
     }
 
+    /**
+     * The marking queue, grouped by attempt and labelled with who sat it.
+     *
+     * <p>{@code status} matches individual tasks, but the result carries every
+     * task of an attempt that had a match. A marker filtering for unmarked work
+     * still needs to see the band the sibling task already holds, because Task 2
+     * is weighted double and the two are meant to be judged together.
+     *
+     * <p>{@code examId} and {@code search} are applied after the names are
+     * resolved, since the text being searched belongs to Attempt, Candidate and
+     * Catalog rather than to Scoring's own table. That is affordable at the size
+     * of a marking queue and wrong at the size of a report; if this ever needs
+     * paging, the identity has to be denormalised onto the submission first.
+     */
     @Transactional(readOnly = true)
-    public List<WritingQueueItem> getQueue(String status) {
+    public List<WritingQueueAttempt> getQueue(String status, UUID examId, String search) {
         WritingMarkingStatus parsed = WritingMarkingStatus.parseOrNull(status);
-        List<WritingSubmission> submissions = parsed == null
+        List<WritingSubmission> matched = parsed == null
                 ? writingSubmissions.findAllByOrderByStatusAscSubmittedAtUtcAsc()
                 : writingSubmissions.findByStatusOrderBySubmittedAtUtcAsc(parsed);
 
-        return submissions.stream()
-                .map(item -> new WritingQueueItem(
-                        item.getId(),
-                        item.getAttemptId(),
-                        item.getExamId(),
-                        item.getExamVersionId(),
-                        item.getQuestionId(),
-                        item.getTaskNumber(),
-                        item.getWordCount(),
-                        item.getSubmittedAtUtc(),
-                        item.getStatus().displayName(),
-                        item.getOverallBand(),
-                        item.getMarkedAtUtc(),
-                        item.getMarkedBy()))
-                .toList();
+        Set<UUID> attemptIds = new LinkedHashSet<>();
+        matched.forEach(item -> attemptIds.add(item.getAttemptId()));
+        if (attemptIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<WritingSubmission> everyTask = writingSubmissions.findByAttemptIdIn(attemptIds);
+        MarkingContext context = resolveContext(everyTask);
+
+        Map<UUID, List<WritingSubmission>> byAttempt = new LinkedHashMap<>();
+        for (WritingSubmission item : everyTask) {
+            byAttempt.computeIfAbsent(item.getAttemptId(), key -> new ArrayList<>()).add(item);
+        }
+
+        String needle = search == null || search.isBlank() ? null : search.trim().toLowerCase(Locale.ROOT);
+        List<WritingQueueAttempt> queue = new ArrayList<>();
+        for (List<WritingSubmission> tasks : byAttempt.values()) {
+            WritingQueueAttempt attempt = projectAttempt(tasks, context);
+            if (examId != null && !examId.equals(attempt.examId())) {
+                continue;
+            }
+            if (needle != null && !matches(attempt, needle)) {
+                continue;
+            }
+            queue.add(attempt);
+        }
+
+        // Work that still needs doing comes first, and within that the paper
+        // that has been waiting longest.
+        queue.sort(Comparator
+                .comparing((WritingQueueAttempt item) -> item.markedTaskCount() >= item.taskCount())
+                .thenComparing(WritingQueueAttempt::submittedAtUtc));
+        return List.copyOf(queue);
+    }
+
+    private static boolean matches(WritingQueueAttempt attempt, String needle) {
+        return contains(attempt.candidateName(), needle)
+                || contains(attempt.candidateEmail(), needle)
+                || contains(attempt.examCode(), needle)
+                || contains(attempt.examName(), needle);
+    }
+
+    private static boolean contains(String value, String needle) {
+        return value != null && value.toLowerCase(Locale.ROOT).contains(needle);
     }
 
     @Transactional(readOnly = true)
     public Optional<WritingSubmissionDetails> get(UUID id) {
-        return writingSubmissions.findById(id).map(WritingMarkingService::project);
+        return writingSubmissions.findById(id).map(this::projectWithContext);
     }
 
     @Transactional
@@ -112,7 +177,7 @@ public class WritingMarkingService {
         writingSubmissions.save(submission);
         publishWhenAttemptComplete(submission.getAttemptId(), now);
         outboxSignal.notifyAfterCommit(ScoringOutboxStore.STORE_KEY);
-        return new WritingMarkResult("Marked", project(submission), List.of());
+        return new WritingMarkResult("Marked", projectWithContext(submission), List.of());
     }
 
     /**
@@ -181,7 +246,106 @@ public class WritingMarkingService {
                 null));
     }
 
-    private static WritingSubmissionDetails project(WritingSubmission item) {
+    /**
+     * Who sat these papers and which exams they came from, resolved in one pass.
+     *
+     * <p>Scoring owns none of this. It asks Attempt whose an attempt is,
+     * Candidate who that person is, and Catalog what the exam is called, all by
+     * batch — a page of fifty papers must not become a hundred and fifty round
+     * trips.
+     */
+    private MarkingContext resolveContext(List<WritingSubmission> submissions) {
+        Set<UUID> attemptIds = new LinkedHashSet<>();
+        Set<UUID> examIds = new LinkedHashSet<>();
+        for (WritingSubmission item : submissions) {
+            attemptIds.add(item.getAttemptId());
+            examIds.add(item.getExamId());
+        }
+
+        Map<UUID, UUID> candidateIdByAttempt = attemptCandidates.candidateIdsByAttempt(attemptIds);
+        Map<UUID, CandidateSummary> byCandidateId =
+                candidates.candidatesById(new LinkedHashSet<>(candidateIdByAttempt.values()));
+
+        Map<UUID, CandidateSummary> byAttempt = new HashMap<>();
+        candidateIdByAttempt.forEach((attemptId, candidateId) -> {
+            CandidateSummary summary = byCandidateId.get(candidateId);
+            if (summary != null) {
+                byAttempt.put(attemptId, summary);
+            }
+        });
+
+        return new MarkingContext(byAttempt, examDirectory.examsById(examIds));
+    }
+
+    /**
+     * The names a marker sees around an essay. An attempt is absent from
+     * {@code candidatesByAttempt} when nobody signed in to sit it, which is a
+     * walk-in sitting rather than missing data.
+     */
+    private record MarkingContext(
+            Map<UUID, CandidateSummary> candidatesByAttempt,
+            Map<UUID, ExamSummary> examsById) {
+    }
+
+    private WritingSubmissionDetails projectWithContext(WritingSubmission item) {
+        List<WritingSubmission> tasks = writingSubmissions.findByAttemptId(item.getAttemptId());
+        if (tasks.isEmpty()) {
+            tasks = List.of(item);
+        }
+        return project(item, tasks, resolveContext(tasks));
+    }
+
+    private static WritingQueueAttempt projectAttempt(List<WritingSubmission> tasks, MarkingContext context) {
+        List<WritingSubmission> ordered = tasks.stream()
+                .sorted(Comparator.comparingInt(WritingSubmission::getTaskNumber))
+                .toList();
+        WritingSubmission first = ordered.get(0);
+
+        int marked = (int) ordered.stream()
+                .filter(item -> item.getStatus() == WritingMarkingStatus.MARKED)
+                .count();
+        CandidateSummary candidate = context.candidatesByAttempt().get(first.getAttemptId());
+        ExamSummary exam = context.examsById().get(first.getExamId());
+
+        return new WritingQueueAttempt(
+                first.getAttemptId(),
+                first.getExamId(),
+                first.getExamVersionId(),
+                exam == null ? null : exam.code(),
+                exam == null ? null : exam.name(),
+                candidate == null ? null : candidate.candidateId(),
+                candidate == null ? null : candidate.displayName(),
+                candidate == null ? null : candidate.email(),
+                // The attempt was sat once; the earliest task stamp is when.
+                ordered.stream()
+                        .map(WritingSubmission::getSubmittedAtUtc)
+                        .min(Comparator.naturalOrder())
+                        .orElse(first.getSubmittedAtUtc()),
+                marked == 0 ? WritingMarkingStatus.PENDING_REVIEW.displayName()
+                        : marked == ordered.size() ? WritingMarkingStatus.MARKED.displayName()
+                        : "PartiallyMarked",
+                ordered.size(),
+                marked,
+                ordered.stream().map(WritingMarkingService::projectTask).toList());
+    }
+
+    private static WritingQueueTask projectTask(WritingSubmission item) {
+        return new WritingQueueTask(
+                item.getId(),
+                item.getTaskNumber(),
+                item.getWordCount(),
+                item.getSubmittedAtUtc(),
+                item.getStatus().displayName(),
+                item.getOverallBand(),
+                item.getMarkedAtUtc(),
+                item.getMarkedBy());
+    }
+
+    private static WritingSubmissionDetails project(
+            WritingSubmission item, List<WritingSubmission> attemptTasks, MarkingContext context) {
+        CandidateSummary candidate = context.candidatesByAttempt().get(item.getAttemptId());
+        ExamSummary exam = context.examsById().get(item.getExamId());
+
         return new WritingSubmissionDetails(
                 item.getId(),
                 item.getAttemptId(),
@@ -201,6 +365,15 @@ public class WritingMarkingService {
                 item.getOverallBand(),
                 item.getFeedback(),
                 item.getMarkedBy(),
-                item.getMarkedAtUtc());
+                item.getMarkedAtUtc(),
+                exam == null ? null : exam.code(),
+                exam == null ? null : exam.name(),
+                candidate == null ? null : candidate.candidateId(),
+                candidate == null ? null : candidate.displayName(),
+                candidate == null ? null : candidate.email(),
+                attemptTasks.stream()
+                        .sorted(Comparator.comparingInt(WritingSubmission::getTaskNumber))
+                        .map(WritingMarkingService::projectTask)
+                        .toList());
     }
 }

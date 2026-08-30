@@ -6,13 +6,13 @@
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, and Admin modules are implemented; SPA covers Listening, Reading, Writing, post-submit results, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
 - Current phase: Phase 6 (full skill coverage) complete; Phase 5 hardening still has REL-003/005/007/008 open.
-- Current sprint: a correctness and hardening pass is done (see the 2026-08-30 section of the checklist). Next are real Listening content beyond Cambridge 16 Test 1, load testing, and dashboards.
+- Current sprint: a correctness and hardening pass is done, and the Writing marking queue now carries the context a marker needs (see the two 2026-08-30 sections of the checklist). Next are real Listening content beyond Cambridge 16 Test 1, load testing, and dashboards.
 - Last updated: 2026-08-30.
 
 ## Confirmed Baseline
 
 - Backend is Spring Boot 4.1 on Java 25, Maven multi-module; one API host, modules: Catalog, Attempt, Scoring, Report, Admin. No module declares a dependency on another.
-- Modules communicate through typed in-process contracts only: `CatalogExamSnapshotProvider`, `CatalogAnswerKeyProvider`, `IntegrationEventConsumer`, and the shared outbox dispatcher.
+- Modules communicate through typed in-process contracts only: `CatalogExamSnapshotProvider`, `CatalogAnswerKeyProvider`, `AttemptAccessPolicy`, `AttemptCandidateDirectory`, `CandidateDirectory`, `CatalogExamDirectory`, `IntegrationEventConsumer`, and the shared outbox dispatcher. The three directory contracts are read-time batch lookups that let a screen owned by one module print names owned by another.
 - One PostgreSQL database, `ielts_db`, with module-owned schemas (`catalog`, `attempt`, `scoring`, `report`, `admin`); Flyway applies each module's migrations on startup.
 - Redis 7 is the write-behind buffer for Attempt answer mutations: per-client namespaced hash (`attempt:latest:*`), bounded mutation stream, index set, and per-attempt flush locks. PostgreSQL remains the only source of truth.
 - Integration events flow Attempt submit → outbox → Scoring (inbox dedup) → `AttemptGraded` → Report read model. Band conversion V1 is provisional and must never be presented as an official IELTS score.
@@ -34,7 +34,9 @@
 - PLAT-009 JWKS rotation is deferred: single symmetric-key issuer covers the MVP Admin JWT; revisit when a second service issues tokens.
 - PLAT-013/PLAT-015 (MassTransit/Protobuf) remain reserved for module extraction per AGENTS.md.
 - The Listening audio asset is a 90-second silence placeholder; real recordings must replace it before any Listening release.
-- The SPA test suite covers the exam clock, the word count and the answer inputs. It does not cover the autosave/replay path, the workspaces, or the admin console; those are still only checked by hand.
+- The SPA test suite covers the exam clock, the word count and the answer inputs. It does not cover the autosave/replay path, the workspaces, or the admin console; those are still only checked by hand. The rebuilt marking queue is covered on the backend by integration tests but its React has no test of its own.
+- The marking queue has no paging. It resolves candidate and exam names at read time through the directory contracts and filters on them in memory, which is right for a class and wrong for a term's worth of papers. Paging needs identity denormalised onto the writing submission first.
+- Staff still cannot open a candidate's full attempt report: `/api/reports/attempts/{id}` decides visibility with `AttemptAccessPolicy.mayAccess`, which knows only candidates, so an admin token gets 404. A marker therefore sees the essay but not the Reading and Listening result beside it.
 - Answer equivalence V1 covers optional leading articles, hyphen/space, typographic punctuation and a fixed British/American list. It does **not** cover synonyms, word order, or numbers written out; those still have to be listed in the key by hand, and a missing one still marks a right answer wrong. The admin key editor now says which is which.
 - Results graded before 2026-08-30 carry a null `answerEquivalenceVersion`: they were marked before the rules were versioned. That is queryable, so a re-grade can be scoped, but no re-grade has been run — scores candidates have already seen are unchanged.
 - Two behaviours that a Java port gets wrong by default and that are now pinned by tests: Spring Data turns `save` into a merge for an entity with an assigned id (silently overwriting another exam's rows on an id collision), and `@Transactional` does nothing when the method is called from another method of the same bean (releasing the `FOR UPDATE` row lock immediately). Both were found by comparison against the .NET host, not by reading the code.

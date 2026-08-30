@@ -173,6 +173,21 @@ the overall band is their average rounded to the nearest half band — or a sing
 plus feedback. The candidate sees "waiting to be marked" until **every** task of their attempt
 is marked; Task 2 then counts double towards the Writing band.
 
+The queue is a list of sittings, not of essays, and each one is labelled with the candidate who
+sat it and the exam it came from. That grouping is the point: Task 2 is worth double and no band
+is shown until both are done, so marking them as unrelated rows meant giving Task 2 a band
+without knowing what Task 1 had just been given. Filtering by status matches individual tasks
+and then widens to the whole sitting, so a half-marked attempt stays under "awaiting marking"
+*carrying the band its first task already holds*. A sitting nobody signed in for shows no name,
+which is a walk-in rather than missing data.
+
+`GET /api/admin/marking/writing` also takes `examId` to narrow to one exam and `q` to search
+candidate name, candidate email and exam code or name. Scoring owns none of those names: it asks
+Attempt whose an attempt is, Candidate who that person is, and Catalog what the exam is called,
+through three batch contracts in `buildingblocks/contracts`. The filters are therefore applied
+after the names are resolved, which is right for a marking queue and would not be at report
+size — paging needs the identity denormalised onto the submission first.
+
 ## Deploying it somewhere real
 
 `infra/compose/compose.prod.yaml` runs the same images behind Caddy, which obtains

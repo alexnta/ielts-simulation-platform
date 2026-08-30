@@ -38,6 +38,10 @@ import tools.jackson.databind.JsonNode;
 @Testcontainers
 @TestPropertySource(properties = {
         "ielts.admin.jwt.secret-key=integration-test-admin-jwt-secret-key-32ch",
+        // A queue labelled with who sat the paper needs a candidate who signed
+        // in, so this class issues candidate tokens as well as staff ones.
+        "ielts.candidate.jwt.secret-key=integration-test-candidate-jwt-secret-32ch",
+        "ielts.rate-limiting.sign-in-permit-limit=1000",
         "ielts.admin.seed.email=marker@ielts.test",
         "ielts.admin.seed.password=seed-marker-password",
         "ielts.rate-limiting.public-api-permit-limit=10000",
@@ -129,28 +133,107 @@ class WritingMarkingPostgreSqlIntegrationTests {
     }
 
     @Test
-    @DisplayName("keeps a marked task out of the pending queue")
-    void keepsAMarkedTaskOutOfThePendingQueue() {
+    @DisplayName("keeps a half-marked attempt in the pending queue, showing the band the first task already has")
+    void keepsAHalfMarkedAttemptInThePendingQueue() {
         UUID attemptId = submittedWritingAttempt("An essay.");
         List<JsonNode> tasks = awaitQueue(attemptId);
-        String markedId = tasks.get(0).get("id").stringValue();
 
         mark(tasks.get(0), Map.of("mode", "Overall", "overallBand", 6.0));
 
-        List<JsonNode> pending = queue("?status=PendingReview", attemptId);
-        assertThat(pending).extracting(item -> item.get("id").stringValue()).doesNotContain(markedId);
-        assertThat(queue("", attemptId)).hasSize(2);
+        // Task 2 is still pending, so the attempt stays in the queue -- and it
+        // brings Task 1's band with it. Marking Task 2 blind to Task 1 is the
+        // thing the grouping exists to prevent.
+        JsonNode pending = queuedAttempt("?status=PendingReview", attemptId);
+        assertThat(pending).isNotNull();
+        assertThat(pending.get("status").stringValue()).isEqualTo("PartiallyMarked");
+        assertThat(pending.get("markedTaskCount").asInt()).isEqualTo(1);
+        assertThat(pending.get("taskCount").asInt()).isEqualTo(2);
+        assertThat(pending.get("tasks").get(0).get("overallBand").decimalValue()).isEqualByComparingTo("6");
+        assertThat(pending.get("tasks").get(1).get("overallBand").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("drops an attempt from the pending queue once every task is marked")
+    void dropsAFullyMarkedAttemptFromThePendingQueue() {
+        UUID attemptId = submittedWritingAttempt("An essay.");
+        List<JsonNode> tasks = awaitQueue(attemptId);
+
+        mark(tasks.get(0), Map.of("mode", "Overall", "overallBand", 6.0));
+        mark(tasks.get(1), Map.of("mode", "Overall", "overallBand", 7.0));
+
+        assertThat(queuedAttempt("?status=PendingReview", attemptId)).isNull();
+        JsonNode all = queuedAttempt("", attemptId);
+        assertThat(all.get("status").stringValue()).isEqualTo("Marked");
+        assertThat(all.get("markedTaskCount").asInt()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("labels each paper with the candidate who sat it and the exam it came from")
+    void labelsEachPaperWithCandidateAndExam() {
+        String email = "marked-" + UUID.randomUUID() + "@ielts.test";
+        String surname = "Nguyen" + UUID.randomUUID().toString().substring(0, 8);
+        String displayName = "Tran Thi " + surname;
+        ResponseEntity<JsonNode> registered = rest.postForEntity("/api/candidates/register",
+                Map.of("email", email, "displayName", displayName, "password", "candidate-password-1"),
+                JsonNode.class);
+        assertThat(registered.getStatusCode()).as("register: %s", registered.getBody()).isEqualTo(HttpStatus.CREATED);
+        ResponseEntity<JsonNode> signedIn = rest.postForEntity("/api/candidates/auth/login",
+                Map.of("email", email, "password", "candidate-password-1"), JsonNode.class);
+        assertThat(signedIn.getStatusCode()).as("login: %s", signedIn.getBody()).isEqualTo(HttpStatus.OK);
+        String token = signedIn.getBody().get("token").stringValue();
+
+        UUID attemptId = submittedWritingAttempt("An essay.", token);
+        awaitQueue(attemptId);
+
+        JsonNode attempt = queuedAttempt("", attemptId);
+        assertThat(attempt.get("candidateName").stringValue()).isEqualTo(displayName);
+        assertThat(attempt.get("candidateEmail").stringValue()).isEqualTo(email.toUpperCase());
+        assertThat(attempt.get("examCode").stringValue()).isNotBlank();
+        assertThat(attempt.get("examId").stringValue()).isEqualTo(EXAM_ID.toString());
+
+        // The marker can find that paper by the name on it, whatever they type it
+        // in, and can narrow to its exam.
+        assertThat(queuedAttempt("?q=" + surname, attemptId)).isNotNull();
+        assertThat(queuedAttempt("?q=" + surname.toUpperCase(), attemptId)).isNotNull();
+        assertThat(queuedAttempt("?examId=" + EXAM_ID, attemptId)).isNotNull();
+
+        // And a search that matches nobody returns it to no one.
+        assertThat(queuedAttempt("?q=no-such-candidate", attemptId)).isNull();
+        assertThat(queuedAttempt("?examId=" + UUID.randomUUID(), attemptId)).isNull();
+    }
+
+    @Test
+    @DisplayName("leaves the name blank for a walk-in sitting nobody signed in for")
+    void leavesTheNameBlankForAWalkInSitting() {
+        UUID attemptId = submittedWritingAttempt("An essay.");
+        awaitQueue(attemptId);
+
+        JsonNode attempt = queuedAttempt("", attemptId);
+        assertThat(attempt.get("candidateName").isNull()).isTrue();
+        assertThat(attempt.get("candidateEmail").isNull()).isTrue();
+        // The exam is still known: only the person is missing.
+        assertThat(attempt.get("examCode").stringValue()).isNotBlank();
     }
 
     private UUID submittedWritingAttempt(String essay) {
-        JsonNode created = rest.postForEntity("/api/attempts", Map.of(
+        return submittedWritingAttempt(essay, null);
+    }
+
+    private UUID submittedWritingAttempt(String essay, String candidateToken) {
+        HttpHeaders headers = new HttpHeaders();
+        if (candidateToken != null) {
+            headers.setBearerAuth(candidateToken);
+        }
+        JsonNode created = rest.exchange("/api/attempts", HttpMethod.POST, new HttpEntity<>(Map.of(
                 "examId", EXAM_ID.toString(),
                 "examVersionId", VERSION_ID.toString(),
                 "candidateName", "Writer",
-                "sectionType", "Writing"), JsonNode.class).getBody();
+                "sectionType", "Writing"), headers), JsonNode.class).getBody();
         UUID attemptId = UUID.fromString(created.get("attemptId").stringValue());
-        JsonNode started = rest.postForEntity(
-                "/api/attempts/" + attemptId + "/start", Map.of(), JsonNode.class).getBody();
+        // Once a candidate signed in, the attempt is theirs alone: every later
+        // call has to carry their token or the server answers not-found.
+        JsonNode started = rest.exchange("/api/attempts/" + attemptId + "/start", HttpMethod.POST,
+                new HttpEntity<>(Map.of(), headers), JsonNode.class).getBody();
 
         List<Map<String, Object>> mutations = new ArrayList<>();
         started.get("snapshot").get("sections").forEach(section -> {
@@ -163,13 +246,14 @@ class WritingMarkingPostgreSqlIntegrationTests {
                             "value", essay)))));
         });
 
-        rest.postForEntity("/api/attempts/" + attemptId + "/answers/batch", Map.of(
-                "clientInstanceId", "writer",
-                "sequence", 1,
-                "answerMutations", mutations,
-                "reviewMutations", List.of()), JsonNode.class);
-        rest.postForEntity("/api/attempts/" + attemptId + "/submit",
-                Map.of("idempotencyKey", "writing-key-" + attemptId), JsonNode.class);
+        rest.exchange("/api/attempts/" + attemptId + "/answers/batch", HttpMethod.POST,
+                new HttpEntity<>(Map.of(
+                        "clientInstanceId", "writer",
+                        "sequence", 1,
+                        "answerMutations", mutations,
+                        "reviewMutations", List.of()), headers), JsonNode.class);
+        rest.exchange("/api/attempts/" + attemptId + "/submit", HttpMethod.POST,
+                new HttpEntity<>(Map.of("idempotencyKey", "writing-key-" + attemptId), headers), JsonNode.class);
         return attemptId;
     }
 
@@ -179,17 +263,27 @@ class WritingMarkingPostgreSqlIntegrationTests {
         return queue("", attemptId);
     }
 
+    /** The tasks of one attempt, in task order, or empty when it is not queued. */
     private List<JsonNode> queue(String query, UUID attemptId) {
-        JsonNode body = rest.exchange("/api/admin/marking/writing" + query, HttpMethod.GET,
-                new HttpEntity<>(adminHeaders()), JsonNode.class).getBody();
+        JsonNode attempt = queuedAttempt(query, attemptId);
         List<JsonNode> items = new ArrayList<>();
-        body.get("items").forEach(item -> {
-            if (item.get("attemptId").stringValue().equals(attemptId.toString())) {
-                items.add(item);
-            }
-        });
+        if (attempt != null) {
+            attempt.get("tasks").forEach(items::add);
+        }
         items.sort(Comparator.comparingInt(item -> item.get("taskNumber").asInt()));
         return items;
+    }
+
+    /** The queue row for one attempt, or null when the filter excludes it. */
+    private JsonNode queuedAttempt(String query, UUID attemptId) {
+        JsonNode body = rest.exchange("/api/admin/marking/writing" + query, HttpMethod.GET,
+                new HttpEntity<>(adminHeaders()), JsonNode.class).getBody();
+        for (JsonNode attempt : body.get("attempts")) {
+            if (attempt.get("attemptId").stringValue().equals(attemptId.toString())) {
+                return attempt;
+            }
+        }
+        return null;
     }
 
     private ResponseEntity<JsonNode> mark(JsonNode task, Map<String, Object> command) {
