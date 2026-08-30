@@ -286,6 +286,41 @@ The limit is 32 MB, enforced in three places that have to agree: nginx's
 defaults to 1 MB, which refuses every Listening recording with an HTML error page the
 console cannot parse — that is why it is set explicitly.
 
+## Classes
+
+A teacher opens a class, reads its six-character code out, and the students who
+type it in are shown the papers set for them — above the public library, not
+instead of it. Sitting a test without an account still works exactly as before;
+a class is a list of people, so it needs somebody to be on it.
+
+Staff accounts now come in three roles. **Teacher** runs classes and marks the
+essays of their own students; **Editor** prepares content; **Admin** does both
+and manages accounts. Teacher is a third role rather than a rename of Admin,
+because somebody still has to create these accounts and publish the material
+shared between classes.
+
+`/admin/classes` is the teacher's screen: the join code with a button to issue a
+new one, the papers set for the class, and a register of who has sat what with
+the band they got. A paper is *assigned* to a class, never owned by it, so the
+same Cambridge paper can be set for five classes without being copied and
+`catalog.exam_versions` is never touched — attempts reference versions, and a
+version editable to suit one class would move ground under a paper somebody has
+already sat.
+
+What a teacher may see is the part worth knowing about. Before classes existed,
+staff meant staff: any Admin or Editor could read any attempt in the deployment.
+That is still true of those two roles. A teacher is trusted with their own
+students only, so their report access, their marking queue, and every class
+screen ask Classroom whether the student is in one of their classes, and answer
+not-found rather than forbidden when the answer is no — a teacher cannot tell an
+id that is wrong from one that belongs to another class. A teacher with no
+students has an empty queue, which is the answer and not a reason to fall back to
+showing them everyone's.
+
+Issuing a new join code closes the old door and leaves the room as it was:
+students already in stay in. Archiving a class stops new joins and keeps every
+result.
+
 ## Writing marking
 
 Submitted essays queue at `/admin/marking`. A marker records either the four IELTS criteria —

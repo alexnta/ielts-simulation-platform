@@ -328,6 +328,101 @@ if essay_id:
     check("the essay just submitted is in it",
           any(essay_id == (row.get("attemptId") or row.get("id")) for row in rows), essay_id[:8])
 
+print("\n=== Classes ===")
+
+
+def staff_login(email, password):
+    """A staff sign-in that waits out the limiter rather than reporting a failure."""
+    for _ in range(19):
+        status, payload = call("POST", "/api/admin/auth/login", {"email": email, "password": password})
+        if status != 429:
+            return status, payload
+        time.sleep(5)
+    return status, payload
+
+
+def new_teacher(label):
+    email = f"teacher-{label}-{uuid.uuid4().hex[:8]}@ielts.test"
+    status, _ = call("POST", "/api/admin/users",
+                     {"email": email, "password": "teacher-password-1", "role": "Teacher"},
+                     token=admin_token)
+    if status != 201:
+        return None, status
+    return staff_login(email, "teacher-password-1")[1].get("token"), status
+
+
+teacher_token, created_status = new_teacher("own")
+check("a Teacher account can be created and sign in", bool(teacher_token), f"HTTP {created_status}")
+
+if teacher_token:
+    status, classroom = call("POST", "/api/admin/classes", {"name": "Smoke Class"}, token=teacher_token)
+    class_id = classroom.get("classId")
+    join_code = classroom.get("joinCode")
+    check("a teacher opens a class", status == 200 and class_id, f"HTTP {status}")
+    check("the class has a code a student could type", bool(join_code) and len(join_code) == 6, join_code or "")
+
+    status, joined = call("POST", "/api/classes/join", {"joinCode": join_code}, token=token_a)
+    check("a student joins with the code", status == 200, f"HTTP {status}")
+    check("the student is not handed the class code back", "joinCode" not in joined, "")
+
+    status, _ = call("POST", f"/api/admin/classes/{class_id}/assignments",
+                     {"examId": target["examId"], "examVersionId": target["examVersionId"]}, token=teacher_token)
+    check("the teacher sets a paper for the class", status == 204, f"HTTP {status}")
+
+    status, mine_classes = call("GET", "/api/classes/mine", token=token_a)
+    assigned = mine_classes[0]["assignments"] if status == 200 and mine_classes else []
+    check("the student sees the paper that was set", len(assigned) == 1,
+          assigned[0].get("examCode") if assigned else f"HTTP {status}")
+
+    status, register = call("GET", f"/api/admin/classes/{class_id}/results", token=teacher_token)
+    check("the register lists the student against the paper",
+          status == 200 and len(register.get("cells", [])) == 1, f"HTTP {status}")
+
+    # A report to be refused or allowed. The attempt started earlier was never
+    # submitted, so asking about it would pass for the wrong reason: there is no
+    # report to refuse.
+    status, sat = call("POST", "/api/attempts", {
+        "examId": target["examId"], "examVersionId": target["examVersionId"],
+        "sectionType": "Reading"}, token=token_a)
+    class_attempt = sat.get("attemptId")
+    call("POST", f"/api/attempts/{class_attempt}/start", token=token_a)
+    call("POST", f"/api/attempts/{class_attempt}/answers/batch",
+         {"clientInstanceId": "smoke-class", "sequence": 1,
+          "answerMutations": [{"questionId": questions[number][0], "value": SEED_READING_ANSWERS[number]}
+                              for number in sorted(questions)],
+          "reviewMutations": []}, token=token_a)
+    call("POST", f"/api/attempts/{class_attempt}/submit",
+         {"idempotencyKey": str(uuid.uuid4())}, token=token_a)
+
+    graded = False
+    for _ in range(30):
+        status, _ = call("GET", f"/api/reports/attempts/{class_attempt}", token=token_a)
+        if status == 200:
+            graded = True
+            break
+        time.sleep(1)
+    check("the student's paper is marked", graded)
+
+    # The whole point of the module: a teacher is trusted with their own
+    # students and nobody else's.
+    stranger_token, _ = new_teacher("stranger")
+    if stranger_token:
+        status, _ = call("GET", f"/api/admin/classes/{class_id}", token=stranger_token)
+        check("another teacher is told the class does not exist", status == 404, f"HTTP {status}")
+        status, _ = call("GET", f"/api/reports/attempts/{class_attempt}", token=stranger_token)
+        check("another teacher cannot read the student's report", status == 404, f"HTTP {status}")
+
+    status, _ = call("GET", f"/api/reports/attempts/{class_attempt}", token=teacher_token)
+    check("the student's own teacher can read their report", status == 200, f"HTTP {status}")
+
+    status, register = call("GET", f"/api/admin/classes/{class_id}/results", token=teacher_token)
+    banded = [cell for cell in register.get("cells", []) if cell.get("band") is not None]
+    check("the register carries the band", len(banded) == 1,
+          f"band={banded[0]['band']}" if banded else "no banded cell")
+
+    status, _ = call("GET", "/api/admin/catalog/exams", token=teacher_token)
+    check("a teacher is not an editor", status == 403, f"HTTP {status}")
+
 print("\n=== Media ===")
 request = urllib.request.Request(WEB + "/media/", method="GET")
 try:

@@ -256,16 +256,33 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
   `.agent/constraints.md`: what the module owns, teacher as a third role rather than a rename,
   assignment rather than ownership of exams, no class id on an attempt, and what is deliberately
   left out.
-- [ ] `CLASS-001` `TODO` Classroom module: schema `classroom` in the `V7xx` range, a class with a
+- [x] `CLASS-001` `DONE` Classroom module: schema `classroom` in the `V7xx` range, a class with a
   join code and an owning teacher, and membership. Nothing else in this step.
-- [ ] `CLASS-002` `TODO` Assignment of an exam version to a class, and "my classes" in the candidate
+- [x] `CLASS-002` `DONE` Assignment of an exam version to a class, and "my classes" in the candidate
   SPA beside the public library rather than instead of it.
-- [ ] `CLASS-003` `TODO` Teacher view: who in my class sat what, and the band. Reads the existing
+- [x] `CLASS-003` `DONE` Teacher view: who in my class sat what, and the band. Reads the existing
   report model; adds no new scoring.
-- [ ] `CLASS-004` `TODO` `ClassroomMembership` contract, and `ReportController.mayNotSee` plus the
+- [x] `CLASS-004` `DONE` `ClassroomMembership` contract, and `ReportController.mayNotSee` plus the
   Writing marking queue narrowed from "any staff" to "the attempt's owner, an administrator, or a
   teacher of a class this student is in". Touches Report and Scoring.
-- [ ] `CLASS-005` `TODO` `TEACHER(3)` in `AdminRole`, and the console policies that go with it.
+- [x] `CLASS-005` `DONE` `TEACHER(3)` in `AdminRole`, and the console policies that go with it.
 - [ ] `CLASS-006` `TODO` Teacher-authored content, scoped: the existing import flow plus a visibility
   flag on the exam, at which point the candidate library stops being one list for everyone.
+
+### What building it turned up (2026-08-30)
+
+- The console's own token parser rejected any role that was not Admin or Editor, so a Teacher could
+  sign in and then be treated as having no session at all. Adding a role to the backend was half the
+  change; the SPA had a matching list and it had to be widened with it.
+- Assignment reads the **public** catalog rather than the console's exam list. A teacher is not an
+  editor and has no rights to `/api/admin/catalog/exams`; the public endpoint is also the correct
+  data, because it lists exactly the published versions a student could be set.
+- `report.attempt_reports` had no getters for the band or the counts — the candidate's own result
+  page is rendered from `result_json`. A register lists many reports at once, so the four headline
+  fields got accessors and nothing else did: which questions a student got wrong belongs to the
+  student.
+- The register needs candidates-to-attempts, and `AttemptCandidateDirectory` answers the opposite
+  direction because a marking queue starts from submissions. `CandidateAttemptDirectory` is the
+  other way round, and the two are separate for the reason the second one exists: asking the
+  register's question through the queue's contract would list every attempt in the database.
 
