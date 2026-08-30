@@ -12,6 +12,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -41,6 +43,16 @@ public class ExamVersion implements Persistable<UUID> {
 
     @Column(name = "content_hash", nullable = false, length = 128)
     private String contentHash = "";
+
+    /**
+     * The source file this version was built from, so it can be edited later.
+     * Null for versions imported before it was kept — the ids in a source are
+     * hashed into the stored UUIDs and a hash has no inverse, so nothing can
+     * reconstruct one after the fact.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "source_json")
+    private String sourceJson;
 
     @Column(name = "published_at")
     private OffsetDateTime publishedAt;
@@ -89,6 +101,15 @@ public class ExamVersion implements Persistable<UUID> {
 
     public ExamVersionStatus getStatus() {
         return status;
+    }
+
+    public String getSourceJson() {
+        return sourceJson;
+    }
+
+    /** Set once, when the version is built from a source. */
+    public void recordSource(String sourceJson) {
+        this.sourceJson = sourceJson;
     }
 
     public String getContentHash() {

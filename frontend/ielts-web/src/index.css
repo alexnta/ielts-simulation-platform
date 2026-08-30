@@ -2612,6 +2612,25 @@ input:focus-visible {
   .review-badge { grid-column: 2; justify-self: start; }
 }
 
+/* Text size and colours behind one Settings control, as the real
+   computer-delivered test presents them. */
+.exam-settings { position: relative; }
+
+.exam-settings-toggle {
+  display: inline-flex; align-items: center; gap: 0.3rem;
+}
+.exam-settings-toggle.open { background: #e8eef6; }
+
+.exam-settings-panel {
+  position: absolute; right: 0; top: calc(100% + 0.35rem); z-index: 30;
+  display: grid; gap: 0.3rem; min-width: 13rem;
+  padding: 0.7rem 0.8rem; text-align: left;
+  background: #ffffff; border: 1px solid #c8cfd5; border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(16, 24, 32, 0.16);
+}
+.exam-settings-panel label { font-size: 0.75rem; font-weight: 600; color: #46505a; }
+.exam-settings-panel select { width: 100%; }
+
 /* Stepping one question at a time, as the real computer-delivered test does,
    alongside the grid that jumps anywhere. */
 .question-nav-steps { display: flex; gap: 0.4rem; margin-right: 0.6rem; }
@@ -2673,6 +2692,14 @@ input:focus-visible {
 .marking-note-meta {
   display: flex; justify-content: space-between; align-items: center;
   font-size: 0.75rem; color: #7a838c;
+}
+
+/* A media URL with its own upload button beside it. */
+.admin-media-row { display: flex; gap: 0.45rem; align-items: stretch; }
+.admin-media-row input { flex: 1; min-width: 0; }
+.admin-media-row button {
+  display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap;
+  padding: 0.4rem 0.7rem; font-size: 0.82rem;
 }
 
 /* Marking queue: one row per attempt, because that is the unit of work. */

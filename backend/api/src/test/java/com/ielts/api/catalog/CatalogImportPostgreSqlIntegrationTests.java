@@ -1,6 +1,7 @@
 package com.ielts.api.catalog;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.ielts.catalog.domain.CatalogContentHash;
 import com.ielts.catalog.domain.DeterministicId;
@@ -194,6 +195,68 @@ class CatalogImportPostgreSqlIntegrationTests {
      * incomplete, and what these tests are about is what a re-import does to a version
      * that is already published.
      */
+    @Test
+    @Transactional
+    @DisplayName("keeps the source a version was built from, so a draft can be edited later")
+    void keepsTheSourceADraftWasBuiltFrom() {
+        CatalogImportResult imported = importer.importSource(null, null, source("SRC-SOURCE"));
+
+        String stored = examVersions.findById(imported.examVersionId()).orElseThrow().getSourceJson();
+
+        assertThat(stored).isNotNull();
+        assertThat(MAPPER.readTree(stored).get("id").stringValue()).isEqualTo("SRC-SOURCE");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("replaces a draft in place, keeping its id and version number")
+    void replacesADraftInPlace() {
+        CatalogImportResult imported = importer.importSource(null, null, source("SRC-EDIT"));
+        int questionsBefore = imported.questionCount();
+
+        CatalogImportResult replaced = importer.replaceDraft(
+                imported.examId(), imported.examVersionId(), correctedSource("SRC-EDIT"));
+
+        assertThat(replaced.outcome()).isEqualTo("Replaced");
+        // The same version, not a second one beside it: a draft being edited must
+        // not fork every time it is saved.
+        assertThat(replaced.examVersionId()).isEqualTo(imported.examVersionId());
+        assertThat(replaced.versionNumber()).isEqualTo(imported.versionNumber());
+        assertThat(replaced.questionCount()).isEqualTo(questionsBefore);
+        assertThat(examVersions.countByExamIdAndIdNot(imported.examId(), imported.examVersionId())).isZero();
+
+        // And the new source is what comes back next time it is opened.
+        String stored = examVersions.findById(imported.examVersionId()).orElseThrow().getSourceJson();
+        assertThat(stored).contains("1902").doesNotContain("1901");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("refuses to edit a draft into a different exam identity")
+    void refusesToEditADraftIntoADifferentIdentity() {
+        CatalogImportResult imported = importer.importSource(null, null, source("SRC-IDENTITY"));
+
+        // Changing the source id would derive a different version id, quietly
+        // abandoning the draft rather than editing it.
+        assertThatThrownBy(() -> importer.replaceDraft(
+                imported.examId(), imported.examVersionId(), source("SRC-IDENTITY-RENAMED")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("source id has changed");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("refuses to edit a published version")
+    void refusesToEditAPublishedVersion() {
+        CatalogImportResult imported = importer.importSource(null, null, source("SRC-PUBLISHED-EDIT"));
+        publish(imported.examVersionId());
+
+        CatalogImportResult result = importer.replaceDraft(
+                imported.examId(), imported.examVersionId(), correctedSource("SRC-PUBLISHED-EDIT"));
+
+        assertThat(result.outcome()).isEqualTo("Immutable");
+    }
+
     private void publish(java.util.UUID versionId) {
         inTransaction.executeWithoutResult(status -> {
             var version = examVersions.findById(versionId).orElseThrow();

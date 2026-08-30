@@ -24,6 +24,8 @@
 
 - Candidates may sign in with Google when `GOOGLE_OAUTH_CLIENT_ID` is set. Unset is a supported configuration: the SPA is told so, draws no button and never loads Google's script, and the endpoint refuses every token because there is no audience to check one against. Enabling it widens the SPA's CSP for `accounts.google.com`.
 
+- A draft's source file is kept on `exam_versions.source_json`, which is what makes editing possible at all; editing replaces the draft in place rather than adding a version. Media uploads go through `POST /api/admin/media` into the directory the web tier serves read-only, and that directory must be writable by uid 10001 in Docker.
+
 ## Decisions Pending
 
 - Writing evaluation policy (manual-only Essay remains `PendingManual`; no band for Writing-only attempts).

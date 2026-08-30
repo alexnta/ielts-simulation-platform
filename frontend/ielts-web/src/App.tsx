@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
-import { Save, Send, TriangleAlert, Volume2, X } from 'lucide-react'
+import { Save, Send, Settings, TriangleAlert, Volume2, X } from 'lucide-react'
 import { countWords } from './wordCount'
 import { formatRemaining, isFinished, isTimeUp, measureServerOffset, secondsRemaining } from './examClock'
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
@@ -118,6 +118,7 @@ function CandidateApp() {
   const [theme, setTheme] = useState<Theme>('standard')
   const [fontScale, setFontScale] = useState<FontScale>('standard')
   const [submitOpen, setSubmitOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [highlights, setHighlights] = useState<PassageHighlight[]>([])
   const [notes, setNotes] = useState<AttemptNote[]>([])
   const [audioNowPlaying, setAudioNowPlaying] = useState('')
@@ -654,8 +655,35 @@ function CandidateApp() {
             <span role="status">Autosave: {message}</span>
           </div>
           <div className="exam-controls" aria-label="Display settings">
-            <select value={fontScale} onChange={(event) => setFontScale(event.target.value as FontScale)} aria-label="Font size"><option value="standard">Standard text</option><option value="large">Large text</option><option value="extraLarge">Extra large text</option></select>
-            <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)} aria-label="Colour theme"><option value="standard">Standard</option><option value="yellowBlack">Yellow on Black</option><option value="blackYellow">Black on Yellow</option><option value="blueLight">Blue on Light Blue</option></select>
+            {/* One Settings control rather than two bare dropdowns, which is how
+                the real computer-delivered test presents text size and colour. */}
+            <div className="exam-settings">
+              <button
+                className={settingsOpen ? 'exam-settings-toggle open' : 'exam-settings-toggle'}
+                onClick={() => setSettingsOpen((open) => !open)}
+                aria-expanded={settingsOpen}
+                aria-controls="exam-settings-panel"
+              >
+                <Settings size={15} aria-hidden="true" />Settings
+              </button>
+              {settingsOpen && (
+                <div className="exam-settings-panel" id="exam-settings-panel" role="group" aria-label="Display settings">
+                  <label htmlFor="setting-font">Text size</label>
+                  <select id="setting-font" value={fontScale} onChange={(event) => setFontScale(event.target.value as FontScale)}>
+                    <option value="standard">Standard text</option>
+                    <option value="large">Large text</option>
+                    <option value="extraLarge">Extra large text</option>
+                  </select>
+                  <label htmlFor="setting-theme">Colours</label>
+                  <select id="setting-theme" value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+                    <option value="standard">Standard</option>
+                    <option value="yellowBlack">Yellow on Black</option>
+                    <option value="blackYellow">Black on Yellow</option>
+                    <option value="blueLight">Blue on Light Blue</option>
+                  </select>
+                </div>
+              )}
+            </div>
             {!answersLocked && <button onClick={() => void saveAndRestore()} disabled={busy} title="Save now and restore pending local changes"><Save size={15} aria-hidden="true" />Save</button>}
             <button onClick={exitAttempt}>Exit</button>
             {!answersLocked && <button className="submit-button" onClick={() => setSubmitOpen(true)}><Send size={15} aria-hidden="true" />Submit</button>}

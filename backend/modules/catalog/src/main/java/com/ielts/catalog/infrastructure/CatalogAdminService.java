@@ -76,6 +76,14 @@ public class CatalogAdminService {
         return examVersions.findByIdAndExamId(versionId, examId).map(CatalogAdminService::projectVersion);
     }
 
+    /** The source a draft was built from, when it was kept. */
+    @Transactional(readOnly = true)
+    public Optional<String> getDraftSource(UUID examId, UUID versionId) {
+        return examVersions.findByIdAndExamId(versionId, examId)
+                .filter(version -> version.getStatus() == ExamVersionStatus.DRAFT)
+                .map(ExamVersion::getSourceJson);
+    }
+
     @Transactional
     public AdminAnswerKeyUpdateResult updateAnswerKeys(
             UUID examId,

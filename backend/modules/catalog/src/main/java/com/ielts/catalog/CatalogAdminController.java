@@ -39,6 +39,10 @@ public class CatalogAdminController {
     public record ExamsResponse(List<AdminExamSummary> exams) {
     }
 
+    /** The stored source, handed back verbatim as a JSON string. */
+    public record SourceResponse(String sourceJson) {
+    }
+
     public record OutcomeErrorsResponse(String outcome, List<String> errors) {
     }
 
@@ -146,6 +150,61 @@ public class CatalogAdminController {
             default -> ResponseEntity.badRequest()
                     .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
         };
+    }
+
+    /**
+     * The file this draft was built from, so the console can load it back into
+     * the editor. Draft only, for the same reason the detail view is: a source
+     * carries the answer keys.
+     */
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @GetMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/source")
+    public ResponseEntity<?> source(@PathVariable UUID examId, @PathVariable UUID versionId) {
+        AdminVersionDetails details = catalog.getVersion(examId, versionId).orElse(null);
+        if (details == null) {
+            return ResponseEntity.notFound().build();
+        }
+        if (!"Draft".equals(details.status())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ErrorResponse("A published version is immutable and its source is not exposed."));
+        }
+
+        String sourceJson = catalog.getDraftSource(examId, versionId).orElse(null);
+        if (sourceJson == null) {
+            // Imported before sources were kept. Nothing can reconstruct one: the
+            // ids in a source are hashed into the stored ids, and a hash has no
+            // inverse. Saying so is more use than an empty editor.
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse(
+                    "This version was imported before its source was kept, so it cannot be edited in place."
+                            + " Upload a replacement file instead."));
+        }
+
+        return ResponseEntity.ok(new SourceResponse(sourceJson));
+    }
+
+    /** Replaces a draft's content in place, keeping its id and version number. */
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PutMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/source")
+    public ResponseEntity<?> replaceDraft(
+            @PathVariable UUID examId, @PathVariable UUID versionId, @RequestBody JsonNode body) {
+        String sourceJson = readImportSource(body);
+        if (sourceJson == null) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("Body must contain 'source' (object) or 'sourceJson' (string)."));
+        }
+
+        try {
+            CatalogImportResult result = importer.replaceDraft(examId, versionId, sourceJson);
+            return switch (result.outcome()) {
+                case "Replaced" -> ResponseEntity.ok(result);
+                case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(new ErrorResponse("Exam version not found."));
+                default -> ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(new ErrorResponse("A published exam version cannot be edited."));
+            };
+        } catch (IllegalStateException | IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(new ErrorResponse(exception.getMessage()));
+        }
     }
 
     @PreAuthorize("hasAuthority('Admin')")

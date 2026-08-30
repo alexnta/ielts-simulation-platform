@@ -39,10 +39,14 @@ export function getAdminClaims(): AdminClaims | null {
 
 export async function adminFetch(path: string, init?: RequestInit) {
   const token = getAdminToken()
+  // A FormData body must set its own Content-Type, because only the browser
+  // knows the multipart boundary. Declaring JSON over it makes the server read
+  // the upload as an empty request.
+  const isMultipart = init?.body instanceof FormData
   const response = await fetch(`${api}${path}`, {
     ...init,
     headers: {
-      'Content-Type': 'application/json',
+      ...(isMultipart ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },

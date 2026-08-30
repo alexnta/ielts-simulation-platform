@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { AdminUnauthorizedError, adminFetch } from './api'
+import { MediaUploadField } from './MediaUploadField'
 import type {
   SourceExam,
   SourceGroup,
@@ -39,7 +40,13 @@ const questionTypes = [
 
 export function ImportPage() {
   const navigate = useNavigate()
-  const [mode, setMode] = useState<'file' | 'manual'>('file')
+  // With ids in the route this is the editor for an existing draft rather than
+  // the form for a new exam. The difference is where it saves to.
+  const { examId, versionId } = useParams()
+  const editing = Boolean(examId && versionId)
+  const [mode, setMode] = useState<'file' | 'manual'>(editing ? 'manual' : 'file')
+  const [loadError, setLoadError] = useState('')
+  const [loading, setLoading] = useState(editing)
   const [examCode, setExamCode] = useState('')
   const [examName, setExamName] = useState('')
   const [fileJson, setFileJson] = useState('')
@@ -48,6 +55,55 @@ export function ImportPage() {
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
+  const loadDraftFromEffect = useEffectEvent(loadDraft)
+
+  useEffect(() => { void loadDraftFromEffect() }, [examId, versionId])
+
+  /** Reads back the file this draft was built from, so it can be edited. */
+  async function loadDraft() {
+    if (!examId || !versionId) return
+    setLoading(true)
+    setLoadError('')
+    try {
+      const response = await adminFetch(
+        `/api/admin/catalog/exams/${examId}/versions/${versionId}/source`)
+      const body = await response.json() as { sourceJson?: string; error?: string }
+      if (!response.ok) {
+        setLoadError(body.error ?? `The draft could not be loaded (${response.status}).`)
+        return
+      }
+      const parsed = JSON.parse(body.sourceJson ?? '{}') as SourceExam
+      setManual(parsed)
+      setExamCode(parsed.id ?? '')
+      setExamName(parsed.title ?? '')
+    } catch (exception) {
+      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
+      setLoadError('Cannot reach the server.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  /** Overwrites the draft in place, keeping its id and version number. */
+  async function saveDraft(sourceJson: string) {
+    setBusy(true)
+    setErrors([])
+    setMessage('')
+    try {
+      const response = await adminFetch(
+        `/api/admin/catalog/exams/${examId}/versions/${versionId}/source`,
+        { method: 'PUT', body: JSON.stringify({ sourceJson }) })
+      const result = await response.json() as ImportOutcome & { error?: string }
+      if (!response.ok) { setErrors([result.error ?? `Save failed (${response.status}).`]); return }
+      setMessage(`Saved. "${result.code}" now has ${result.questionCount} questions.`)
+      setTimeout(() => { navigate(`/admin/exams/${examId}/versions/${versionId}`) }, 900)
+    } catch (exception) {
+      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
+      setErrors(['Cannot reach the server.'])
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function onFile(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0]
@@ -114,19 +170,31 @@ export function ImportPage() {
   function submitManual() {
     const problems = validateSource(manual)
     if (problems.length > 0) { setErrors(problems); return }
-    void submit(JSON.stringify(manual, null, 2))
+    const sourceJson = JSON.stringify(manual, null, 2)
+    void (editing ? saveDraft(sourceJson) : submit(sourceJson))
   }
 
   return (
     <section className="admin-content">
       <div className="admin-toolbar">
-        <div><p className="section-eyebrow">Content import</p><h1>Create exam</h1></div>
-        <div className="admin-toolbar-actions"><Link to="/admin" role="button">Back to exam list</Link></div>
+        <div>
+          <p className="section-eyebrow">{editing ? 'Draft content' : 'Content import'}</p>
+          <h1>{editing ? 'Edit exam' : 'Create exam'}</h1>
+        </div>
+        <div className="admin-toolbar-actions">
+          {editing
+            ? <Link to={`/admin/exams/${examId}/versions/${versionId}`} role="button">Back to answer keys</Link>
+            : <Link to="/admin" role="button">Back to exam list</Link>}
+        </div>
       </div>
+      {loadError && <p className="admin-error" role="alert">{loadError}</p>}
+      {loading && <p>Loading the draft...</p>}
+      {!editing && (
       <div className="admin-tabs" role="tablist" aria-label="Import method">
         <button role="tab" aria-selected={mode === 'file'} className={mode === 'file' ? 'active' : ''} onClick={() => setMode('file')}>Upload JSON file</button>
         <button role="tab" aria-selected={mode === 'manual'} className={mode === 'manual' ? 'active' : ''} onClick={() => setMode('manual')}>Build by hand</button>
       </div>
+      )}
       <div className="admin-import-form">
         <div className="admin-field-row">
           <div className="admin-field"><label htmlFor="import-code">Exam code (optional)</label><input id="import-code" value={examCode} onChange={(event) => setExamCode(event.target.value)} placeholder="Defaults to the source id" /></div>
@@ -142,7 +210,7 @@ export function ImportPage() {
             <button className="admin-primary" onClick={submitFile} disabled={busy || !fileJson}>{busy ? 'Importing...' : 'Import exam'}</button>
           </>
         ) : (
-          <ManualExamForm source={manual} onChange={setManual} onSubmit={submitManual} busy={busy} />
+          <ManualExamForm source={manual} onChange={setManual} onSubmit={submitManual} busy={busy} editing={editing} />
         )}
         {message && <p className="admin-success" role="status">{message}</p>}
         {errors.length > 0 && (
@@ -155,7 +223,7 @@ export function ImportPage() {
   )
 }
 
-function ManualExamForm({ source, onChange, onSubmit, busy }: { source: SourceExam; onChange: (next: SourceExam) => void; onSubmit: () => void; busy: boolean }) {
+function ManualExamForm({ source, onChange, onSubmit, busy, editing = false }: { source: SourceExam; onChange: (next: SourceExam) => void; onSubmit: () => void; busy: boolean; editing?: boolean }) {
   const sections = source.sections ?? []
   const present = new Set(sections.map((section) => section.type))
 
@@ -230,7 +298,9 @@ function ManualExamForm({ source, onChange, onSubmit, busy }: { source: SourceEx
         </fieldset>
       ))}
 
-      <button className="admin-primary" onClick={onSubmit} disabled={busy}>{busy ? 'Importing...' : 'Create exam as draft'}</button>
+      <button className="admin-primary" onClick={onSubmit} disabled={busy}>
+        {busy ? 'Saving...' : editing ? 'Save changes to draft' : 'Create exam as draft'}
+      </button>
     </div>
   )
 }
@@ -291,10 +361,14 @@ function ListeningEditor({ parts, onChange, keyPrefix }: { parts: SourceListenin
                 <label htmlFor={`${id}-title`}>Part title</label>
                 <input id={`${id}-title`} value={part.title} onChange={(event) => patch(index, { title: event.target.value })} />
               </div>
-              <div className="admin-field">
-                <label htmlFor={`${id}-audio`}>Audio URL</label>
-                <input id={`${id}-audio`} value={part.audio.url} onChange={(event) => patch(index, { audio: { ...part.audio, url: event.target.value } })} placeholder="/media/listening-part-1.mp3" />
-              </div>
+              <MediaUploadField
+                id={`${id}-audio`}
+                label="Audio"
+                value={part.audio.url}
+                onChange={(url) => patch(index, { audio: { ...part.audio, url } })}
+                placeholder="/media/listening-part-1.mp3"
+                hint="Upload the recording, or type a path already on the server."
+              />
             </div>
             <div className="admin-row-actions">
               <label><input type="checkbox" checked={part.audio.allowPause ?? true} onChange={(event) => patch(index, { audio: { ...part.audio, allowPause: event.target.checked } })} /> Allow pause</label>
@@ -502,10 +576,13 @@ function ImageFields({ image, onChange, idPrefix, hint }: { image?: SourceImage;
 
   return (
     <div className="admin-field-row">
-      <div className="admin-field">
-        <label htmlFor={`${idPrefix}-img-url`}>Image URL</label>
-        <input id={`${idPrefix}-img-url`} value={image.url} onChange={(event) => onChange({ ...image, url: event.target.value })} placeholder="/media/chart-task1.png" />
-      </div>
+      <MediaUploadField
+        id={`${idPrefix}-img-url`}
+        label="Image"
+        value={image.url}
+        onChange={(url) => onChange({ ...image, url })}
+        placeholder="/media/chart-task1.png"
+      />
       <div className="admin-field">
         <label htmlFor={`${idPrefix}-img-alt`}>Image description (alt text)</label>
         <input id={`${idPrefix}-img-alt`} value={image.alt} onChange={(event) => onChange({ ...image, alt: event.target.value })} placeholder="Bar chart of household internet use, 2010-2020" />

@@ -65,6 +65,9 @@ services:
       dockerfile: backend/Dockerfile
     restart: unless-stopped
     expose: ["8080"]
+    volumes:
+      # Read-write here, read-only on the web tier.
+      - ${IELTS_MEDIA_ROOT:?set the directory holding Listening audio and figures}:/var/lib/ielts/media
     environment:
       IELTS_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ielts_db}
       IELTS_DB_USER: ${POSTGRES_USER:-ielts}
@@ -78,6 +81,8 @@ services:
       CANDIDATE_JWT_SECRET_KEY: ${CANDIDATE_JWT_SECRET_KEY:?set a signing key of at least 32 characters}
       # Optional: empty keeps Google sign-in off, which is a working deployment.
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      # Uploads land in the same directory the web tier serves /media/ from.
+      IELTS_MEDIA_UPLOAD_ROOT: /var/lib/ielts/media
       # Content belongs to editors here; the built-in practice exam is for local runs.
       IELTS_CATALOG_SEED_ENABLED: "false"
       # Caddy writes the address it observed and discards whatever the caller

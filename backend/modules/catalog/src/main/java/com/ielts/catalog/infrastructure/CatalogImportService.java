@@ -33,9 +33,11 @@ public class CatalogImportService {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final ExamRepository exams;
+    private final ExamVersionRepository examVersions;
 
-    public CatalogImportService(ExamRepository exams) {
+    public CatalogImportService(ExamRepository exams, ExamVersionRepository examVersions) {
         this.exams = exams;
+        this.examVersions = examVersions;
     }
 
     @Transactional
@@ -78,6 +80,7 @@ public class CatalogImportService {
                     + " Choose a different code.");
         }
 
+        onlyVersion(exam).recordSource(sourceJson);
         exams.save(exam);
         return result("Imported", exam, onlyVersion(exam));
     }
@@ -117,8 +120,76 @@ public class CatalogImportService {
                 .filter(candidate -> candidate.getVersionNumber() == versionNumber)
                 .findFirst()
                 .orElseThrow();
+        revision.recordSource(sourceJson);
         exams.save(exam);
         return result("Revised", exam, revision);
+    }
+
+    /**
+     * Replaces the content of a draft with a new source, in place.
+     *
+     * <p>The version keeps its id and its number, so the derived part, group and
+     * question ids come out the same for any part of the source that did not
+     * change. That is the whole point: a revision that arrives as a new version
+     * would leave the draft the editor was working on beside it, and re-importing
+     * under a new number moves every id.
+     *
+     * <p>Refused when the source id changes, because the version's own id is
+     * derived from it: rebuilding would produce a different version entirely and
+     * quietly abandon this one.
+     */
+    @Transactional
+    public CatalogImportResult replaceDraft(UUID examId, UUID versionId, String sourceJson) {
+        if (sourceJson == null || sourceJson.isBlank()) {
+            throw new IllegalArgumentException("sourceJson must not be null or empty");
+        }
+
+        Exam exam = exams.findById(examId).orElse(null);
+        if (exam == null) {
+            return new CatalogImportResult("NotFound", examId, versionId, null, null, 0, 0);
+        }
+
+        ExamVersion existing = exam.getVersions().stream()
+                .filter(version -> version.getId().equals(versionId))
+                .findFirst()
+                .orElse(null);
+        if (existing == null) {
+            return new CatalogImportResult("NotFound", examId, versionId, exam.getCode(), exam.getName(), 0, 0);
+        }
+        if (existing.getStatus() != ExamVersionStatus.DRAFT) {
+            return new CatalogImportResult(
+                    "Immutable", examId, versionId, exam.getCode(), exam.getName(), 0, existing.getVersionNumber());
+        }
+
+        int versionNumber = existing.getVersionNumber();
+        CatalogDraftImport.DraftSource source =
+                new CatalogDraftImport.DraftSource("", exam.getCode(), exam.getName());
+
+        // Built against a throwaway exam first, so a source that fails validation
+        // or moves the identity leaves the stored draft untouched.
+        Exam rebuiltInto = CatalogDraftImport.buildDraft(source, sourceJson, versionNumber, null);
+        ExamVersion rebuilt = rebuiltInto.getVersions().stream()
+                .filter(version -> version.getVersionNumber() == versionNumber)
+                .findFirst()
+                .orElseThrow();
+        if (!rebuilt.getId().equals(versionId)) {
+            throw new IllegalStateException(
+                    "The source id has changed, which would make this a different exam version."
+                            + " Import it as a new exam instead of editing this draft.");
+        }
+
+        exam.getVersions().remove(existing);
+        examVersions.delete(existing);
+        examVersions.flush();
+
+        CatalogDraftImport.buildDraft(source, sourceJson, versionNumber, exam);
+        ExamVersion saved = exam.getVersions().stream()
+                .filter(version -> version.getVersionNumber() == versionNumber)
+                .findFirst()
+                .orElseThrow();
+        saved.recordSource(sourceJson);
+        exams.save(exam);
+        return result("Replaced", exam, saved);
     }
 
     private static ExamVersion onlyVersion(Exam exam) {

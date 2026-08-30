@@ -15,7 +15,13 @@ services:
       ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:-local-admin-password}
       CANDIDATE_JWT_SECRET_KEY: ${CANDIDATE_JWT_SECRET_KEY:-local-compose-candidate-jwt-secret-change-me-32ch}
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      # Uploads land in the same directory the web tier serves /media/ from.
+      IELTS_MEDIA_UPLOAD_ROOT: /var/lib/ielts/media
     ports: ["8091:8080"]
+    volumes:
+      # Read-write here and read-only on the web tier: a file can be added only
+      # through the admin endpoint, never by anything reaching the static server.
+      - ${IELTS_MEDIA_ROOT:-../media}:/var/lib/ielts/media
     depends_on:
       postgres:
         condition: service_healthy

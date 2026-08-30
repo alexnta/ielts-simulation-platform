@@ -2,6 +2,13 @@ spring:
   application:
     name: ielts-api
 
+  servlet:
+    multipart:
+      # A Listening recording is a few megabytes. The upload service refuses
+      # anything over its own limit too, with a message an editor can act on.
+      max-file-size: 32MB
+      max-request-size: 40MB
+
   datasource:
     url: ${IELTS_DB_URL:jdbc:postgresql://localhost:5432/ielts_db}
     username: ${IELTS_DB_USER:ielts}
@@ -90,6 +97,10 @@ ielts:
     seed:
       email: ${ADMIN_SEED_EMAIL:}
       password: ${ADMIN_SEED_PASSWORD:}
+  media:
+    # The directory the web tier serves /media/ from, mounted read-write here and
+    # read-only there. Empty disables uploading rather than failing at runtime.
+    root: ${IELTS_MEDIA_UPLOAD_ROOT:}
   candidate:
     google:
       # From Google Cloud Console. Empty means Google sign-in is off: the SPA

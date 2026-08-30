@@ -114,6 +114,7 @@ export function VersionPage() {
         <div><p className="section-eyebrow">Version {details.versionNumber} · {details.status}</p><h1>{details.code}</h1><p className="admin-hint">{details.name}</p></div>
         <div className="admin-toolbar-actions">
           <Link to="/admin" role="button">Back</Link>
+          <Link to={`/admin/exams/${examId}/versions/${versionId}/edit`} role="button">Edit content</Link>
           <button onClick={() => void saveAnswerKeys()} disabled={busy}>Save answer keys</button>
           {details.status === 'Draft' && role === 'Admin' && <button className="admin-primary" onClick={() => void publish()} disabled={busy}>{busy ? 'Working...' : 'Publish'}</button>}
         </div>

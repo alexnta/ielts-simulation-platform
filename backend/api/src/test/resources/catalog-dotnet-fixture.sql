@@ -113,6 +113,11 @@ CREATE TABLE catalog.exam_versions (
     version_number integer                  NOT NULL,
     status         character varying(32)    NOT NULL,
     content_hash   character varying(128)   NOT NULL,
+    -- Not part of the .NET schema this fixture reproduces, but the entity maps
+    -- it and Flyway is off here, so the column has to exist. Always null: the
+    -- .NET host never kept a source, which is exactly what a version imported
+    -- before V102 looks like.
+    source_json    jsonb,
     published_at   timestamp with time zone,
     created_at     timestamp with time zone NOT NULL,
     CONSTRAINT pk_exam_versions PRIMARY KEY (id),

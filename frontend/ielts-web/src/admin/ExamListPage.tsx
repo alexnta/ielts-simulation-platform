@@ -79,7 +79,10 @@ export function ExamListPage() {
                 <td>{exam.missingAnswerKeyCount > 0 ? <span className="admin-badge missing">{exam.missingAnswerKeyCount} questions</span> : '—'}</td>
                 <td>{exam.publishedAt ? new Date(exam.publishedAt).toLocaleString('en-US') : '—'}</td>
                 <td className="admin-row-links">
-                  <Link to={`/admin/exams/${exam.examId}/versions/${exam.examVersionId}`}>{exam.status === 'Draft' ? 'Edit answer keys' : 'View'}</Link>
+                  <Link to={`/admin/exams/${exam.examId}/versions/${exam.examVersionId}`}>{exam.status === 'Draft' ? 'Answer keys' : 'View'}</Link>
+                  {exam.status === 'Draft' && (
+                    <Link to={`/admin/exams/${exam.examId}/versions/${exam.examVersionId}/edit`}>Edit content</Link>
+                  )}
                   {isAdmin && exam.status === 'Draft' && (
                     <button
                       className="admin-danger"

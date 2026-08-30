@@ -41,6 +41,7 @@ export function AdminApp() {
         <Route path="import" element={<ImportPage />} />
         <Route path="marking" element={<MarkingPage />} />
         <Route path="exams/:examId/versions/:versionId" element={<VersionPage />} />
+        <Route path="exams/:examId/versions/:versionId/edit" element={<ImportPage />} />
         <Route path="users" element={claims?.role === 'Admin' ? <UsersPage /> : <Navigate to="/admin" replace />} />
         <Route path="account" element={<AccountPage />} />
         <Route index element={<ExamListPage />} />

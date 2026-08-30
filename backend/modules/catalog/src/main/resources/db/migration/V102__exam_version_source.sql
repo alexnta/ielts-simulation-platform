@@ -1,0 +1,11 @@
+-- The file an exam was built from, kept.
+--
+-- Import parsed the source and threw it away, so editing an exam meant
+-- rebuilding it by hand: the ids in the source are hashed into the stored
+-- UUIDs (see DeterministicId) and a hash has no inverse, so nothing could
+-- reconstruct what had been uploaded. Keeping it makes editing a matter of
+-- reading it back, changing it and importing again.
+--
+-- Nullable, because every version imported before this column existed has no
+-- source to record. Those stay editable only by uploading a replacement.
+ALTER TABLE catalog.exam_versions ADD COLUMN source_json jsonb;

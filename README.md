@@ -209,6 +209,42 @@ The countdown itself is measured against the server's clock, not the browser's: 
 `GET /api/time`, keeps the difference, and re-checks it on a schedule and every time the tab or
 the connection comes back. A machine with a wrong clock shows the right amount of time left.
 
+## Editing an exam, and uploading its media
+
+A draft can be opened and edited: **Edit content** on the exam list, or from the
+answer-key screen. The form is the same one that creates an exam, loaded with what
+the draft was built from.
+
+That is possible because the source file is now kept on the version
+(`exam_versions.source_json`). It could not be reconstructed otherwise — the ids in
+a source are hashed into the stored UUIDs by `DeterministicId`, and a hash has no
+inverse. Versions imported before this column existed say so and can only be
+replaced by uploading a file.
+
+Saving replaces the draft **in place**: same version id, same version number, so any
+part of the source that did not change keeps the ids it had. Changing the source's
+own `id` is refused, because the version id is derived from it and rebuilding would
+quietly abandon the draft rather than edit it. A published version is never editable.
+
+Audio and figures upload from the same form. `POST /api/admin/media` writes into the
+directory the web tier serves `/media/` from — read-write for the API, read-only for
+nginx, so nothing that can reach the static server can add to it. The stored name is
+derived from the upload and never taken from it, which is both the path-traversal
+defence and what stops two editors' `part1.mp3` overwriting each other.
+
+**The media directory must be writable by the API's user.** In Docker the API runs as
+uid 10001 while a mounted host directory belongs to whoever created it, so uploads
+fail with a permission error until you fix that:
+
+```bash
+chmod -R a+rwX "$IELTS_MEDIA_ROOT"      # or: chown -R 10001:10001 "$IELTS_MEDIA_ROOT"
+```
+
+The limit is 32 MB, enforced in three places that have to agree: nginx's
+`client_max_body_size`, Spring's multipart limit, and the service itself. nginx
+defaults to 1 MB, which refuses every Listening recording with an HTML error page the
+console cannot parse — that is why it is set explicitly.
+
 ## Writing marking
 
 Submitted essays queue at `/admin/marking`. A marker records either the four IELTS criteria —
