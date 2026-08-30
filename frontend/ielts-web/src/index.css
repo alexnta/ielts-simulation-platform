@@ -2021,6 +2021,12 @@ input:focus-visible {
 
 /* Admin panel */
 
+/* Shown only while the code-split console is being fetched. */
+.admin-loading {
+  padding: 2rem;
+  color: var(--muted);
+}
+
 .admin-shell {
   min-height: 100vh;
   background: #f6f7f8;

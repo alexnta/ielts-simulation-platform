@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
 import { Save, Send, Settings, TriangleAlert, Volume2, X } from 'lucide-react'
 import { countWords } from './wordCount'
@@ -10,7 +10,6 @@ import { ResultPage } from './ResultPage'
 import { ResetPasswordPage } from './ResetPasswordPage'
 import { ExamImage } from './ExamImage'
 import { SkillLauncher, type LauncherMode } from './SkillLauncher'
-import { AdminApp } from './admin/AdminApp'
 import { AttemptHistory } from './AttemptHistory'
 import { CandidateAccountPanel } from './CandidateAccountPanel'
 import {
@@ -93,13 +92,27 @@ type TestSessionView = {
   currentAttemptId: string | null
 }
 
+// The console is more than a third of this application's source and no
+// candidate ever opens it - there is deliberately no link to /admin from the
+// candidate site. Loaded eagerly it was part of the one bundle every candidate
+// downloads before they can start a test, often on a school connection. Split
+// out, it is fetched only by the staff who navigate to it.
+const AdminApp = lazy(async () => ({ default: (await import('./admin/AdminApp')).AdminApp }))
+
 function App() {
   return (
     <Routes>
       <Route path="/" element={<CandidateApp />} />
       <Route path="/results/:attemptId" element={<ResultPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
-      <Route path="/admin/*" element={<AdminApp />} />
+      <Route
+        path="/admin/*"
+        element={
+          <Suspense fallback={<p className="admin-loading" role="status">Loading the console...</p>}>
+            <AdminApp />
+          </Suspense>
+        }
+      />
     </Routes>
   )
 }
