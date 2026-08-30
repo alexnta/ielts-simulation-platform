@@ -75,6 +75,15 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      # Spring adds a mail health indicator as soon as the starter is on the
+      # classpath, and it tries a real SMTP connection. With no relay configured
+      # - the normal case, since password reset is opt-in - it fails, and the
+      # whole /actuator/health goes DOWN with a 503 while the API is serving
+      # every request fine. A monitor pointed at that path reports an outage
+      # that is not happening, so mail stays out of the aggregate.
+      enabled: false
 
 ielts:
   # Empty unless the SPA is served from somewhere other than the host that
