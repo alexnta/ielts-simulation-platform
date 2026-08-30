@@ -9,12 +9,18 @@ import com.ielts.contracts.IntegrationEventTypes;
 import com.ielts.contracts.PlatformJson;
 import com.ielts.contracts.ScoringContractVersions;
 import com.ielts.contracts.ScoringContracts.WritingMarkedEventV1;
+import com.ielts.contracts.ScoringContracts.WritingAnnotationV1;
+import com.ielts.contracts.ScoringContracts.WritingCriterionFeedbackV1;
 import com.ielts.contracts.ScoringContracts.WritingTaskMarkV1;
 import com.ielts.outbox.OutboxSignal;
 import com.ielts.scoring.domain.ScoringOutboxMessage;
 import com.ielts.scoring.domain.WritingMarkingMode;
 import com.ielts.scoring.domain.WritingMarkingStatus;
+import com.ielts.scoring.domain.WritingAnnotation;
 import com.ielts.scoring.domain.WritingSubmission;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.CriterionFeedback;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationCommand;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationView;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueAttempt;
@@ -35,6 +41,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,6 +53,7 @@ public class WritingMarkingService {
     private final WritingSubmissionRepository writingSubmissions;
     private final ScoringOutboxRepository outbox;
     private final OutboxSignal outboxSignal;
+    private final WritingAnnotationRepository annotations;
     private final AttemptCandidateDirectory attemptCandidates;
     private final CandidateDirectory candidates;
     private final CatalogExamDirectory examDirectory;
@@ -54,12 +62,14 @@ public class WritingMarkingService {
             WritingSubmissionRepository writingSubmissions,
             ScoringOutboxRepository outbox,
             OutboxSignal outboxSignal,
+            WritingAnnotationRepository annotations,
             AttemptCandidateDirectory attemptCandidates,
             CandidateDirectory candidates,
             CatalogExamDirectory examDirectory) {
         this.writingSubmissions = writingSubmissions;
         this.outbox = outbox;
         this.outboxSignal = outboxSignal;
+        this.annotations = annotations;
         this.attemptCandidates = attemptCandidates;
         this.candidates = candidates;
         this.examDirectory = examDirectory;
@@ -159,6 +169,7 @@ public class WritingMarkingService {
                         command.lexicalResource(),
                         command.grammaticalRange(),
                         command.feedback(),
+                        writeCriterionFeedback(command.criterionFeedback()),
                         markedBy,
                         now);
             } else if ("Overall".equalsIgnoreCase(command.mode())) {
@@ -194,6 +205,17 @@ public class WritingMarkingService {
             return;
         }
 
+        // Every note across the attempt in one read, so publishing does not issue a
+        // query per task.
+        Map<UUID, List<WritingAnnotationV1>> notesByTask = annotations
+                .findByWritingSubmissionIdIn(tasks.stream().map(WritingSubmission::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(
+                        WritingAnnotation::getWritingSubmissionId,
+                        Collectors.mapping(
+                                item -> new WritingAnnotationV1(item.getQuote(), item.getComment()),
+                                Collectors.toList())));
+
         List<WritingTaskMarkV1> marks = tasks.stream()
                 .sorted(Comparator.comparingInt(WritingSubmission::getTaskNumber))
                 .map(item -> new WritingTaskMarkV1(
@@ -207,7 +229,9 @@ public class WritingMarkingService {
                         item.getGrammaticalRange(),
                         item.getOverallBand() == null ? BigDecimal.ZERO : item.getOverallBand(),
                         item.getFeedback(),
-                        item.getMarkedAtUtc() == null ? now : item.getMarkedAtUtc()))
+                        item.getMarkedAtUtc() == null ? now : item.getMarkedAtUtc(),
+                        toEventFeedback(readCriterionFeedback(item.getCriterionFeedbackJson())),
+                        notesByTask.getOrDefault(item.getId(), List.of())))
                 .toList();
 
         // IELTS weights Task 2 double when combining the two Writing tasks.
@@ -287,12 +311,106 @@ public class WritingMarkingService {
             Map<UUID, ExamSummary> examsById) {
     }
 
+    /**
+     * Adds a note against a quoted piece of an essay. Refused once the paper has
+     * been marked would be wrong — a second marker moderating a mark is exactly
+     * when notes are most wanted — so it is allowed at any point.
+     */
+    @Transactional
+    public Optional<WritingAnnotationView> annotate(
+            UUID submissionId, WritingAnnotationCommand command, String createdBy) {
+        if (writingSubmissions.findById(submissionId).isEmpty()) {
+            return Optional.empty();
+        }
+
+        WritingAnnotation annotation = new WritingAnnotation(
+                UUID.randomUUID(),
+                submissionId,
+                command.quote(),
+                command.prefix(),
+                command.suffix(),
+                command.comment(),
+                createdBy,
+                OffsetDateTime.now(ZoneOffset.UTC));
+        annotations.save(annotation);
+        return Optional.of(toView(annotation));
+    }
+
+    /** True when the annotation existed and belonged to that submission. */
+    @Transactional
+    public boolean removeAnnotation(UUID submissionId, UUID annotationId) {
+        Optional<WritingAnnotation> found = annotations.findById(annotationId)
+                .filter(item -> item.getWritingSubmissionId().equals(submissionId));
+        found.ifPresent(annotations::delete);
+        return found.isPresent();
+    }
+
+    private static WritingAnnotationView toView(WritingAnnotation annotation) {
+        return new WritingAnnotationView(
+                annotation.getId(),
+                annotation.getQuote(),
+                annotation.getPrefix(),
+                annotation.getSuffix(),
+                annotation.getComment(),
+                annotation.getCreatedBy(),
+                annotation.getCreatedAt());
+    }
+
+    /**
+     * Null rather than an object of four nulls, so "no comments" stays one state.
+     *
+     * <p>Each field is trimmed to null as well. The form sends an empty string for
+     * a box the marker never typed in, and storing that would put `""` in front of
+     * a candidate as though something had been written about that criterion.
+     */
+    private static String writeCriterionFeedback(CriterionFeedback feedback) {
+        if (feedback == null || feedback.isEmpty()) {
+            return null;
+        }
+        return PlatformJson.MAPPER.writeValueAsString(new CriterionFeedback(
+                trimToNull(feedback.taskAchievement()),
+                trimToNull(feedback.coherenceCohesion()),
+                trimToNull(feedback.lexicalResource()),
+                trimToNull(feedback.grammaticalRange())));
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static WritingCriterionFeedbackV1 toEventFeedback(CriterionFeedback feedback) {
+        return feedback == null ? null : new WritingCriterionFeedbackV1(
+                feedback.taskAchievement(),
+                feedback.coherenceCohesion(),
+                feedback.lexicalResource(),
+                feedback.grammaticalRange());
+    }
+
+    private static CriterionFeedback readCriterionFeedback(String json) {
+        if (json == null || json.isBlank()) {
+            return null;
+        }
+        try {
+            return PlatformJson.MAPPER.readValue(json, CriterionFeedback.class);
+        } catch (RuntimeException exception) {
+            // A row written before this column existed, or by a future shape.
+            // A marker's comment is not worth failing the whole screen over.
+            return null;
+        }
+    }
+
     private WritingSubmissionDetails projectWithContext(WritingSubmission item) {
         List<WritingSubmission> tasks = writingSubmissions.findByAttemptId(item.getAttemptId());
         if (tasks.isEmpty()) {
             tasks = List.of(item);
         }
-        return project(item, tasks, resolveContext(tasks));
+        return project(
+                item,
+                tasks,
+                resolveContext(tasks),
+                annotations.findByWritingSubmissionIdOrderByCreatedAtAsc(item.getId()).stream()
+                        .map(WritingMarkingService::toView)
+                        .toList());
     }
 
     private static WritingQueueAttempt projectAttempt(List<WritingSubmission> tasks, MarkingContext context) {
@@ -342,7 +460,10 @@ public class WritingMarkingService {
     }
 
     private static WritingSubmissionDetails project(
-            WritingSubmission item, List<WritingSubmission> attemptTasks, MarkingContext context) {
+            WritingSubmission item,
+            List<WritingSubmission> attemptTasks,
+            MarkingContext context,
+            List<WritingAnnotationView> notes) {
         CandidateSummary candidate = context.candidatesByAttempt().get(item.getAttemptId());
         ExamSummary exam = context.examsById().get(item.getExamId());
 
@@ -374,6 +495,8 @@ public class WritingMarkingService {
                 attemptTasks.stream()
                         .sorted(Comparator.comparingInt(WritingSubmission::getTaskNumber))
                         .map(WritingMarkingService::projectTask)
-                        .toList());
+                        .toList(),
+                readCriterionFeedback(item.getCriterionFeedbackJson()),
+                notes);
     }
 }

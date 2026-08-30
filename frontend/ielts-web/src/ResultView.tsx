@@ -13,6 +13,16 @@ type GradedQuestionOutcome = {
   outcome: 'Correct' | 'Incorrect' | 'Unanswered' | 'PendingManual'
 }
 
+type WritingCriterionFeedback = {
+  taskAchievement: string | null
+  coherenceCohesion: string | null
+  lexicalResource: string | null
+  grammaticalRange: string | null
+}
+
+/** A marker's note against a quoted piece of the essay. */
+type WritingAnnotationMark = { quote: string; comment: string }
+
 type WritingTaskMark = {
   questionId: string
   taskNumber: number
@@ -25,6 +35,9 @@ type WritingTaskMark = {
   overallBand: number
   feedback: string | null
   markedAtUtc: string
+  // Both absent on a mark given before this existed, which is why they are optional.
+  criterionFeedback?: WritingCriterionFeedback | null
+  annotations?: WritingAnnotationMark[] | null
 }
 
 type WritingMark = {
@@ -230,6 +243,16 @@ export function ResultView({ attemptId, sectionType, api, onExit, onReview }: Pr
   )
 }
 
+/** A criterion band, with the marker's comment on it when they wrote one. */
+function CriterionRow({ label, band, note }: { label: string; band: number | null; note?: string | null }) {
+  return (
+    <li>
+      {label} {band?.toFixed(1)}
+      {note && <span className="writing-criterion-note">{note}</span>}
+    </li>
+  )
+}
+
 function outcomeLabel(outcome: GradedQuestionOutcome['outcome']) {
   switch (outcome) {
     case 'Correct': return 'Correct'
@@ -267,13 +290,26 @@ function WritingResult({ report }: { report: GradedAttemptReport }) {
           </div>
           {task.mode === 'Criteria' && (
             <ul className="writing-criteria">
-              <li>Task Achievement {task.taskAchievement?.toFixed(1)}</li>
-              <li>Coherence &amp; Cohesion {task.coherenceCohesion?.toFixed(1)}</li>
-              <li>Lexical Resource {task.lexicalResource?.toFixed(1)}</li>
-              <li>Grammatical Range {task.grammaticalRange?.toFixed(1)}</li>
+              <CriterionRow label="Task Achievement" band={task.taskAchievement} note={task.criterionFeedback?.taskAchievement} />
+              <CriterionRow label="Coherence & Cohesion" band={task.coherenceCohesion} note={task.criterionFeedback?.coherenceCohesion} />
+              <CriterionRow label="Lexical Resource" band={task.lexicalResource} note={task.criterionFeedback?.lexicalResource} />
+              <CriterionRow label="Grammatical Range" band={task.grammaticalRange} note={task.criterionFeedback?.grammaticalRange} />
             </ul>
           )}
           {task.feedback && <p className="writing-feedback">{task.feedback}</p>}
+          {(task.annotations?.length ?? 0) > 0 && (
+            <div className="writing-notes">
+              <h4>Notes on your writing</h4>
+              <ul>
+                {task.annotations!.map((annotation, index) => (
+                  <li key={index}>
+                    <blockquote>{annotation.quote}</blockquote>
+                    <p>{annotation.comment}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </article>
       ))}
       <p className="result-disclaimer">Writing is marked by a teacher. Task 2 counts double towards the Writing band.</p>

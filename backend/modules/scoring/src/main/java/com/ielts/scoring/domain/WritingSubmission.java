@@ -8,6 +8,8 @@ import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
@@ -84,6 +86,14 @@ public class WritingSubmission implements Persistable<UUID> {
     @Column(name = "feedback", length = 4000)
     private String feedback;
 
+    /**
+     * Per-criterion comments as a small JSON object, alongside the overall one.
+     * Null when the marker wrote none, which is not the same as four blanks.
+     */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "criterion_feedback_json")
+    private String criterionFeedbackJson;
+
     @Column(name = "marked_by", length = 256)
     private String markedBy;
 
@@ -123,6 +133,7 @@ public class WritingSubmission implements Persistable<UUID> {
             BigDecimal lexicalResource,
             BigDecimal grammaticalRange,
             String feedback,
+            String criterionFeedbackJson,
             String markedBy,
             OffsetDateTime now) {
         requireBand(taskAchievement, "taskAchievement");
@@ -138,11 +149,19 @@ public class WritingSubmission implements Persistable<UUID> {
         BigDecimal average = taskAchievement.add(coherenceCohesion).add(lexicalResource).add(grammaticalRange)
                 .divide(new BigDecimal("4"), 10, RoundingMode.HALF_UP);
         this.overallBand = roundToHalfBand(average);
+        this.criterionFeedbackJson = criterionFeedbackJson;
         apply(feedback, markedBy, now);
     }
 
-    /** Records a single overall band without the criteria breakdown. */
+    /**
+     * Records a single overall band without the criteria breakdown.
+     *
+     * <p>This clears any per-criterion comments: they describe four bands that
+     * are no longer being given, and leaving them would show a candidate advice
+     * about a breakdown their result does not have.
+     */
     public void markOverall(BigDecimal overallBand, String feedback, String markedBy, OffsetDateTime now) {
+        this.criterionFeedbackJson = null;
         requireBand(overallBand, "overallBand");
         this.mode = WritingMarkingMode.OVERALL;
         this.taskAchievement = null;
@@ -248,6 +267,10 @@ public class WritingSubmission implements Persistable<UUID> {
 
     public BigDecimal getOverallBand() {
         return overallBand;
+    }
+
+    public String getCriterionFeedbackJson() {
+        return criterionFeedbackJson;
     }
 
     public String getFeedback() {

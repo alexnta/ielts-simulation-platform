@@ -2612,6 +2612,69 @@ input:focus-visible {
   .review-badge { grid-column: 2; justify-self: start; }
 }
 
+/* Stepping one question at a time, as the real computer-delivered test does,
+   alongside the grid that jumps anywhere. */
+.question-nav-steps { display: flex; gap: 0.4rem; margin-right: 0.6rem; }
+
+.question-nav-step {
+  display: inline-flex; align-items: center; gap: 0.15rem;
+  padding: 0.3rem 0.6rem; font-size: 0.78rem; font-weight: 600;
+  border: 1px solid #c8cfd5; border-radius: 4px; background: #ffffff; cursor: pointer;
+}
+.question-nav-step:disabled { opacity: 0.45; cursor: default; }
+
+/* Marking: a criterion carries its descriptor and its own comment box, so the
+   band and the reason for it are written in the same place. */
+.marking-criterion { padding-bottom: 0.7rem; border-bottom: 1px dashed #e2e6ea; }
+.marking-criterion:last-of-type { border-bottom: none; }
+
+.marking-descriptor {
+  margin: 0.35rem 0 0.4rem;
+  padding: 0.45rem 0.6rem;
+  background: #f5f7f9;
+  border-left: 3px solid #b7c2cc;
+  border-radius: 0 4px 4px 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #46505a;
+}
+
+.marking-criterion-note-label { font-size: 0.78rem; }
+.marking-criterion-note-label span { color: #7a838c; font-weight: 400; }
+
+/* An annotated phrase, and the note-taking that produces one. */
+.marking-annotated {
+  background: #fdf3d7;
+  border-bottom: 2px solid #e0b400;
+  padding: 0 1px;
+}
+
+.marking-note-form {
+  margin-top: 0.8rem; padding: 0.8rem 0.9rem;
+  border: 1px solid #cfe0fa; border-radius: 6px; background: #f4f8fe;
+}
+.marking-note-form label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.25rem; }
+.marking-note-form textarea { width: 100%; }
+.marking-note-quote {
+  margin: 0 0 0.6rem; font-style: italic; color: #46505a; font-size: 0.88rem;
+}
+
+.marking-notes { margin-top: 1.1rem; }
+.marking-notes h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+.marking-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.marking-notes li {
+  border: 1px solid #d8dde2; border-radius: 6px; padding: 0.6rem 0.75rem; background: #ffffff;
+}
+.marking-notes blockquote {
+  margin: 0 0 0.35rem; padding-left: 0.6rem; border-left: 3px solid #e0b400;
+  font-size: 0.85rem; color: #46505a;
+}
+.marking-notes li p { margin: 0 0 0.4rem; font-size: 0.9rem; }
+.marking-note-meta {
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: 0.75rem; color: #7a838c;
+}
+
 /* Marking queue: one row per attempt, because that is the unit of work. */
 .marking-filters {
   display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
@@ -2727,6 +2790,17 @@ input:focus-visible {
 }
 
 /* Candidate view of a Writing mark. */
+.writing-criterion-note {
+  display: block; margin-top: 0.15rem; font-size: 0.8rem; color: #5a6470; font-style: italic;
+}
+
+.writing-notes { margin-top: 0.7rem; }
+.writing-notes h4 { margin: 0 0 0.4rem; font-size: 0.85rem; }
+.writing-notes ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.writing-notes li { border-left: 3px solid #e0b400; padding-left: 0.6rem; }
+.writing-notes blockquote { margin: 0 0 0.2rem; font-size: 0.85rem; color: #46505a; font-style: italic; }
+.writing-notes li p { margin: 0; font-size: 0.88rem; }
+
 .writing-result { margin-top: 1.25rem; text-align: left; }
 .writing-result h3 { margin: 0 0 0.6rem; font-size: 1rem; }
 

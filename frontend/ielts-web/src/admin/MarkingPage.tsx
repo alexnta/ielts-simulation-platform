@@ -4,10 +4,14 @@ import {
   AdminUnauthorizedError,
   adminFetch,
   bandOptions,
+  type CriterionFeedback,
+  type WritingAnnotation,
   type WritingQueueAttempt,
   type WritingQueueTask,
   type WritingSubmissionDetails,
 } from './api'
+import { describeBand } from './bandDescriptors'
+import { EssayAnnotator } from './EssayAnnotator'
 
 const criteria = [
   ['taskAchievement', 'Task Achievement'],
@@ -272,6 +276,13 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
   })
   const [overall, setOverall] = useState(submission.overallBand ?? 6)
   const [feedback, setFeedback] = useState(submission.feedback ?? '')
+  const [criterionNotes, setCriterionNotes] = useState<CriterionFeedback>({
+    taskAchievement: submission.criterionFeedback?.taskAchievement ?? '',
+    coherenceCohesion: submission.criterionFeedback?.coherenceCohesion ?? '',
+    lexicalResource: submission.criterionFeedback?.lexicalResource ?? '',
+    grammaticalRange: submission.criterionFeedback?.grammaticalRange ?? '',
+  })
+  const [annotations, setAnnotations] = useState<WritingAnnotation[]>(submission.annotations ?? [])
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
 
@@ -284,7 +295,9 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
     try {
       const response = await adminFetch(`/api/admin/marking/writing/${submission.id}`, {
         method: 'PUT',
-        body: JSON.stringify(mode === 'Criteria' ? { mode, ...bands, feedback } : { mode, overallBand: overall, feedback }),
+        body: JSON.stringify(mode === 'Criteria'
+          ? { mode, ...bands, feedback, criterionFeedback: criterionNotes }
+          : { mode, overallBand: overall, feedback }),
       })
       const body = await response.json() as { submission?: WritingSubmissionDetails; errors?: string[] }
       if (!response.ok) { setErrors(body.errors ?? [`Could not save (${response.status}).`]); return }
@@ -324,9 +337,13 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
             <p className="admin-hint">{submission.wordCount} words · submitted {new Date(submission.submittedAtUtc).toLocaleString('en-US')}</p>
           </header>
           {prompt && <blockquote className="marking-prompt">{prompt}</blockquote>}
-          <article className="marking-text">
-            {submission.essayText.split('\n').map((line, index) => <p key={index}>{line || ' '}</p>)}
-          </article>
+          <EssayAnnotator
+            submissionId={submission.id}
+            essayText={submission.essayText}
+            annotations={annotations}
+            onChange={setAnnotations}
+            onUnauthorized={onUnauthorized}
+          />
         </section>
 
         <aside className="marking-panel">
@@ -338,11 +355,23 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
           {mode === 'Criteria' ? (
             <>
               {criteria.map(([key, label]) => (
-                <div className="admin-field" key={key}>
+                <div className="admin-field marking-criterion" key={key}>
                   <label htmlFor={`band-${key}`}>{label}</label>
                   <select id={`band-${key}`} value={bands[key]} onChange={(event) => setBands((current) => ({ ...current, [key]: Number(event.target.value) }))}>
                     {bandOptions.map((band) => <option key={band} value={band}>{band.toFixed(1)}</option>)}
                   </select>
+                  {describeBand(key, bands[key]) && (
+                    <p className="marking-descriptor">{describeBand(key, bands[key])}</p>
+                  )}
+                  <label className="marking-criterion-note-label" htmlFor={`note-${key}`}>
+                    Comment on {label.toLowerCase()} <span>(optional)</span>
+                  </label>
+                  <textarea
+                    id={`note-${key}`}
+                    rows={2}
+                    value={criterionNotes[key] ?? ''}
+                    onChange={(event) => setCriterionNotes((current) => ({ ...current, [key]: event.target.value }))}
+                  />
                 </div>
               ))}
               <p className="marking-derived">Overall band <strong>{derived.toFixed(1)}</strong> <span>average {average.toFixed(2)}, rounded to the nearest half band</span></p>
@@ -357,7 +386,7 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
           )}
 
           <div className="admin-field">
-            <label htmlFor="marking-feedback">Feedback for the candidate</label>
+            <label htmlFor="marking-feedback">Overall feedback for the candidate</label>
             <textarea id="marking-feedback" rows={7} value={feedback} onChange={(event) => setFeedback(event.target.value)} maxLength={4000} placeholder="What went well, and what to work on next." />
           </div>
 

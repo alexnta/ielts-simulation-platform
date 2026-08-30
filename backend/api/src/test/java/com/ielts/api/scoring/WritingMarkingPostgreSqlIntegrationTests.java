@@ -215,6 +215,127 @@ class WritingMarkingPostgreSqlIntegrationTests {
         assertThat(attempt.get("examCode").stringValue()).isNotBlank();
     }
 
+    @Test
+    @DisplayName("keeps a comment against each criterion, and drops them when the mark becomes one band")
+    void keepsFeedbackAgainstEachCriterion() {
+        UUID attemptId = submittedWritingAttempt("An essay.");
+        JsonNode task = awaitQueue(attemptId).get(0);
+
+        mark(task, Map.of(
+                "mode", "Criteria",
+                "taskAchievement", 6.5, "coherenceCohesion", 6.0,
+                "lexicalResource", 7.0, "grammaticalRange", 6.5,
+                "feedback", "Solid overall.",
+                "criterionFeedback", Map.of(
+                        "taskAchievement", "Both parts answered, the second only briefly.",
+                        "lexicalResource", "Good range; watch collocation.")));
+
+        JsonNode saved = openTask(task);
+        assertThat(saved.get("criterionFeedback").get("taskAchievement").stringValue())
+                .isEqualTo("Both parts answered, the second only briefly.");
+        assertThat(saved.get("criterionFeedback").get("lexicalResource").stringValue())
+                .isEqualTo("Good range; watch collocation.");
+        // Not written is null, not an empty string: the marker said nothing here.
+        assertThat(saved.get("criterionFeedback").get("grammaticalRange").isNull()).isTrue();
+
+        // And a box the form submitted empty is the same as one never sent. The
+        // console posts "" for every untouched box, so without trimming, a
+        // candidate would be shown a blank comment against that criterion.
+        mark(task, Map.of(
+                "mode", "Criteria",
+                "taskAchievement", 6.0, "coherenceCohesion", 6.0,
+                "lexicalResource", 6.0, "grammaticalRange", 6.0,
+                "feedback", "Second pass.",
+                "criterionFeedback", Map.of(
+                        "taskAchievement", "Still thin.",
+                        "coherenceCohesion", "",
+                        "lexicalResource", "   ",
+                        "grammaticalRange", "")));
+
+        JsonNode trimmed = openTask(task).get("criterionFeedback");
+        assertThat(trimmed.get("taskAchievement").stringValue()).isEqualTo("Still thin.");
+        assertThat(trimmed.get("coherenceCohesion").isNull()).isTrue();
+        assertThat(trimmed.get("lexicalResource").isNull()).isTrue();
+        assertThat(trimmed.get("grammaticalRange").isNull()).isTrue();
+
+        // A single overall band has no four-way breakdown for those comments to
+        // describe, so re-marking that way clears them rather than leaving advice
+        // about bands the candidate was not given.
+        mark(task, Map.of("mode", "Overall", "overallBand", 7.0, "feedback", "Reconsidered."));
+        assertThat(openTask(task).get("criterionFeedback").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("keeps a marker's note against a quoted piece of the essay, until it is removed")
+    void keepsNotesAgainstQuotedText() {
+        UUID attemptId = submittedWritingAttempt("The chart shows a steady rise across the period.");
+        JsonNode task = awaitQueue(attemptId).get(0);
+        String taskId = task.get("id").stringValue();
+
+        ResponseEntity<JsonNode> created = rest.exchange(
+                "/api/admin/marking/writing/" + taskId + "/annotations", HttpMethod.POST,
+                new HttpEntity<>(Map.of(
+                        "quote", "a steady rise",
+                        "prefix", "The chart shows ",
+                        "suffix", " across the period.",
+                        "comment", "Good, but say over what period."), adminHeaders()),
+                JsonNode.class);
+
+        assertThat(created.getStatusCode()).isEqualTo(HttpStatus.OK);
+        String annotationId = created.getBody().get("annotation").get("id").stringValue();
+        assertThat(created.getBody().get("annotation").get("createdBy").stringValue())
+                .isEqualTo("MARKER@IELTS.TEST");
+
+        JsonNode notes = openTask(task).get("annotations");
+        assertThat(notes.size()).isEqualTo(1);
+        assertThat(notes.get(0).get("quote").stringValue()).isEqualTo("a steady rise");
+        assertThat(notes.get(0).get("comment").stringValue()).isEqualTo("Good, but say over what period.");
+
+        ResponseEntity<JsonNode> removed = rest.exchange(
+                "/api/admin/marking/writing/" + taskId + "/annotations/" + annotationId,
+                HttpMethod.DELETE, new HttpEntity<>(adminHeaders()), JsonNode.class);
+
+        assertThat(removed.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(openTask(task).get("annotations").size()).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("refuses a note with no quote or no comment")
+    void refusesAnEmptyNote() {
+        UUID attemptId = submittedWritingAttempt("An essay.");
+        String taskId = awaitQueue(attemptId).get(0).get("id").stringValue();
+
+        for (Map<String, String> body : List.of(
+                Map.of("quote", "", "comment", "something"),
+                Map.of("quote", "An essay.", "comment", "   "))) {
+            ResponseEntity<JsonNode> response = rest.exchange(
+                    "/api/admin/marking/writing/" + taskId + "/annotations", HttpMethod.POST,
+                    new HttpEntity<>(body, adminHeaders()), JsonNode.class);
+            assertThat(response.getStatusCode()).as("body %s", body).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    @Test
+    @DisplayName("lets staff read the report for a sitting they are marking")
+    void staffMayReadTheReportBehindAnEssay() {
+        UUID attemptId = submittedWritingAttempt("An essay.");
+        awaitQueue(attemptId);
+
+        // Nobody signed in for this sitting, so it is readable without a token;
+        // what matters is that a staff token is not turned away.
+        ResponseEntity<JsonNode> asStaff = rest.exchange("/api/reports/attempts/" + attemptId,
+                HttpMethod.GET, new HttpEntity<>(adminHeaders()), JsonNode.class);
+
+        assertThat(asStaff.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(asStaff.getBody().get("attemptId").stringValue()).isEqualTo(attemptId.toString());
+    }
+
+    /** Re-opens one queued task, which is where the saved detail is visible. */
+    private JsonNode openTask(JsonNode task) {
+        return rest.exchange("/api/admin/marking/writing/" + task.get("id").stringValue(),
+                HttpMethod.GET, new HttpEntity<>(adminHeaders()), JsonNode.class).getBody();
+    }
+
     private UUID submittedWritingAttempt(String essay) {
         return submittedWritingAttempt(essay, null);
     }

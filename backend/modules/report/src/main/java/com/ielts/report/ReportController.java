@@ -1,5 +1,6 @@
 package com.ielts.report;
 
+import com.ielts.contracts.AdminPrincipal;
 import com.ielts.contracts.AttemptAccessPolicy;
 import com.ielts.contracts.CandidatePrincipal;
 import com.ielts.report.domain.ReportPdfJob;
@@ -47,11 +48,23 @@ public class ReportController {
         this.attemptAccess = attemptAccess;
     }
 
-    /** Someone else's result reads as absent, not as forbidden. */
+    /**
+     * Someone else's result reads as absent, not as forbidden.
+     *
+     * <p>Staff are the exception, and deliberately so: a marker giving an essay a
+     * band needs to see the Reading and Listening beside it, and until this
+     * existed the console could show them the paper but not the result of the
+     * sitting it belonged to. Marking is editorial work, so the same two roles
+     * that may edit content may read a report.
+     */
     private boolean mayNotSee(UUID attemptId, Authentication authentication) {
-        UUID caller = authentication != null && authentication.getPrincipal() instanceof CandidatePrincipal principal
-                ? principal.candidateId()
-                : null;
+        Object principal = authentication == null ? null : authentication.getPrincipal();
+        if (principal instanceof AdminPrincipal staff
+                && ("Admin".equals(staff.role()) || "Editor".equals(staff.role()))) {
+            return false;
+        }
+
+        UUID caller = principal instanceof CandidatePrincipal candidate ? candidate.candidateId() : null;
         return !attemptAccess.mayAccess(attemptId, caller);
     }
 

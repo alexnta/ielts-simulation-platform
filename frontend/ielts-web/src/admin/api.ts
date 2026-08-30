@@ -150,6 +150,25 @@ export type WritingQueueAttempt = {
   tasks: WritingQueueTask[]
 }
 
+/** A marker's note against a quoted piece of an essay. */
+export type WritingAnnotation = {
+  id: string
+  quote: string
+  prefix: string
+  suffix: string
+  comment: string
+  createdBy: string
+  createdAt: string
+}
+
+/** One optional comment per criterion. Null when the marker wrote none at all. */
+export type CriterionFeedback = {
+  taskAchievement: string | null
+  coherenceCohesion: string | null
+  lexicalResource: string | null
+  grammaticalRange: string | null
+}
+
 export type WritingSubmissionDetails = {
   id: string
   attemptId: string
@@ -176,6 +195,8 @@ export type WritingSubmissionDetails = {
   candidateName: string | null
   candidateEmail: string | null
   attemptTasks: WritingQueueTask[]
+  criterionFeedback: CriterionFeedback | null
+  annotations: WritingAnnotation[]
 }
 
 /** Half-band steps from 0 to 9, the only values IELTS reports. */

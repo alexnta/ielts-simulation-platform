@@ -65,6 +65,34 @@ public final class ScoringContracts {
             List<GradedQuestionOutcomeV1> questions) {
     }
 
+    /**
+     * A marker's note against a quoted piece of the essay, as the candidate sees
+     * it. Deliberately less than the console holds: no id, and no anchor context,
+     * because nothing downstream re-locates the quote in the text.
+     */
+    public record WritingAnnotationV1(String quote, String comment) {
+    }
+
+    /**
+     * Comments the marker wrote against individual criteria. Null when they wrote
+     * none, and always null for a mark given as a single overall band, which has
+     * no four-way breakdown for them to describe.
+     */
+    public record WritingCriterionFeedbackV1(
+            String taskAchievement,
+            String coherenceCohesion,
+            String lexicalResource,
+            String grammaticalRange) {
+    }
+
+    /**
+     * <p>{@code criterionFeedback} and {@code annotations} were added after the
+     * first marks were published. They stay inside V1 rather than forcing a V2
+     * because both are additive and optional: a payload written before they
+     * existed reads back with them null, and a consumer that ignores them behaves
+     * exactly as it did. Feedback the candidate cannot read is not feedback, and
+     * a version bump would have meant no existing report ever showed it.
+     */
     public record WritingTaskMarkV1(
             UUID questionId,
             int taskNumber,
@@ -76,7 +104,9 @@ public final class ScoringContracts {
             BigDecimal grammaticalRange,
             BigDecimal overallBand,
             String feedback,
-            OffsetDateTime markedAtUtc) {
+            OffsetDateTime markedAtUtc,
+            WritingCriterionFeedbackV1 criterionFeedback,
+            List<WritingAnnotationV1> annotations) {
     }
 
     /**

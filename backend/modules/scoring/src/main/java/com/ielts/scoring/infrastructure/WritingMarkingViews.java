@@ -81,7 +81,47 @@ public final class WritingMarkingViews {
             UUID candidateId,
             String candidateName,
             String candidateEmail,
-            List<WritingQueueTask> attemptTasks) {
+            List<WritingQueueTask> attemptTasks,
+            CriterionFeedback criterionFeedback,
+            List<WritingAnnotationView> annotations) {
+    }
+
+    /**
+     * A marker's note against a quoted piece of the essay. The quote and its
+     * surroundings are the anchor; there is no character offset, because one
+     * would only be meaningful against a single exact rendering.
+     */
+    public record WritingAnnotationView(
+            UUID id,
+            String quote,
+            String prefix,
+            String suffix,
+            String comment,
+            String createdBy,
+            OffsetDateTime createdAt) {
+    }
+
+    public record WritingAnnotationCommand(String quote, String prefix, String suffix, String comment) {
+    }
+
+    /**
+     * One comment per criterion. All four are optional: a marker who has nothing
+     * to say about grammar should not be made to write something.
+     */
+    public record CriterionFeedback(
+            String taskAchievement,
+            String coherenceCohesion,
+            String lexicalResource,
+            String grammaticalRange) {
+
+        public boolean isEmpty() {
+            return isBlank(taskAchievement) && isBlank(coherenceCohesion)
+                    && isBlank(lexicalResource) && isBlank(grammaticalRange);
+        }
+
+        private static boolean isBlank(String value) {
+            return value == null || value.isBlank();
+        }
     }
 
     /** Either four criteria bands, or one overall band. The caller picks the mode. */
@@ -92,7 +132,8 @@ public final class WritingMarkingViews {
             BigDecimal lexicalResource,
             BigDecimal grammaticalRange,
             BigDecimal overallBand,
-            String feedback) {
+            String feedback,
+            CriterionFeedback criterionFeedback) {
     }
 
     public record WritingMarkResult(String outcome, WritingSubmissionDetails submission, List<String> errors) {

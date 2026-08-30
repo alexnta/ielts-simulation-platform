@@ -4,6 +4,8 @@ import com.ielts.contracts.AdminPrincipal;
 import com.ielts.scoring.infrastructure.WritingMarkingService;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationCommand;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationView;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueAttempt;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingSubmissionDetails;
 import java.util.List;
@@ -13,8 +15,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -38,6 +42,9 @@ public class ScoringController {
     }
 
     public record OutcomeErrorsResponse(String outcome, List<String> errors) {
+    }
+
+    public record AnnotationResponse(WritingAnnotationView annotation) {
     }
 
     private final WritingMarkingService marking;
@@ -84,6 +91,33 @@ public class ScoringController {
             default -> ResponseEntity.badRequest()
                     .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
         };
+    }
+
+    /** Adds one note against a quoted piece of an essay. */
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PostMapping("/api/admin/marking/writing/{id}/annotations")
+    public ResponseEntity<?> annotate(@PathVariable UUID id, @RequestBody WritingAnnotationCommand command) {
+        if (command == null || isBlank(command.quote()) || isBlank(command.comment())) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("An annotation needs both a quote from the essay and a comment."));
+        }
+
+        return marking.annotate(id, command, currentMarker())
+                .<ResponseEntity<?>>map(saved -> ResponseEntity.ok(new AnnotationResponse(saved)))
+                .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                        .body(new ErrorResponse("Writing submission not found.")));
+    }
+
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @DeleteMapping("/api/admin/marking/writing/{id}/annotations/{annotationId}")
+    public ResponseEntity<?> removeAnnotation(@PathVariable UUID id, @PathVariable UUID annotationId) {
+        return marking.removeAnnotation(id, annotationId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Annotation not found."));
+    }
+
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
     /**
