@@ -89,8 +89,41 @@ public class WritingMarkingService {
      * of a marking queue and wrong at the size of a report; if this ever needs
      * paging, the identity has to be denormalised onto the submission first.
      */
+    /**
+     * Which candidate wrote this submission, for a caller deciding whether it may
+     * be opened or marked at all. Empty when the submission is unknown or the
+     * paper was sat by a walk-in.
+     */
+    @Transactional(readOnly = true)
+    public Optional<UUID> candidateIdOf(UUID submissionId) {
+        return writingSubmissions.findById(submissionId)
+                .map(submission -> attemptCandidates
+                        .candidateIdsByAttempt(List.of(submission.getAttemptId()))
+                        .get(submission.getAttemptId()));
+    }
+
     @Transactional(readOnly = true)
     public List<WritingQueueAttempt> getQueue(String status, UUID examId, String search) {
+        return getQueue(status, examId, search, null);
+    }
+
+    /**
+     * The queue, optionally narrowed to a set of students.
+     *
+     * <p>{@code visibleCandidates} null means no narrowing — an administrator or
+     * an editor marks for the whole deployment. A non-null set narrows to it,
+     * and an <em>empty</em> set narrows to nothing: a teacher with no students
+     * has an empty queue, which is the answer, not a reason to fall back to
+     * showing them everyone's.
+     *
+     * <p>The filter is applied after the rows are projected, for the same reason
+     * the name search is: the candidate on a submission is resolved through a
+     * contract rather than joined to, so there is nothing to narrow in the query
+     * itself. That is right at a class's size and would not be at report size.
+     */
+    @Transactional(readOnly = true)
+    public List<WritingQueueAttempt> getQueue(
+            String status, UUID examId, String search, Set<UUID> visibleCandidates) {
         WritingMarkingStatus parsed = WritingMarkingStatus.parseOrNull(status);
         List<WritingSubmission> matched = parsed == null
                 ? writingSubmissions.findAllByOrderByStatusAscSubmittedAtUtcAsc()
@@ -118,6 +151,12 @@ public class WritingMarkingService {
                 continue;
             }
             if (needle != null && !matches(attempt, needle)) {
+                continue;
+            }
+            // A walk-in sitting has no candidate, so it is in nobody's class and
+            // a teacher never sees it.
+            if (visibleCandidates != null
+                    && (attempt.candidateId() == null || !visibleCandidates.contains(attempt.candidateId()))) {
                 continue;
             }
             queue.add(attempt);

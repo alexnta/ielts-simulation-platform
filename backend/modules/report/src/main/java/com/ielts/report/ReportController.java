@@ -1,14 +1,18 @@
 package com.ielts.report;
 
+import com.ielts.contracts.AdminPolicies;
 import com.ielts.contracts.AdminPrincipal;
 import com.ielts.contracts.AttemptAccessPolicy;
+import com.ielts.contracts.AttemptCandidateDirectory;
 import com.ielts.contracts.CandidatePrincipal;
+import com.ielts.contracts.ClassroomMembership;
 import com.ielts.report.domain.ReportPdfJob;
 import com.ielts.report.domain.ReportPdfJobStatus;
 import com.ielts.report.infrastructure.ReportService;
 import com.ielts.report.infrastructure.ReportViews.AttemptReportResponse;
 import com.ielts.report.infrastructure.ReportViews.PdfJobView;
 import java.net.URI;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpHeaders;
@@ -42,10 +46,18 @@ public class ReportController {
 
     private final ReportService reports;
     private final AttemptAccessPolicy attemptAccess;
+    private final AttemptCandidateDirectory attemptCandidates;
+    private final ClassroomMembership classrooms;
 
-    public ReportController(ReportService reports, AttemptAccessPolicy attemptAccess) {
+    public ReportController(
+            ReportService reports,
+            AttemptAccessPolicy attemptAccess,
+            AttemptCandidateDirectory attemptCandidates,
+            ClassroomMembership classrooms) {
         this.reports = reports;
         this.attemptAccess = attemptAccess;
+        this.attemptCandidates = attemptCandidates;
+        this.classrooms = classrooms;
     }
 
     /**
@@ -56,12 +68,30 @@ public class ReportController {
      * existed the console could show them the paper but not the result of the
      * sitting it belonged to. Marking is editorial work, so the same two roles
      * that may edit content may read a report.
+     *
+     * <p>A teacher is a narrower exception and not the same one. Admin and Editor
+     * are roles the whole deployment trusts; a teacher is trusted with their own
+     * students, so the question asked for them is relational — is the person who
+     * sat this paper in one of my classes — and it is Classroom's to answer.
+     * Getting this wrong in the permissive direction hands one teacher every
+     * other teacher's class, which is why a teacher whose class list is empty
+     * sees nothing rather than everything.
      */
     private boolean mayNotSee(UUID attemptId, Authentication authentication) {
         Object principal = authentication == null ? null : authentication.getPrincipal();
-        if (principal instanceof AdminPrincipal staff
-                && ("Admin".equals(staff.role()) || "Editor".equals(staff.role()))) {
-            return false;
+        if (principal instanceof AdminPrincipal staff) {
+            if (AdminPolicies.ADMIN.equals(staff.role()) || AdminPolicies.EDITOR.equals(staff.role())) {
+                return false;
+            }
+            if (AdminPolicies.TEACHER.equals(staff.role())) {
+                UUID student = attemptCandidates
+                        .candidateIdsByAttempt(List.of(attemptId))
+                        .get(attemptId);
+                // A walk-in sitting belongs to nobody, so it is in nobody's class
+                // and no teacher may open it.
+                return student == null || !classrooms.teaches(staff.userId(), student);
+            }
+            return true;
         }
 
         UUID caller = principal instanceof CandidatePrincipal candidate ? candidate.candidateId() : null;

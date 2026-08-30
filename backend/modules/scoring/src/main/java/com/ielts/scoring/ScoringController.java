@@ -1,6 +1,8 @@
 package com.ielts.scoring;
 
+import com.ielts.contracts.AdminPolicies;
 import com.ielts.contracts.AdminPrincipal;
+import com.ielts.contracts.ClassroomMembership;
 import com.ielts.scoring.infrastructure.WritingMarkingService;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
@@ -9,6 +11,7 @@ import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationVie
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueAttempt;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingSubmissionDetails;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -48,9 +51,11 @@ public class ScoringController {
     }
 
     private final WritingMarkingService marking;
+    private final ClassroomMembership classrooms;
 
-    public ScoringController(WritingMarkingService marking) {
+    public ScoringController(WritingMarkingService marking, ClassroomMembership classrooms) {
         this.marking = marking;
+        this.classrooms = classrooms;
     }
 
     @GetMapping("/api/scoring/status")
@@ -63,26 +68,35 @@ public class ScoringController {
      * {@code examId} narrows to one exam, and {@code q} searches the candidate
      * and exam names the queue is labelled with.
      */
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
     @GetMapping("/api/admin/marking/writing")
     public ResponseEntity<QueueResponse> queue(
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "examId", required = false) UUID examId,
             @RequestParam(name = "q", required = false) String q) {
-        return ResponseEntity.ok(new QueueResponse(marking.getQueue(status, examId, q)));
+        // Null for staff who mark for the whole deployment; the teacher's own
+        // students otherwise, and an empty set if they have none.
+        return ResponseEntity.ok(new QueueResponse(marking.getQueue(status, examId, q, visibleStudents())));
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
     @GetMapping("/api/admin/marking/writing/{id}")
     public ResponseEntity<WritingSubmissionDetails> get(@PathVariable UUID id) {
+        if (mayNotMark(id)) {
+            return ResponseEntity.notFound().build();
+        }
         return marking.get(id)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
     @PutMapping("/api/admin/marking/writing/{id}")
     public ResponseEntity<?> mark(@PathVariable UUID id, @RequestBody WritingMarkCommand command) {
+        if (mayNotMark(id)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse("No essay is waiting under that id."));
+        }
         WritingMarkResult result = marking.mark(id, command, currentMarker());
         return switch (result.outcome()) {
             case "Marked" -> ResponseEntity.ok(result);
@@ -94,9 +108,13 @@ public class ScoringController {
     }
 
     /** Adds one note against a quoted piece of an essay. */
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
     @PostMapping("/api/admin/marking/writing/{id}/annotations")
     public ResponseEntity<?> annotate(@PathVariable UUID id, @RequestBody WritingAnnotationCommand command) {
+        if (mayNotMark(id)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ErrorResponse("No essay is waiting under that id."));
+        }
         if (command == null || isBlank(command.quote()) || isBlank(command.comment())) {
             return ResponseEntity.badRequest()
                     .body(new ErrorResponse("An annotation needs both a quote from the essay and a comment."));
@@ -108,12 +126,49 @@ public class ScoringController {
                         .body(new ErrorResponse("Writing submission not found.")));
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
     @DeleteMapping("/api/admin/marking/writing/{id}/annotations/{annotationId}")
     public ResponseEntity<?> removeAnnotation(@PathVariable UUID id, @PathVariable UUID annotationId) {
+        if (mayNotMark(id)) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Annotation not found."));
+        }
         return marking.removeAnnotation(id, annotationId)
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Annotation not found."));
+    }
+
+    /**
+     * Which students the caller may see, or null for staff who mark for the whole
+     * deployment. An empty set is a real answer — a teacher with no class has an
+     * empty queue — and must not be confused with the null that means everything.
+     */
+    private Set<UUID> visibleStudents() {
+        AdminPrincipal staff = currentStaff();
+        return staff != null && AdminPolicies.TEACHER.equals(staff.role())
+                ? classrooms.studentsOf(staff.userId())
+                : null;
+    }
+
+    /**
+     * A teacher may only open, mark and annotate the papers of their own
+     * students. Answering not-found rather than forbidden keeps a submission id
+     * that is wrong indistinguishable from one that belongs to another class.
+     */
+    private boolean mayNotMark(UUID submissionId) {
+        AdminPrincipal staff = currentStaff();
+        if (staff == null || !AdminPolicies.TEACHER.equals(staff.role())) {
+            return false;
+        }
+        return marking.candidateIdOf(submissionId)
+                .map(student -> !classrooms.teaches(staff.userId(), student))
+                .orElse(true);
+    }
+
+    private static AdminPrincipal currentStaff() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null && authentication.getPrincipal() instanceof AdminPrincipal principal
+                ? principal
+                : null;
     }
 
     private static boolean isBlank(String value) {
