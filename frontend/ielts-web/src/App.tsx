@@ -21,6 +21,7 @@ import {
 import type { AnswerValue, Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
 import { answerText, parseJson, readImage } from './examTypes'
 import { getQueuedMutationBatches, queueMutationBatch, removeQueuedMutationBatch, type PendingMutationBatch } from './indexedDbAttemptQueue'
+import { planReplay, restoredStateFrom } from './attemptRecovery'
 import { deleteHighlight, deleteNote, getHighlights, getNotes, putHighlight, putNote, type AttemptNote, type PassageHighlight } from './annotationsDb'
 import { ResizableSplit } from './ResizableSplit'
 
@@ -483,22 +484,25 @@ function CandidateApp() {
 
     try {
       const pending = await getQueuedMutationBatches(loaded.attemptId)
-      const replayable = pending.filter((batch) => batch.clientInstanceId === clientInstanceId && batch.sequence > loaded.lastAcceptedSequence)
-      if (restoreLocalState && replayable.length > 0) {
-        setAnswers((current) => Object.assign({}, current, ...replayable.map((batch) => Object.fromEntries(batch.answerMutations.map((mutation) => [mutation.questionId, mutation.value])))))
-        setReviewFlags((current) => Object.assign({}, current, ...replayable.map((batch) => Object.fromEntries(batch.reviewMutations.map((mutation) => [mutation.questionId, mutation.isFlagged])))))
-        setSequence((current) => Math.max(current, ...replayable.map((batch) => batch.sequence)))
-      }
-      for (const batch of pending) {
-        if (batch.clientInstanceId !== clientInstanceId) continue
-        if (batch.sequence <= loaded.lastAcceptedSequence) {
-          await removeQueuedMutationBatch(batch)
-          continue
-        }
+      const plan = planReplay(pending, clientInstanceId, loaded.lastAcceptedSequence)
 
+      if (restoreLocalState && plan.replay.length > 0) {
+        const restored = restoredStateFrom(plan.replay)
+        setAnswers((current) => ({ ...current, ...restored.answers }))
+        setReviewFlags((current) => ({ ...current, ...restored.reviewFlags }))
+        setSequence((current) => Math.max(current, restored.sequence))
+      }
+
+      // Already accepted, so they would otherwise be re-sent for ever: the
+      // server answers Duplicate and the batch never clears itself.
+      for (const batch of plan.discard) {
+        await removeQueuedMutationBatch(batch)
+      }
+
+      for (const batch of plan.replay) {
         setMessage('Restoring saved changes...')
-        const restored = await transmitMutationBatch(batch)
-        if (!restored) return false
+        const sent = await transmitMutationBatch(batch)
+        if (!sent) return false
       }
       setMessage('All changes saved')
       return true

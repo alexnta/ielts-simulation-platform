@@ -106,8 +106,18 @@ back marked and recorded as Expired rather than pretending it was submitted.
 
 ### Next actions
 
-1. Build the remaining Cambridge 16 Listening tests (audio for Tests 2-4 is already staged in
-   `~/ielts-content/media/cam16`); Test 1 is the worked example to copy.
+1. **Blocked, and not for the reason this note used to give.** Building Cambridge 16 Listening
+   Tests 2-4 needs the question papers, and they are not in the source material. What is there,
+   checked file by file on 2026-08-30:
+   - audio for all four tests, sixteen parts, in `~/ielts-content/media/cam16` — present;
+   - the audioscripts for all four, in `ocr-cam16/cam16-tail.txt` — present;
+   - the Listening answer keys for all four, on pages 122/124/126/128 of the same file — present;
+   - the Listening **question papers**: Test 1 only, in `ocr-cam16/cam16-listening.txt`.
+   There is no Cambridge 16 PDF left on disk to OCR the missing pages from. Tests 2-4 cannot be
+   built without inventing the questions, which would put material in front of candidates that is
+   not the Cambridge paper it claims to be. Either re-OCR the question pages from the book, or
+   build from `ocr-cam20`, which does carry two Listening question papers — though no Listening
+   answer keys, so those would have to come from somewhere too.
 2. Redeploy the production stack so the hardening is actually live, and check afterwards that a
    test left to run out of time comes back marked.
 3. Decide whether to re-grade the papers marked before answer equivalence existed. They are
@@ -116,6 +126,6 @@ back marked and recorded as Expired rather than pretending it was submitted.
    not a cleanup.
 4. Resolve the Cambridge licensing question in `docs/content-attribution.md` before this
    deployment is shown to anyone beyond the class.
-5. Extend the SPA suite past the clock and the inputs: the autosave and IndexedDB replay path is
-   the next most valuable thing to pin, and the least pleasant to verify by hand.
+5. Done 2026-08-30. The autosave and IndexedDB replay path has 21 tests, and the replay decision
+   itself was extracted into `src/attemptRecovery.ts` so it could be tested at all.
 6. REL-003 load testing and REL-007 dashboards remain open from Phase 5.
