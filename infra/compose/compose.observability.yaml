@@ -1,0 +1,82 @@
+# Optional. The API image already carries the OpenTelemetry agent and runs it
+# switched off, because a deployment with nowhere to send telemetry should not
+# pay for producing it. This turns it on and gives it somewhere to go.
+#
+#   docker compose -f infra/compose/compose.yaml \
+#     -f infra/compose/compose.observability.yaml -p ielts-fullstack up -d
+#
+# Grafana is on http://localhost:3000 (admin/admin on first run, change it) and
+# Prometheus on http://localhost:9090. Set GRAFANA_PORT or PROMETHEUS_PORT if
+# something on the box already has them - 3000 in particular is a popular
+# address for a dev server.
+#
+# It costs about a gigabyte of images and a few hundred megabytes of memory, so
+# it is a separate file rather than a service in the main one: a laptop running
+# a class does not need it, and a box that is short of disk should not have it
+# arrive by surprise.
+services:
+  api:
+    environment:
+      # The agent reads these. Without a collector listening it stays off, which
+      # is the default in the image.
+      OTEL_JAVAAGENT_ENABLED: "true"
+      OTEL_SERVICE_NAME: ielts-api
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_METRICS_EXPORTER: otlp
+      OTEL_TRACES_EXPORTER: otlp
+      # Logs stay on stdout where the compose log driver already caps them.
+      OTEL_LOGS_EXPORTER: none
+      # A classroom's traffic is small enough to keep whole; sampling would hide
+      # the one slow request that is worth looking at.
+      OTEL_TRACES_SAMPLER: always_on
+      # The application's own Micrometer meters - the outbox counters, which are
+      # the ones that say whether submitted papers are being graded - are not
+      # bridged to OTel unless this is on. Without it the JVM and HTTP metrics
+      # arrive and the ones written on purpose do not.
+      OTEL_INSTRUMENTATION_MICROMETER_ENABLED: "true"
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.119.0
+    restart: unless-stopped
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otel/config.yaml:ro
+    expose: ["4317", "4318", "8889"]
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # Two weeks: long enough to compare this term's load with last month's,
+      # short enough that the volume does not creep.
+      - --storage.tsdb.retention.time=14d
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    # Overridable, because a box that is already running something on
+    # these ports should not have to edit a tracked file to say so.
+    ports: ["${PROMETHEUS_PORT:-9090}:9090"]
+
+  grafana:
+    image: grafana/grafana:11.5.1
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      # Nothing here is a candidate's data, but it is a map of the deployment.
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    volumes:
+      - ./observability/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["${GRAFANA_PORT:-3000}:3000"]
+    depends_on: [prometheus]
+
+volumes:
+  prometheus-data:
+  grafana-data:

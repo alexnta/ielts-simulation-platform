@@ -3,6 +3,8 @@ package com.ielts.outbox;
 import com.ielts.contracts.IntegrationEventConsumer;
 import com.ielts.contracts.IntegrationEventConsumptionResult;
 import com.ielts.contracts.IntegrationEventEnvelope;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import org.slf4j.Logger;
@@ -23,17 +25,40 @@ class OutboxDispatcher implements Runnable {
     private final OutboxSignal signal;
     private final OutboxDispatcherProperties properties;
 
+    /**
+     * Counted because this is the failure nobody sees. A dispatch that stops
+     * working raises no error a candidate could notice: their paper is
+     * submitted, the result page simply never fills in, and the log line saying
+     * why is one of thousands. The counter is what an alert can watch.
+     */
+    private final Counter dispatched;
+    private final Counter failures;
+    private final Counter deadLettered;
+
     private volatile boolean running = true;
 
     OutboxDispatcher(
             OutboxStore store,
             List<IntegrationEventConsumer> consumers,
             OutboxSignal signal,
-            OutboxDispatcherProperties properties) {
+            OutboxDispatcherProperties properties,
+            MeterRegistry meters) {
         this.store = store;
         this.consumers = consumers;
         this.signal = signal;
         this.properties = properties;
+        this.dispatched = Counter.builder("ielts.outbox.dispatched")
+                .description("Outbox messages handed to every registered consumer successfully.")
+                .tag("store", store.storeKey())
+                .register(meters);
+        this.failures = Counter.builder("ielts.outbox.failures")
+                .description("Outbox dispatch attempts that failed and will be retried.")
+                .tag("store", store.storeKey())
+                .register(meters);
+        this.deadLettered = Counter.builder("ielts.outbox.dead.lettered")
+                .description("Outbox messages that exhausted their attempts and stopped being retried.")
+                .tag("store", store.storeKey())
+                .register(meters);
     }
 
     void stop() {
@@ -107,6 +132,7 @@ class OutboxDispatcher implements Runnable {
             }
 
             store.markProcessed(message.eventId());
+            dispatched.increment();
             log.info("Outbox message {} ({}) dispatched to {} consumer(s).",
                     message.eventId(), message.eventType(), handlers.size());
         } catch (Exception exception) {
@@ -117,6 +143,10 @@ class OutboxDispatcher implements Runnable {
 
     private void fail(PendingOutboxMessage message, String errorMessage) {
         boolean deadLetter = message.attempts() + 1 >= properties.getMaxAttempts();
+        failures.increment();
+        if (deadLetter) {
+            deadLettered.increment();
+        }
         Duration retryDelay = deadLetter ? Duration.ZERO : backoff(message.attempts());
         store.markFailed(message.eventId(), truncate(errorMessage), retryDelay, deadLetter);
         if (deadLetter) {

@@ -1,6 +1,7 @@
 package com.ielts.outbox;
 
 import com.ielts.contracts.IntegrationEventConsumer;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import org.springframework.context.SmartLifecycle;
@@ -17,6 +18,7 @@ public class OutboxDispatcherLauncher implements SmartLifecycle {
     private final List<IntegrationEventConsumer> consumers;
     private final OutboxSignal signal;
     private final OutboxDispatcherProperties properties;
+    private final MeterRegistry meters;
 
     private final List<OutboxDispatcher> dispatchers = new ArrayList<>();
     private final List<Thread> threads = new ArrayList<>();
@@ -26,11 +28,13 @@ public class OutboxDispatcherLauncher implements SmartLifecycle {
             List<OutboxStore> stores,
             List<IntegrationEventConsumer> consumers,
             OutboxSignal signal,
-            OutboxDispatcherProperties properties) {
+            OutboxDispatcherProperties properties,
+            MeterRegistry meters) {
         this.stores = stores;
         this.consumers = consumers;
         this.signal = signal;
         this.properties = properties;
+        this.meters = meters;
     }
 
     @Override
@@ -40,7 +44,7 @@ public class OutboxDispatcherLauncher implements SmartLifecycle {
         }
 
         for (OutboxStore store : stores) {
-            OutboxDispatcher dispatcher = new OutboxDispatcher(store, consumers, signal, properties);
+            OutboxDispatcher dispatcher = new OutboxDispatcher(store, consumers, signal, properties, meters);
             Thread thread = new Thread(dispatcher, "outbox-" + store.storeKey());
             thread.setDaemon(true);
             dispatchers.add(dispatcher);

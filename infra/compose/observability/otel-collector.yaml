@@ -1,0 +1,49 @@
+# The API image already carries the OpenTelemetry agent; it is switched off
+# unless something is listening. This is that something.
+#
+# It does two jobs and no more: take OTLP from the agent, and hand metrics to
+# Prometheus in the format Prometheus scrapes. Traces go to the log by default
+# because a classroom deployment has nowhere to put them and a trace backend is
+# another service to run; point `otlp/traces` at one if that changes.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Without a cap a burst of spans is memory the collector takes from whatever
+  # else is on the box - which, in this deployment, is the API being measured.
+  memory_limiter:
+    check_interval: 5s
+    limit_mib: 192
+    spike_limit_mib: 48
+  batch:
+    timeout: 10s
+    send_batch_size: 512
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Without this the JVM and HTTP metrics arrive with no service label and a
+    # second instance would be indistinguishable from the first.
+    resource_to_telemetry_conversion:
+      enabled: true
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    logs:
+      level: info
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [debug]

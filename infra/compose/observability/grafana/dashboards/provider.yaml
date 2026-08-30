@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: ielts
+    folder: IELTS
+    type: file
+    options:
+      path: /etc/grafana/provisioning/dashboards

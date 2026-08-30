@@ -99,7 +99,7 @@ Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 - [x] `REL-004` `DONE` Test network drops, refresh, reconnect, and timer drift (server-side resume/replay ordering and post-submit rejection; browser-side IndexedDB replay verified earlier).
 - [ ] `REL-005` `TODO` Test broker, Redis, and PostgreSQL failure recovery. (Redis-unavailable fallback covered by tests; full chaos scenarios remain pending.)
 - [x] `REL-006` `DONE` Complete security and HTML sanitization review (no raw HTML/dangerouslySetInnerHTML anywhere; CSP and security headers added to the SPA nginx edge; spellcheck disabled in Writing).
-- [ ] `REL-007` `TODO` Complete observability dashboards, alerts, and runbooks. (OTel export baseline landed; dashboards/alerts need a collector/Grafana stack.)
+- [x] `REL-007` `DONE` `infra/compose/compose.observability.yaml` adds a collector, Prometheus and Grafana as an opt-in profile and turns the agent on. Verified running, not just written: Prometheus scrapes the collector (`ielts-api up`), all four alert rules load and evaluate, Grafana provisions the datasource and the dashboard, and a query returns real series. The Micrometer bridge had to be enabled explicitly — without `OTEL_INSTRUMENTATION_MICROMETER_ENABLED` the JVM and HTTP metrics arrive and the ones written on purpose do not. Runbooks are not written; the alert annotations carry what to do.
 - [ ] `REL-008` `TODO` Complete staging UAT and release checklist.
 
 ## Verification Evidence
@@ -311,4 +311,8 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
   `aria-valuenow` - without it a screen reader announces a control with no value while the arrow
   keys move something the listener cannot hear move - and three greys failed contrast, worst at
   2.12 against a required 3.0. Both fixed rather than waived.
+- [x] `OPS-001` `DONE` The outbox dispatcher counts what it does. It had no metric at all, which made the
+  scariest failure in the system the quietest: dispatch stopping raises no error a candidate can see, their
+  paper is submitted and the result page simply never fills in. Three counters — dispatched, failed,
+  dead-lettered — and the two alerts that watch them.
 

@@ -1,0 +1,124 @@
+{
+  "uid": "ielts-overview",
+  "title": "IELTS platform",
+  "tags": ["ielts"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Autosave, 95th percentile",
+      "description": "NFR-PERF-001 promises an answer batch back inside 500 ms. This is the promise, drawn. The threshold line is the requirement, not a warning level someone picked.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "red", "value": 0.5 }
+            ]
+          },
+          "custom": { "thresholdsStyle": { "mode": "line" } }
+        }
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route=~\".*answers/batch.*\"}[5m])))",
+          "legendFormat": "p95"
+        },
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(http_server_request_duration_seconds_bucket{http_route=~\".*answers/batch.*\"}[5m])))",
+          "legendFormat": "median"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Requests per second, by route",
+      "description": "The top ten routes. During a sitting this should be almost entirely answer batches.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "expr": "topk(10, sum by (http_route) (rate(http_server_request_duration_seconds_count[5m])))",
+          "legendFormat": "{{http_route}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Grading pipeline",
+      "description": "A submitted paper becomes a result through the outbox. If dispatch stops, nothing errors anywhere a candidate can see - their result page simply never fills in - which is why it is drawn rather than left to the log.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "expr": "sum by (store) (rate(ielts_outbox_dispatched_total[5m]))",
+          "legendFormat": "dispatched {{store}}"
+        },
+        {
+          "expr": "sum by (store) (rate(ielts_outbox_failures_total[5m]))",
+          "legendFormat": "failed {{store}}"
+        },
+        {
+          "expr": "sum by (store) (increase(ielts_outbox_dead_lettered_total[1h]))",
+          "legendFormat": "dead-lettered {{store}} (1h)"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Responses that were not 2xx",
+      "description": "429 is the rate limiter working and is expected in bursts; 5xx is not.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "expr": "sum by (http_response_status_code) (rate(http_server_request_duration_seconds_count{http_response_status_code!~\"2..\"}[5m]))",
+          "legendFormat": "{{http_response_status_code}}"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "JVM heap",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 16 },
+      "fieldConfig": { "defaults": { "unit": "bytes" } },
+      "targets": [
+        {
+          "expr": "sum(jvm_memory_used_bytes{jvm_memory_type=\"heap\"})",
+          "legendFormat": "used"
+        },
+        {
+          "expr": "sum(jvm_memory_limit_bytes{jvm_memory_type=\"heap\"})",
+          "legendFormat": "limit"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Database connections",
+      "description": "Autosave writes through Redis, so a pool that saturates during a sitting means the write-behind flush is falling behind rather than that candidates are typing faster.",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 16 },
+      "targets": [
+        {
+          "expr": "sum by (state) (db_client_connections_usage)",
+          "legendFormat": "{{state}}"
+        },
+        {
+          "expr": "max(db_client_connections_max)",
+          "legendFormat": "max"
+        }
+      ]
+    }
+  ]
+}

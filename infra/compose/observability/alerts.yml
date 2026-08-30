@@ -1,0 +1,56 @@
+# Three alerts, and the restraint is the point: an alert nobody acts on is an
+# alert everybody learns to ignore, and this deployment has one operator.
+groups:
+  - name: ielts
+    rules:
+      - alert: ApiDown
+        expr: up{job="ielts-api"} == 0
+        for: 2m
+        labels: { severity: page }
+        annotations:
+          summary: The API has stopped reporting
+          description: >-
+            No metrics have reached the collector for two minutes. Candidates
+            sitting a paper keep their answers in the browser and replay them on
+            reconnect, so this is urgent rather than immediately destructive.
+
+      - alert: AutosaveSlow
+        # NFR-PERF-001 as an alert rather than only as a load-test threshold.
+        expr: >-
+          histogram_quantile(0.95, sum by (le) (rate(
+            http_server_request_duration_seconds_bucket{http_route=~".*answers/batch.*"}[5m]))) > 0.5
+        for: 10m
+        labels: { severity: warn }
+        annotations:
+          summary: Answer batches are taking over 500 ms at the 95th percentile
+          description: >-
+            The requirement is 500 ms. Ten minutes of breach during a sitting is
+            candidates watching a spinner while their time runs down.
+
+      - alert: GradingBacklog
+        # The outbox is what makes a submitted paper turn into a result. If it
+        # stops, nothing errors - papers simply never come back marked.
+        # Verified against a running collector: the counter the dispatcher
+        # registers is ielts.outbox.failures, which Prometheus sees as
+        # ielts_outbox_failures_total.
+        expr: increase(ielts_outbox_failures_total[15m]) > 0
+        for: 15m
+        labels: { severity: warn }
+        annotations:
+          summary: The outbox dispatcher is failing
+          description: >-
+            Submitted papers are not being graded. Nothing surfaces this to a
+            candidate: their result page simply never fills in.
+
+      - alert: GradingGaveUp
+        # A dead-lettered message is not retried again. This is the one that has
+        # already cost somebody their result.
+        expr: increase(ielts_outbox_dead_lettered_total[1h]) > 0
+        for: 0m
+        labels: { severity: page }
+        annotations:
+          summary: The outbox has given up on a message
+          description: >-
+            A message exhausted its attempts and will not be retried. Whatever it
+            carried - a paper to be graded, a band to be recorded - has not
+            happened and will not happen without intervention.

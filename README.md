@@ -344,6 +344,35 @@ through three batch contracts in `buildingblocks/contracts`. The filters are the
 after the names are resolved, which is right for a marking queue and would not be at report
 size — paging needs the identity denormalised onto the submission first.
 
+## Watching it run
+
+The API image carries the OpenTelemetry agent and runs it switched off, because
+a deployment with nowhere to send telemetry should not pay for producing it.
+There is now somewhere to send it:
+
+```bash
+docker compose -f infra/compose/compose.yaml \
+  -f infra/compose/compose.observability.yaml -p ielts-fullstack up -d
+```
+
+That adds three services — an OpenTelemetry collector, Prometheus and Grafana —
+and turns the agent on. Grafana is on http://localhost:3000 (`admin`/`admin` on
+first run; `GRAFANA_PORT` and `PROMETHEUS_PORT` move them if something already
+has those ports). One dashboard is provisioned: autosave latency against the
+500 ms NFR-PERF-001 promises, request rate by route, responses that were not
+2xx, the grading pipeline, heap, and the database pool.
+
+Four alert rules ship with it. Three are the obvious ones — the API stopped
+reporting, autosave went over 500 ms for ten minutes, the outbox started
+failing. The fourth is the one worth explaining: **the outbox gave up on a
+message.** A dead-lettered event is not retried again, and nothing surfaces
+that to a candidate — their paper is submitted, and their result page simply
+never fills in.
+
+It is a separate compose file rather than a service in the main one because it
+costs about a gigabyte of images and a few hundred megabytes of memory. A laptop
+running one class does not need it.
+
 ## Deploying it somewhere real
 
 `infra/compose/compose.prod.yaml` runs the same images behind Caddy, which obtains
