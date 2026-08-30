@@ -120,7 +120,11 @@ back marked and recorded as Expired rather than pretending it was submitted.
      matching halves — is unrecoverable from what is on disk;
    - the Listening **question papers**: Test 1 only, in `ocr-cam16/cam16-listening.txt`.
    Pages 8-32 and 98-143 were OCR'd; **pages 33-97 never were**, and that is exactly where Tests
-   2, 3 and 4 live. There is no Cambridge 16 PDF left on disk to take them from. Tests 2-4 cannot be
+   2, 3 and 4 live. Searched for the source on 2026-08-30 and it is not on this machine: every
+   PDF, EPUB and DJVU on the filesystem was listed and none is Cambridge 16, and the one archive
+   that might have held it, `~/IeltsSimulationProject.7z`, is truncated and unreadable
+   ("Unexpected end of archive") as well as being project source rather than the book. Do not
+   search again; the material has to come from outside. Tests 2-4 cannot be
    built without inventing the questions, which would put material in front of candidates that is
    not the Cambridge paper it claims to be. Either re-OCR the question pages from the book, or
    build from `ocr-cam20`, which does carry two Listening question papers — though no Listening
