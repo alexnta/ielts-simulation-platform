@@ -12,6 +12,25 @@ The three unpublished Academic Reading drafts configured through `Catalog:DraftI
 The imported material remains unpublished until editorial review confirms content quality, answer accuracy, attribution presentation, and candidate renderer coverage. Several source table-completion gaps have no supplied answer key; those records are intentionally retained only for review and block publication validation.
 
 
+## Listening from the IELTS AI Dataset
+
+`AI-LISTENING-B8-001` ("Academic Listening Practice Test 2") is built from the Listening set in
+the same [IELTS AI-Generated Dataset](https://github.com/LuchoBazz/ielts-ai-dataset), CC BY 4.0,
+that the Reading drafts came from.
+
+- Source: `datasets/practice_drills/listening/ielts_listening_band_8.0_test_001` — a manifest of
+  four sections with transcripts, question groups and answer keys, plus four MP3 recordings.
+- Modification: `~/ielts-content/exams/build_listening_dataset.py` restructures the manifest into
+  the platform's source format. Two translations are involved and both are renames rather than
+  changes of meaning: the dataset's `sentence-completion` is what this platform calls
+  `short-answer`, and multiple-choice options arrive as "A. Some text" strings and become
+  `{id, text}` pairs. The audio was uploaded through `POST /api/admin/media`.
+- Status: **cleared for use.** CC BY 4.0 permits use, sharing and adaptation with attribution,
+  which this section is. AI-generated practice content, not an official IELTS examination, and
+  not endorsed by IELTS, Cambridge, British Council, IDP or the source author.
+- The dataset's other Listening set, `synthetic_official_mocks/.../ielts_listening_test_001`, has
+  a full question paper but only one of its four recordings, so it is not built.
+
 ## Cambridge IELTS Practice Material (local deployment only)
 
 The Reading tests `CAM-READING-TEST-01..03` and the Listening test `CAM16-LISTENING-TEST-01`
