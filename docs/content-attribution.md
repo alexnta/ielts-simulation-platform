@@ -47,8 +47,49 @@ are transcribed from published Cambridge IELTS practice books supplied by the op
   IELTS books remain copyrighted and the publisher does not licence redistribution, so this
   stands on personal use rather than on a licence. Opening the deployment beyond that — a public
   site, other institutions, anything paid — is a different question and would need one.
+- Since 2026-08-31 that private deployment is a concrete thing rather than an intention: the
+  stack runs on a Tailscale tailnet with no port published to the internet, reachable only by
+  devices signed in to it (`docs/runbooks/deploy-tailscale.md`). The perimeter is doing real
+  work rather than sitting behind another safeguard — `/api/catalog/**` is unauthenticated by
+  design and `/media/` is served statically, so on any public URL the passages, the question
+  text and the recordings would be readable by anyone who found the address.
 - Answer keys remain server-only in `AnswerKeyJson` and never reach a candidate response.
 
+
+## Academic Reading Tests 4-8
+
+`CAM-READING-TEST-04` through `CAM-READING-TEST-08`, built by
+`~/ielts-content/exams/build_test4.py` .. `build_test8.py`.
+
+- Source: the collected Reading PDFs under `~/ielts-content/Đề thi IELTS Reading/`
+  ("Sưu tầm 1" .. "Sưu tầm 9"), supplied by the operator as gathered files rather than as
+  identified books. The passages are recognisably from published IELTS practice material -
+  among them the Madagascar insectivorous-bat study, polar bear adipose tissue, English
+  chalk hill figures, Roman shipbuilding and Roman tunnel construction.
+- **Provenance is weaker here than for tests 1-3, and that is the point of writing it down.**
+  Tests 1-3 came from books the operator holds and can name. These came from collected PDFs
+  whose edition and publisher are not recorded anywhere on disk, so the specific source
+  cannot be cited even though the material is plainly copyrighted by someone.
+- Status: **personal, non-commercial use on a private deployment**, on the same footing as
+  the Cambridge material above and for the same reason - it stands on personal use, not on a
+  licence. If provenance is ever established, record it here; until then this section is the
+  honest answer, which is that the platform is serving material it cannot fully attribute.
+- Answer keys are server-only in `AnswerKeyJson` and never reach a candidate response.
+
+## Writing Task 2 Practice 1-4
+
+`CAM-WRITING-T2-01` through `-04`, built by `~/ielts-content/exams/build_writing.py`.
+
+- Source: Task 2 prompts from published IELTS practice material supplied by the operator -
+  the history of one's home, the value of long school holidays, flying less, and global
+  fashion trends - each with the standard "at least 250 words" rubric.
+- **Task 1 is deliberately absent**, and these are therefore 40-minute single-task papers
+  rather than the full 60-minute Writing section. Every available Task 1 prompt refers to a
+  chart, plan or diagram, and none of those figures are on disk; a Task 1 without its figure
+  asks a candidate to describe something they cannot see. Supplying the images is all that is
+  needed to complete them - no code changes.
+- Status: same footing as the Cambridge material above. A prompt is a sentence or two rather
+  than a passage, but it is still somebody's exam paper.
 
 ## A Full Sitting
 
@@ -84,3 +125,12 @@ published IELTS practice material supplied by the operator, via `ocr-cam20`.
   "a museum"). They are left as transcribed rather than silently rewritten; correct them in the
   console's **Edit content** screen, which is what it is for.
 - Set 1 is not built: its OCR does not carry all three parts.
+
+## What is *not* here
+
+`ZZ-DEMO-001` is the four-question demo written for this repository and owned by it. The
+three unpublished Academic Reading drafts and `AI-LISTENING-B8-001` are CC BY 4.0 and cleared,
+as recorded above. Everything else published in the catalogue is covered by a section on this
+page; if an exam appears that is not, that is a gap to close before anyone sits it.
+
+Checked against the live catalogue on 2026-08-31: 19 exams, 18 published, all accounted for.

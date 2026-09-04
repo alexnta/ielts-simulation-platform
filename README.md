@@ -389,6 +389,37 @@ running one class does not need it.
 
 ## Deploying it somewhere real
 
+There are two production stacks, and which one is right is not a technical question.
+
+### On a tailnet, with nothing published (what runs today)
+
+`infra/compose/compose.tailscale.yaml` publishes exactly one port — `127.0.0.1:8095` —
+and no certificate is obtained, because there is no public name to obtain one for.
+`tailscale serve` on the host terminates TLS with a tailnet certificate and forwards
+to that port, so the site is reachable only from devices signed in to the tailnet.
+
+```bash
+docker compose -f infra/compose/compose.tailscale.yaml \
+  --env-file infra/compose/.env.prod -p ielts up -d --build
+sudo tailscale serve --bg 8095
+```
+
+This is the deployment that exists, and the perimeter is load-bearing rather than
+belt-and-braces. `SecurityConfig` leaves every path `permitAll()` and lets each
+endpoint declare its own rule; `CatalogController` declares none, by design, because
+a candidate has to be able to read an exam without an account. So on a public URL,
+`GET /api/catalog/exams` hands the passages and the question text to anyone who asks,
+and `location /media/` serves the recordings as static files with no authentication
+at all. Answer keys are the one thing that stays server-side. That is fine for
+material the deployment is licensed to serve, and it is exactly the problem for the
+Cambridge material in `docs/content-attribution.md`, which stands on personal,
+non-commercial use on a private deployment. The tailnet is what keeps that sentence
+true. Full details in `docs/runbooks/deploy-tailscale.md`.
+
+The trade is the tailnet's user limit — fine for a few people, not for a class.
+
+### On a public domain, behind Caddy
+
 `infra/compose/compose.prod.yaml` runs the same images behind Caddy, which obtains
 and renews the TLS certificate itself:
 
@@ -397,6 +428,19 @@ cp infra/compose/.env.prod.example infra/compose/.env.prod   # then fill it in
 docker compose --env-file infra/compose/.env.prod \
   -f infra/compose/compose.prod.yaml -p ielts up -d --build
 ```
+
+Before using this one, settle the licensing question rather than inheriting it: a
+public site is the case `content-attribution.md` explicitly says the recorded position
+does not cover. Whatever the answer, put an access gate in front of it — the
+application will not supply one.
+
+### Either way
+
+Both stacks start with an **empty** catalogue: `IELTS_CATALOG_SEED_ENABLED` is `false`,
+so nothing is seeded and content is imported or carried over deliberately. Both take
+their secrets from `infra/compose/.env.prod`, which every `${VAR:?}` in them refuses to
+start without. Both run the `backup` service, and neither backs up `IELTS_MEDIA_ROOT` —
+a database restored without its media is a catalogue whose every recording is a 404.
 
 Three things differ from the local stack, and all three are the point:
 
@@ -536,6 +580,13 @@ python3 backend/tests/regression-e2e.py
 
 ## Content licensing
 
-Practice material currently loaded is transcribed from copyrighted Cambridge IELTS books and is
-**not cleared for public distribution**. See `docs/content-attribution.md` before exposing a
-deployment beyond its original classroom.
+Practice material currently loaded is transcribed from copyrighted Cambridge IELTS books and
+from collected Reading PDFs whose edition and publisher are not recorded, and is **not cleared
+for public distribution**. It stands on personal, non-commercial use on a private deployment,
+not on a licence.
+
+That is why the deployment that runs is the tailnet one. The application enforces none of it:
+`/api/catalog/**` is unauthenticated by design and `/media/` is static, so a public URL is
+distribution whatever the intent behind it. Read `docs/content-attribution.md` in full before
+exposing a deployment beyond the tailnet — it is per-exam, and it records which material is
+cleared (the CC BY 4.0 sets) and which is not.

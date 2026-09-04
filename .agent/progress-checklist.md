@@ -338,3 +338,52 @@ The open question underneath it is not technical: whether a Teacher may import a
 at all. Publication is the validation gate and an Admin action today, and a teacher publishing a
 paper that turns out to be `Public` is the mistake the whole feature has to make impossible.
 
+
+## Deployed, on a tailnet (2026-08-31)
+
+- [x] `OPS-002` `DONE` The platform is deployed. `infra/compose/compose.tailscale.yaml` is the
+  prod stack with Caddy removed and one port published — `127.0.0.1:8095` — with
+  `tailscale serve` terminating TLS on the host. A sidecar container was considered and
+  rejected: it needs `/dev/net/tun` and `NET_ADMIN` and its state has to survive a recreate,
+  while the daemon already runs on the host for the machine's own sake.
+- [x] `OPS-003` `DONE` The choice of tailnet over public domain is a licensing decision, not a
+  technical one, and is written down as such in the runbook and the README. `SecurityConfig`
+  leaves every path `permitAll()` and `CatalogController` carries no `@PreAuthorize` — correctly,
+  because a candidate sits a paper without an account — and `location /media/` is static. On a
+  public URL that hands the Cambridge passages, the question text and the recordings to anyone
+  who finds them. The perimeter is the only thing enforcing what `content-attribution.md`
+  records, so the perimeter had to be real before anything was served.
+- [x] `OPS-004` `DONE` Only the `catalog` schema was carried from the dev stack — 19 exams, 23
+  versions, 613 questions. Deliberately not the rest: the dev database holds 40 test candidates,
+  194 smoke-test attempts, and administrator accounts seeded with `local-admin-password`, which
+  `compose.yaml` puts in git. A `pg_dump` of the whole database would have restored all of it and
+  replaced the generated administrator with a public one without saying so.
+  `flyway_schema_history` was diffed on both sides first — 17 migrations, identical — because a
+  schema-only dump does not fit a schema Flyway built to a different version.
+- [x] `OPS-005` `DONE` Three things the deployment turned up rather than the code. The
+  `ADMIN_SEED_EMAIL` in `.env.prod` was still `admin@FILL-ME.example.org` and the stack had
+  seeded an administrator under it, because that variable is in the file's "generated" section
+  and had escaped the FILL-ME audit. `infra/compose/backups/` was untracked and *unignored* —
+  plain SQL holding every exam and every result, one `git add -A` from a commit. And the host
+  runs an unrelated nginx on `0.0.0.0:80`/`:443`, which is not this stack's but is worth knowing
+  about on a machine now hosting something private.
+- [x] `DOC-001` `DONE` `docs/content-attribution.md` was audited against the live catalogue and
+  had been describing about half of it. It named `CAM-READING-TEST-01..03` where the catalogue
+  holds `..08`, and said nothing about `CAM-WRITING-T2-01..04`. Both now have sections, and
+  Reading 4-8 records honestly that its provenance is *weaker* than tests 1-3: those came from
+  books the operator can name, these from collected PDFs whose edition and publisher are written
+  down nowhere. The page ends with a check against the live catalogue so the next gap is visible
+  rather than inferred.
+
+### Not done, and known
+
+- The host is on the tailnet (node `ielts`, verified 2026-09-04), but `tailscale serve` is not
+  configured, so nothing is served off-machine yet. `sudo tailscale serve --bg 8095` is the one
+  remaining step and it needs root.
+- **A test left to run out of time has not been checked on this deployment.** The dev stack
+  proves the behaviour; this one has not been asked. It is the check the previous pass's
+  redeploy note asked for, and it is still open.
+- The tailnet free tier is about three users. A class needs the public-domain stack with an
+  access gate in front of it, which reopens the licensing question rather than inheriting it.
+- Backups are written to the same disk as the volume they protect. That covers a bad migration
+  and does not cover the disk.

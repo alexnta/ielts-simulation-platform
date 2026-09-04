@@ -1,0 +1,173 @@
+# Production stack served over a Tailscale tailnet instead of a public domain.
+#
+# Same images, same secrets and the same backup schedule as compose.prod.yaml.
+# One thing differs, and it is the whole point: nothing is published to the
+# internet. There is no Caddy, no certificate to obtain and no port open on the
+# host's public interface. `tailscale serve` on the host terminates TLS with a
+# tailnet certificate and forwards to the loopback port below, so the site is
+# reachable only by devices signed in to the tailnet.
+#
+# Why that shape rather than a `tailscale` sidecar container: a sidecar needs
+# /dev/net/tun and NET_ADMIN, and its state has to survive a recreate. The
+# daemon already runs on the host for the machine's own sake, so serving from
+# there is one moving part instead of three.
+#
+# This exists because the Cambridge material in the catalogue stands on personal
+# non-commercial use on a private deployment - see docs/content-attribution.md.
+# The API leaves /api/catalog/** unauthenticated by design, so a public URL
+# would hand the passages and the audio to anyone who found it. The tailnet is
+# what keeps "private deployment" true.
+#
+#   docker compose -f infra/compose/compose.tailscale.yaml \
+#     --env-file infra/compose/.env.prod -p ielts up -d --build
+#   sudo tailscale serve --bg 8095
+#
+# Needs infra/compose/.env.prod. IELTS_DOMAIN and IELTS_TLS_EMAIL are not read
+# here - they belong to Caddy, which this file does not run.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  web:
+    logging: *logging
+    build:
+      context: ../..
+      dockerfile: frontend/ielts-web/Dockerfile
+    restart: unless-stopped
+    # Loopback only. Not 0.0.0.0 - binding the wildcard would put the site on
+    # every interface the machine has, which is exactly what this file exists
+    # to avoid. `tailscale serve` runs on the host and reaches 127.0.0.1 fine.
+    ports:
+      - "127.0.0.1:${IELTS_LOOPBACK_PORT:-8095}:80"
+    volumes:
+      - ${IELTS_MEDIA_ROOT:?set the directory holding Listening audio and figures}:/usr/share/nginx/html/media:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    logging: *logging
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    expose: ["8080"]
+    volumes:
+      # Read-write here, read-only on the web tier.
+      - ${IELTS_MEDIA_ROOT:?set the directory holding Listening audio and figures}:/var/lib/ielts/media
+    environment:
+      IELTS_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-ielts_db}
+      IELTS_DB_USER: ${POSTGRES_USER:-ielts}
+      IELTS_DB_PASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      IELTS_PORT: 8080
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      ADMIN_JWT_SECRET_KEY: ${ADMIN_JWT_SECRET_KEY:?set a signing key of at least 32 characters}
+      ADMIN_SEED_EMAIL: ${ADMIN_SEED_EMAIL:?set the first administrator's email}
+      ADMIN_SEED_PASSWORD: ${ADMIN_SEED_PASSWORD:?set the first administrator's password}
+      CANDIDATE_JWT_SECRET_KEY: ${CANDIDATE_JWT_SECRET_KEY:?set a signing key of at least 32 characters}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      PASSWORD_RESET_ENABLED: ${PASSWORD_RESET_ENABLED:-false}
+      PASSWORD_RESET_SITE_URL: ${PASSWORD_RESET_SITE_URL:-}
+      PASSWORD_RESET_FROM: ${PASSWORD_RESET_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_AUTH: ${SMTP_AUTH:-true}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
+      IELTS_MEDIA_UPLOAD_ROOT: /var/lib/ielts/media
+      IELTS_CATALOG_SEED_ENABLED: "false"
+      # The chain the API is handed is `<tailnet peer>, <docker gateway>`:
+      # `tailscale serve` writes the address it observed into X-Forwarded-For,
+      # then nginx appends its own peer, which is the bridge gateway because
+      # the host reaches the published loopback port. One hop back from the end
+      # is therefore the caller - the same arithmetic as the Caddy stack, for a
+      # different reason. Measured with `curl` after bringing this up, not
+      # assumed; re-measure if the serve path changes.
+      RATE_LIMIT_CLIENT_ADDRESS_HEADER: X-Forwarded-For
+      RATE_LIMIT_TRUSTED_PROXY_HOPS: ${RATE_LIMIT_TRUSTED_PROXY_HOPS:-1}
+      IELTS_CORS_ALLOWED_ORIGINS: ${IELTS_CORS_ALLOWED_ORIGINS:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/8080' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  postgres:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ielts}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      POSTGRES_DB: ${POSTGRES_DB:-ielts_db}
+    expose: ["5432"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    logging: *logging
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    expose: ["6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backup:
+    logging: *logging
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-ielts}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set a database password}
+      PGDATABASE: ${POSTGRES_DB:-ielts_db}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ${IELTS_BACKUP_ROOT:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -eu
+        while true; do
+          file="/backups/ielts-$$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+          if pg_dump --clean --if-exists | gzip > "$$file.partial"; then
+            mv "$$file.partial" "$$file"
+            echo "backup written: $$file"
+          else
+            rm -f "$$file.partial"
+            echo "backup FAILED at $$(date -u +%FT%TZ)" >&2
+          fi
+          ls -1t /backups/ielts-*.sql.gz 2>/dev/null | tail -n +$$((BACKUP_KEEP + 1)) | xargs -r rm -f
+          sleep "$$BACKUP_INTERVAL_SECONDS"
+        done
+
+volumes:
+  postgres-data:
+  redis-data:

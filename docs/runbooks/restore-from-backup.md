@@ -8,11 +8,23 @@ to discover the steps under pressure.
 
 ## What the backup is
 
-`compose.prod.yaml` runs a `backup` service that every `BACKUP_INTERVAL_SECONDS`
-(default a day) writes `pg_dump --clean --if-exists | gzip` into
-`IELTS_BACKUP_ROOT`, keeping the last `BACKUP_KEEP` (default 14). It writes to
-`<name>.partial` and renames on success, so a dump interrupted half way through
-is never mistaken later for a usable backup.
+Both production stacks — `compose.prod.yaml` and `compose.tailscale.yaml` — run the
+same `backup` service, and the deployment that actually runs is the tailnet one
+(`deploy-tailscale.md`). **Substitute the compose file you are running for every
+`-f infra/compose/compose.prod.yaml` below**; the project name is `ielts` either way,
+so a command aimed at the wrong file will report no such service rather than act on
+the wrong stack.
+
+The service writes `pg_dump --clean --if-exists | gzip` into `IELTS_BACKUP_ROOT`
+every `BACKUP_INTERVAL_SECONDS` (default a day), keeping the last `BACKUP_KEEP`
+(default 14). It writes to `<name>.partial` and renames on success, so a dump
+interrupted half way through is never mistaken later for a usable backup.
+
+`IELTS_BACKUP_ROOT` is unset in the current deployment, so the dumps are at the
+default — `infra/compose/backups/`, beside the compose file, written by root from
+inside the container. That directory is gitignored, and it needs to stay that way:
+a dump is plain SQL holding every exam and every result, which makes it both the
+thing worth protecting and the one file that must never reach a remote.
 
 One file is the whole database: every schema, every module's Flyway history, and
 the row that says which migration each module has reached.
@@ -31,7 +43,7 @@ docker run -d --name restore-drill \
 
 # 2. Load the dump. ON_ERROR_STOP=0 so one bad statement does not hide the rest;
 #    what matters is the count of errors, and it should be zero.
-zcat /srv/ielts/backups/ielts-<timestamp>.sql.gz \
+zcat infra/compose/backups/ielts-<timestamp>.sql.gz \
   | docker exec -i restore-drill psql -U ielts -d ielts_db -v ON_ERROR_STOP=0 \
   > restore.log 2>&1
 grep -c '^ERROR' restore.log        # expected: 0
@@ -56,7 +68,7 @@ docker run -d --name restore-api --network container:restore-drill \
   -e IELTS_DB_USER=ielts -e IELTS_DB_PASSWORD=drill -e IELTS_PORT=8080 \
   -e ADMIN_JWT_SECRET_KEY=restore-drill-admin-secret-key-32-characters \
   -e CANDIDATE_JWT_SECRET_KEY=restore-drill-candidate-secret-key-32-chars \
-  ielts-fullstack-api
+  ielts-api          # the image the `ielts` project built; `ielts-fullstack-api` for the dev stack
 docker logs restore-api 2>&1 | grep -E 'up to date|Started IeltsApiApplication'
 
 docker rm -f restore-api restore-drill
@@ -75,11 +87,13 @@ Same command without the scratch container. It replaces the live database,
 because the dump carries `--clean --if-exists`:
 
 ```bash
-docker compose -f infra/compose/compose.prod.yaml -p ielts stop api
-zcat /srv/ielts/backups/ielts-<timestamp>.sql.gz \
-  | docker compose -f infra/compose/compose.prod.yaml -p ielts exec -T postgres \
+COMPOSE=infra/compose/compose.tailscale.yaml     # or compose.prod.yaml
+
+docker compose -f $COMPOSE -p ielts stop api
+zcat infra/compose/backups/ielts-<timestamp>.sql.gz \
+  | docker compose -f $COMPOSE -p ielts exec -T postgres \
       psql -U ielts -d ielts_db
-docker compose -f infra/compose/compose.prod.yaml -p ielts start api
+docker compose -f $COMPOSE -p ielts start api
 ```
 
 Stop the API first. A restore that runs while the application is writing leaves

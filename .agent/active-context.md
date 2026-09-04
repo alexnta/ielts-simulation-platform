@@ -29,7 +29,22 @@
   with an opt-in collector/Prometheus/Grafana profile, verified running. The restore was rehearsed
   and written up. An exam can be renamed, which immediately exposed a seeder that looked its exam up
   by code and threw a duplicate-key violation on every start once it was renamed.
-- Last updated: 2026-08-30.
+- Latest (2026-08-31, sixth pass): **deployed.** The stack runs as project `ielts` from a new
+  `infra/compose/compose.tailscale.yaml` - the prod stack minus Caddy, publishing only
+  `127.0.0.1:8095`, with `tailscale serve` on the host terminating TLS. The tailnet was chosen
+  over the public-domain stack for a licensing reason rather than a technical one: `permitAll()`
+  plus an unannotated `CatalogController` plus a static `/media/` means a public URL hands the
+  Cambridge passages and the audio to anyone who finds it, which is precisely what
+  `content-attribution.md` says the recorded position does not cover. Only the `catalog` schema
+  was carried over from the dev stack (19 exams, 23 versions, 613 questions); the rest was left
+  behind deliberately, because a whole-database restore would have brought 40 test candidates,
+  194 smoke-test attempts and an administrator seeded with the password `compose.yaml` puts in
+  git, silently replacing the generated one. `flyway_schema_history` was diffed first - 17
+  migrations, identical. Also: `X-Robots-Tag: noindex` on the SPA and on `/media/`,
+  `infra/compose/backups/` added to `.gitignore` (it was untracked and unignored, holding plain
+  SQL dumps of every exam), and the placeholder `admin@FILL-ME.example.org` seed account
+  replaced.
+- Last updated: 2026-08-31.
 
 ## Confirmed Baseline
 
@@ -174,18 +189,28 @@ back marked and recorded as Expired rather than pretending it was submitted.
    not the Cambridge paper it claims to be. Either re-OCR the question pages from the book, or
    build from `ocr-cam20`, which does carry two Listening question papers — though no Listening
    answer keys, so those would have to come from somewhere too.
-2. Redeploy the production stack. `compose.prod.yaml` was validated structurally on 2026-08-30
-   (all six services and every variable resolve) and `infra/compose/.env.prod` now exists with
-   generated secrets. Three values are still marked FILL-ME — the domain, the TLS email and the
-   media root — because only the operator knows them, and the stack refuses to start until they
-   are set. After deploying, check that a test left to run out of time comes back marked.
+2. Done 2026-08-31, on the tailnet rather than on a domain - see the sixth-pass note above and
+   `docs/runbooks/deploy-tailscale.md`. `IELTS_DOMAIN` and `IELTS_TLS_EMAIL` are still FILL-ME
+   in `.env.prod` and correctly so: only `compose.prod.yaml` reads them. **Still unverified on
+   the deployment: that a test left to run out of time comes back marked.** The dev stack proves
+   it, this one has not been asked yet. Two things remain outstanding - the host is on the
+   tailnet (node `ielts`) but `tailscale serve` is not configured, so the stack is on loopback
+   only until `sudo tailscale serve --bg 8095` is run, and a class-sized audience needs the
+   public-domain stack with an access gate in front of it, because the tailnet free tier is
+   about three users.
 3. Decide whether to re-grade the papers marked before answer equivalence existed. They are
    findable — `answer_equivalence_version IS NULL` — and some of them contain a right answer
    marked wrong. Re-grading moves a score somebody has already been shown, so it is a decision,
    not a cleanup.
-4. Settled 2026-08-30. The operator's position is personal, non-commercial use on a private
-   deployment, with no redistribution; that is recorded in `docs/content-attribution.md`. It
-   becomes a live question again only if the deployment is opened beyond that.
+4. Settled 2026-08-30, and the private deployment is real as of 2026-08-31 - a tailnet with no
+   port published. `docs/content-attribution.md` was audited against the live catalogue on
+   2026-08-31 and had been describing about half of it: it named `CAM-READING-TEST-01..03` when
+   the catalogue holds `..08`, and said nothing at all about `CAM-WRITING-T2-01..04`. Both now
+   have sections. Reading 4-8 came from the collected PDFs in `~/ielts-content/Đề thi IELTS
+   Reading/`, whose edition and publisher are recorded nowhere, so their provenance is weaker
+   than tests 1-3 and the page now says so rather than implying a book that can be named. The
+   question becomes live again only if the deployment is opened beyond the tailnet - and the
+   tailnet's ~3-user free limit means opening it is what happens as soon as a class needs in.
 5. Done 2026-08-30. The autosave and IndexedDB replay path has 21 tests, and the replay decision
    itself was extracted into `src/attemptRecovery.ts` so it could be tested at all.
 6. REL-007 dashboards remain open from Phase 5. REL-003 has a harness now — `tests/load/autosave.js`,
