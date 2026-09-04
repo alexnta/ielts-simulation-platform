@@ -34,7 +34,65 @@ forwards to it.
     sudo tailscale serve --bg 8095
 
 Check what is served with `tailscale serve status`, and take it down with
-`sudo tailscale serve --https=443 off`.
+`sudo tailscale serve --https=443 off`. Live at
+`https://ielts.taile07cc0.ts.net/` since 2026-09-04.
+
+## The host's own nginx will shadow this, and does so silently
+
+The first bring-up on 2026-09-04 looked like a success and was not.
+`tailscale serve --bg 8095` printed the URL and `tailscale serve status`
+confirmed the proxy, but requests to `https://ielts.taile07cc0.ts.net/` were
+answered by an unrelated site with a certificate for a public IP.
+
+The cause is that this host also runs a system nginx with
+
+    listen 443 ssl http2 default_server;
+    listen [::]:443 ssl http2 default_server;
+
+in `/etc/nginx/sites-available/bpi-ip`. A wildcard bind claims `:443` on *every*
+interface, and `tailscale0` is one of them, so the kernel hands the tailnet
+address's port 443 to nginx and `tailscale serve` never sees the connection. It
+does not warn, because from tailscaled's side nothing is wrong.
+
+The fix is to bind that server to addresses instead of the wildcard, which frees
+`:443` on the tailnet interface and leaves the other site answering exactly as
+before:
+
+    -   listen 443 ssl http2 default_server;
+    -   listen [::]:443 ssl http2 default_server;
+    +   listen 194.233.64.93:443 ssl http2 default_server;
+    +   listen 127.0.0.1:443 ssl http2 default_server;
+    +   listen [2407:3640:2336:4908::1]:443 ssl http2 default_server;
+    +   listen [::1]:443 ssl http2 default_server;
+
+**A reload is not enough.** `systemctl reload nginx` keeps the existing wildcard
+socket open, so every new bind fails with `Address already in use`, nginx keeps
+the old configuration, and the site carries on working — which makes the reload
+look like it succeeded. The evidence is in `/var/log/nginx/error.log`
+(`still could not bind()`), not in the exit status. `systemctl restart nginx`
+is required.
+
+The cost of pinning addresses is that a change of the machine's public IP now
+stops nginx from starting rather than silently listening on the new one. That is
+the trade, and it is written in a comment in the file.
+
+If freeing `:443` is ever not an option, serve on a spare port instead —
+`sudo tailscale serve --bg --https=4443 8095`, reached at
+`https://ielts.taile07cc0.ts.net:4443/`. Pick a port nothing on the host binds
+to a wildcard, or the same shadowing happens again; `:8443` is taken here.
+
+## Testing from the host itself
+
+This node runs with `--accept-dns=false`, so the host cannot resolve
+`ielts.taile07cc0.ts.net` even though MagicDNS is enabled tailnet-wide and every
+other device resolves it. Curl from here needs the address supplied:
+
+    curl --resolve ielts.taile07cc0.ts.net:443:100.124.125.8 \
+      https://ielts.taile07cc0.ts.net/
+
+`tailscale set --accept-dns=true` would fix it and would also point this
+machine's DNS at the tailnet resolver, which is a bigger change than testing
+warrants.
 
 ## First-time setup
 

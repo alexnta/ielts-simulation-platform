@@ -404,6 +404,11 @@ docker compose -f infra/compose/compose.tailscale.yaml \
 sudo tailscale serve --bg 8095
 ```
 
+`tailscale serve` reports success even when something else on the host already holds
+`:443` on the wildcard — a system nginx with `listen 443 default_server` will quietly
+answer the tailnet URL instead, with its own certificate. Check what actually replies
+before believing the printed URL. `docs/runbooks/deploy-tailscale.md` has the fix.
+
 This is the deployment that exists, and the perimeter is load-bearing rather than
 belt-and-braces. `SecurityConfig` leaves every path `permitAll()` and lets each
 endpoint declare its own rule; `CatalogController` declares none, by design, because
@@ -455,13 +460,19 @@ Three things differ from the local stack, and all three are the point:
   there is one. To restore:
 
   ```bash
-  zcat /srv/ielts/backups/ielts-<timestamp>.sql.gz \
-    | docker compose -f infra/compose/compose.prod.yaml -p ielts exec -T postgres \
-        psql -U ielts -d ielts_db
+  zcat <IELTS_BACKUP_ROOT>/ielts-<timestamp>.sql.gz \
+    | docker compose -f infra/compose/compose.prod.yaml \
+        --env-file infra/compose/.env.prod -p ielts exec -T postgres \
+          psql -U ielts -d ielts_db
   ```
 
+  `--env-file` is needed even here: the `${VAR:?}` guards are evaluated before
+  compose works out what you asked it to do, so without it the command fails on a
+  missing password rather than reaching `postgres`.
+
   The dumps carry `--clean --if-exists`, so restoring over a live database replaces
-  it. Practise this once before you need it.
+  it. Practise this once before you need it — `docs/runbooks/restore-from-backup.md`
+  is the rehearsed version, and it is the one to follow.
 
 Content seeding is off in production: the built-in practice exam exists for local
 runs, and content belongs to editors. DNS for `IELTS_DOMAIN` must already point at

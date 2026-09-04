@@ -44,7 +44,19 @@
   `infra/compose/backups/` added to `.gitignore` (it was untracked and unignored, holding plain
   SQL dumps of every exam), and the placeholder `admin@FILL-ME.example.org` seed account
   replaced.
-- Last updated: 2026-08-31.
+- Latest (2026-09-04, seventh pass): **reachable.** The stack was brought up as project
+  `ielts` and is live at `https://ielts.taile07cc0.ts.net/` — 19 exams, 23 versions, 613
+  questions, 18 published, media serving, backup service writing. The bring-up looked
+  successful and was not: `tailscale serve` had been silently shadowed by the host's own
+  nginx, whose `listen 443 default_server` on the wildcard claims `:443` on `tailscale0` too,
+  so the tailnet URL was answering with an unrelated site under a certificate for the host's
+  public IP. Fixed by pinning that server to explicit addresses — and a reload does *not* apply
+  that, because nginx keeps the old wildcard socket, fails every new bind with `Address already
+  in use`, and carries on serving the old config; `systemctl restart` is required and only the
+  error log tells you. Also fixed: `docker compose` commands in the restore runbook and the
+  README omitted `--env-file`, which the `${VAR:?}` guards reject even for `ps`, and
+  `.env.prod.example` was missing `IELTS_LOOPBACK_PORT`.
+- Last updated: 2026-09-04.
 
 ## Confirmed Baseline
 
@@ -193,11 +205,10 @@ back marked and recorded as Expired rather than pretending it was submitted.
    `docs/runbooks/deploy-tailscale.md`. `IELTS_DOMAIN` and `IELTS_TLS_EMAIL` are still FILL-ME
    in `.env.prod` and correctly so: only `compose.prod.yaml` reads them. **Still unverified on
    the deployment: that a test left to run out of time comes back marked.** The dev stack proves
-   it, this one has not been asked yet. Two things remain outstanding - the host is on the
-   tailnet (node `ielts`) but `tailscale serve` is not configured, so the stack is on loopback
-   only until `sudo tailscale serve --bg 8095` is run, and a class-sized audience needs the
-   public-domain stack with an access gate in front of it, because the tailnet free tier is
-   about three users.
+   it, this one has not been asked yet. `tailscale serve` is configured as of
+   2026-09-04 and the site answers on the tailnet. What remains is that a class-sized audience
+   needs the public-domain stack with an access gate in front of it, because the tailnet free
+   tier is about three users.
 3. Decide whether to re-grade the papers marked before answer equivalence existed. They are
    findable — `answer_equivalence_version IS NULL` — and some of them contain a right answer
    marked wrong. Re-grading moves a score somebody has already been shown, so it is a decision,

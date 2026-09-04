@@ -377,9 +377,10 @@ paper that turns out to be `Public` is the mistake the whole feature has to make
 
 ### Not done, and known
 
-- The host is on the tailnet (node `ielts`, verified 2026-09-04), but `tailscale serve` is not
-  configured, so nothing is served off-machine yet. `sudo tailscale serve --bg 8095` is the one
-  remaining step and it needs root.
+- ~~`tailscale serve` not configured~~ — done 2026-09-04. `https://ielts.taile07cc0.ts.net/`
+  answers over both tailnet addresses with a certificate for that name; SPA, `/api/catalog`,
+  `/media/` and `/admin` all verified, and the `X-Robots-Tag` header arrives intact through the
+  proxy. Getting there needed the fix below.
 - **A test left to run out of time has not been checked on this deployment.** The dev stack
   proves the behaviour; this one has not been asked. It is the check the previous pass's
   redeploy note asked for, and it is still open.
@@ -387,3 +388,35 @@ paper that turns out to be `Public` is the mistake the whole feature has to make
   access gate in front of it, which reopens the licensing question rather than inheriting it.
 - Backups are written to the same disk as the volume they protect. That covers a bad migration
   and does not cover the disk.
+
+## The host's nginx was silently eating the tailnet URL (2026-09-04)
+
+- [x] `OPS-006` `DONE` The `sudo tailscale serve --bg 8095` in the runbook reported success,
+  `tailscale serve status` showed the proxy, and the tailnet URL served **a different site
+  entirely** — an unrelated app behind a certificate issued for the host's public IP. The
+  host's system nginx (`/etc/nginx/sites-available/bpi-ip`) had `listen 443 default_server` on
+  the wildcard, which claims `:443` on every interface including `tailscale0`, so the kernel
+  never gave tailscaled the connection. Nothing warns: from tailscaled's side the config is
+  fine. The previous pass had noted that nginx as "not this stack's but worth knowing about";
+  it was in fact the thing standing between the stack and being reachable.
+- [x] `OPS-007` `DONE` Fixed by binding that server to the four addresses it actually serves
+  instead of the wildcard, which leaves it answering identically — verified on the public v4,
+  the public v6 and both loopbacks, before and after. **A reload does not apply it.** nginx
+  holds the old wildcard socket, every new bind fails `Address already in use`, and it keeps
+  the old config while continuing to serve, so `systemctl reload` looks like it worked. Only
+  `/var/log/nginx/error.log` says otherwise. `systemctl restart` is required, and the trade is
+  that a change of public IP now stops nginx rather than being silently absorbed.
+- [x] `OPS-008` `DONE` Two documentation bugs the deploy exposed rather than the code. Every
+  `docker compose` command against either production file needs `--env-file`, including `ps` —
+  the `${VAR:?}` guards run before compose parses the subcommand, so a bare `ps` fails on a
+  missing password. The restore runbook and the README both printed commands without it. And
+  `.env.prod.example` had never gained `IELTS_LOOPBACK_PORT`, so a fresh copy could not
+  configure the stack that actually runs.
+
+### Still not done
+
+- **A test left to run out of time has not been checked on this deployment.** Unchanged from
+  the previous pass. The dev stack proves the behaviour; this one has not been asked.
+- This node runs `--accept-dns=false`, so the host cannot resolve its own tailnet name even
+  though every other device can. Testing from here needs `curl --resolve`. Harmless, but it
+  looks exactly like an outage the first time.

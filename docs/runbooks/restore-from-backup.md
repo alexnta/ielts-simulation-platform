@@ -15,6 +15,12 @@ same `backup` service, and the deployment that actually runs is the tailnet one
 so a command aimed at the wrong file will report no such service rather than act on
 the wrong stack.
 
+Every `docker compose` command against either file needs `--env-file
+infra/compose/.env.prod`, including read-only ones like `ps`. The `${VAR:?}` guards
+are evaluated before compose decides what you asked for, so without it even `ps`
+fails with `required variable POSTGRES_PASSWORD is missing a value` rather than
+listing anything. That is the guard working, not a broken command.
+
 The service writes `pg_dump --clean --if-exists | gzip` into `IELTS_BACKUP_ROOT`
 every `BACKUP_INTERVAL_SECONDS` (default a day), keeping the last `BACKUP_KEEP`
 (default 14). It writes to `<name>.partial` and renames on success, so a dump
@@ -87,13 +93,14 @@ Same command without the scratch container. It replaces the live database,
 because the dump carries `--clean --if-exists`:
 
 ```bash
-COMPOSE=infra/compose/compose.tailscale.yaml     # or compose.prod.yaml
+COMPOSE="-f infra/compose/compose.tailscale.yaml --env-file infra/compose/.env.prod -p ielts"
+# ...or compose.prod.yaml. The --env-file is not optional; see above.
 
-docker compose -f $COMPOSE -p ielts stop api
+docker compose $COMPOSE stop api
 zcat infra/compose/backups/ielts-<timestamp>.sql.gz \
-  | docker compose -f $COMPOSE -p ielts exec -T postgres \
+  | docker compose $COMPOSE exec -T postgres \
       psql -U ielts -d ielts_db
-docker compose -f $COMPOSE -p ielts start api
+docker compose $COMPOSE start api
 ```
 
 Stop the API first. A restore that runs while the application is writing leaves
