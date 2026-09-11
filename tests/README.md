@@ -61,17 +61,96 @@ whether the focus order is sane, both of which were checked by hand. What it
 catches is the regression - a colour darkened for a redesign, a control that
 loses its name, a heading level that skips.
 
-## `load/` - does autosave hold up a classroom?
+## Mocked UI regressions (no backend writes)
 
-k6. Thirty candidates typing into the same Reading paper at once, asserting
-NFR-PERF-001 - a batch back inside 500 ms at the 95th percentile - rather than
-hoping for it.
+`e2e/specs/ui-improvements.spec.ts` intercepts every `/api/**` call with fixtures. Against a
+production frontend build served locally, it checks dialog focus across timer ticks, reduced
+motion, sound check before attempt creation, retryable results, desktop/mobile library search
+and revealing/focusing the Writing editor from submit review on mobile.
+Axe checks cover the library and submission dialog; screenshots are written to Playwright's
+ignored `test-results/` directory. These are browser/UI checks, not proof of real submission,
+grading or database recovery.
 
 ```bash
-k6 run tests/load/autosave.js
-VUS=30 DURATION=2m k6 run tests/load/autosave.js
+cd tests/e2e
+npm run typecheck
+E2E_BASE_URL=http://127.0.0.1:19090 npx playwright test specs/ui-improvements.spec.ts
 ```
 
-This one **writes a lot of attempts**, so point it at a stack whose database you
-are happy to fill. It is not part of the pull-request build; CI runs it from the
-Actions tab (`Load test` workflow) when someone asks for it.
+Use a disposable frontend server at that URL. The existing full-stack browser tests still need
+an isolated API/database and are separate from this mocked spec.
+
+## `smoke/static-cache.sh` - are SPA cache headers safe?
+
+A disposable nginx-only check for the frontend web-tier config. It mounts a tiny
+fake Vite build into `nginx:alpine`, runs `nginx -t`, and checks headers from
+inside a `--network none` container. It does not start the API and does not touch
+any database or deployment.
+
+```bash
+tests/smoke/static-cache.sh
+NGINX_IMAGE=nginx:1.27-alpine tests/smoke/static-cache.sh
+```
+
+The expected behaviour is narrow: content-hashed `/assets/*-<hash>.js` and
+`.css` files get `Cache-Control: public, max-age=31536000, immutable`; missing
+hashed assets return 404 instead of the SPA shell; `/index.html` and SPA routes
+return `Cache-Control: no-cache`; security headers are still present on every
+location that declares its own headers. API and media caching are not changed by
+this check.
+
+## `load/` - does autosave hold up a classroom?
+
+k6. The default workload now mirrors the SPA autosave shape: each save is a
+cumulative full snapshot of answers and review flags for one attempt, preserving
+one `clientInstanceId`, monotonic `sequence`, and the same submit idempotency
+pattern the browser uses. The 500 ms p95 autosave threshold remains the
+NFR-PERF-001 assertion, and failed k6 checks also fail the run so HTTP 200
+responses with rejected business outcomes are counted as failures. The harness
+requires the operator to attest that the target is disposable; this guard is not
+automatic isolation detection.
+
+```bash
+# Recommended only after starting an isolated stack with a throwaway database.
+docker compose -f infra/compose/compose.yaml -p ielts-load up -d --build
+BASE_URL=http://localhost:8091 IELTS_LOAD_TARGET=disposable \
+  VUS=30 DURATION=2m k6 run tests/load/autosave.js
+
+# Selectable workload variants.
+WORKLOAD=long-writing BASE_URL=http://localhost:8091 IELTS_LOAD_TARGET=disposable \
+  VUS=10 DURATION=1m k6 run tests/load/autosave.js
+WORKLOAD=reconnect-replay BASE_URL=http://localhost:8091 IELTS_LOAD_TARGET=disposable \
+  VUS=10 DURATION=30s k6 run tests/load/autosave.js
+WORKLOAD=submission-burst BASE_URL=http://localhost:8091 IELTS_LOAD_TARGET=disposable \
+  VUS=30 k6 run tests/load/autosave.js
+
+docker compose -f infra/compose/compose.yaml -p ielts-load down -v
+```
+
+Workloads:
+
+- `autosave` (default): a classroom of candidates typing through the largest
+  suitable Reading paper, sending cumulative full answer/flag snapshots every
+  few questions.
+- `long-writing`: uses a Writing section and progressively longer essay text so
+  Redis/PostgreSQL see large answer values rather than short blanks only.
+- `reconnect-replay`: sends several queued full snapshots back-to-back with the
+  same client id and increasing sequence to approximate IndexedDB replay after a
+  reconnect.
+- `submission-burst`: each VU creates and saves exactly one attempt, waits for a
+  shared wall-clock submit target from setup, then submits together. Set
+  `SUBMISSION_BURST_PREP_SECONDS` when the isolated stack needs more or less
+  preparation time before the synchronized submit.
+
+This suite **writes real attempts and may submit them**. `BASE_URL` has no
+default and `IELTS_LOAD_TARGET=disposable` is mandatory as an operator
+attestation that the named target is disposable; it does not prove isolation by
+itself. The script also refuses the known live tailnet URL. It is not part of the
+pull-request build. The Actions tab (`Load test` workflow) starts its own
+`ielts-load` compose project and sets the disposable guard for that isolated job.
+
+The payload-shape helpers are checked without k6 or a running stack:
+
+```bash
+node --test tests/load/payload.test.mjs
+```

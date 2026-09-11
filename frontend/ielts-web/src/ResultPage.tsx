@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import { withCandidateAuth } from './candidateAuth'
@@ -18,28 +18,55 @@ const api = import.meta.env.VITE_API_URL ?? ''
 export function ResultPage() {
   const { attemptId = '' } = useParams()
   const navigate = useNavigate()
-  const [attempt, setAttempt] = useState<Attempt | null>(null)
-  const [notFound, setNotFound] = useState(false)
-  const [reviewing, setReviewing] = useState<ReviewOutcome[] | null>(null)
-  const loadFromEffect = useEffectEvent(load)
+  const [loadResult, setLoadResult] = useState<{ attemptId: string; state: 'loading' | 'unavailable' | 'retryable'; attempt: Attempt | null }>(() => ({
+    attemptId,
+    state: 'loading',
+    attempt: null,
+  }))
+  const [reviewing, setReviewing] = useState<{ attemptId: string; outcomes: ReviewOutcome[] } | null>(null)
+  const [retryToken, setRetryToken] = useState(0)
+  const requestSequence = useRef(0)
 
-  useEffect(() => { void loadFromEffect() }, [attemptId])
+  useEffect(() => {
+    const controller = new AbortController()
+    const sequence = requestSequence.current + 1
+    requestSequence.current = sequence
 
-  async function load() {
-    setNotFound(false)
-    try {
-      const response = await fetch(`${api}/api/attempts/${attemptId}`, { headers: withCandidateAuth() })
-      // A signed-in candidate's attempt answers not-found to anyone else, so a
-      // 404 here is equally "no such attempt" and "not yours". Both are the same
-      // dead end for the reader, and saying which would leak the difference.
-      if (!response.ok) { setNotFound(true); return }
-      setAttempt(await response.json() as Attempt)
-    } catch {
-      setNotFound(true)
+    async function load() {
+      try {
+        const response = await fetch(`${api}/api/attempts/${attemptId}`, {
+          headers: withCandidateAuth(),
+          signal: controller.signal,
+        })
+        if (controller.signal.aborted || requestSequence.current !== sequence) return
+
+        // A signed-in candidate's attempt answers not-found/forbidden to anyone
+        // else, so 404 and 403 stay the same dead end for the reader. Saying
+        // which would leak ownership/existence.
+        if (response.status === 404 || response.status === 403) {
+          setLoadResult({ attemptId, state: 'unavailable', attempt: null })
+          return
+        }
+        if (!response.ok) {
+          setLoadResult({ attemptId, state: 'retryable', attempt: null })
+          return
+        }
+        const loaded = await response.json() as Attempt
+        if (controller.signal.aborted || requestSequence.current !== sequence) return
+        setLoadResult({ attemptId, state: 'loading', attempt: loaded })
+      } catch {
+        if (!controller.signal.aborted && requestSequence.current === sequence) setLoadResult({ attemptId, state: 'retryable', attempt: null })
+      }
     }
-  }
 
-  if (notFound) {
+    void load()
+    return () => controller.abort()
+  }, [attemptId, retryToken])
+
+  const loadState = loadResult.attemptId === attemptId ? loadResult.state : 'loading'
+  const attempt = loadResult.attemptId === attemptId ? loadResult.attempt : null
+
+  if (loadState === 'unavailable') {
     return (
       <main className="result-page">
         <section className="result-view">
@@ -53,8 +80,26 @@ export function ResultPage() {
     )
   }
 
+  if (loadState === 'retryable') {
+    return (
+      <main className="result-page">
+        <section className="result-view" aria-live="polite">
+          <h2>We could not load your result</h2>
+          <p>There was a temporary connection or server problem. Your submitted attempt may still be available.</p>
+          <div className="result-actions">
+            <button className="admin-primary" onClick={() => {
+              setLoadResult({ attemptId, state: 'loading', attempt: null })
+              setRetryToken((value) => value + 1)
+            }}>Try again</button>
+            <button className="result-exit" onClick={() => navigate('/')}>Back to practice library</button>
+          </div>
+        </section>
+      </main>
+    )
+  }
+
   if (!attempt) {
-    return <main className="result-page"><section className="result-view"><p>Loading your result...</p></section></main>
+    return <main className="result-page"><section className="result-view" aria-live="polite"><p>Loading your result...</p></section></main>
   }
 
   return (
@@ -70,14 +115,14 @@ export function ResultPage() {
         </div>
       </header>
 
-      {reviewing
-        ? <ReviewView attempt={attempt} outcomes={reviewing} onBack={() => setReviewing(null)} />
+      {reviewing?.attemptId === attempt.attemptId
+        ? <ReviewView attempt={attempt} outcomes={reviewing.outcomes} onBack={() => setReviewing(null)} />
         : <ResultView
             attemptId={attempt.attemptId}
             sectionType={attempt.sectionType}
             api={api}
             onExit={() => navigate('/')}
-            onReview={setReviewing}
+            onReview={(outcomes) => setReviewing({ attemptId: attempt.attemptId, outcomes })}
           />}
     </main>
   )

@@ -90,3 +90,30 @@ Use CSS design tokens/variables rather than component-specific hardcoded colors.
 - Provide non-color indicators for review, warning, and connection states.
 - Test keyboard-only navigation and screen-reader labels.
 - Validate against approved reference screenshots and behavior recordings. Visual similarity must not require copying assets or content without authorization.
+
+
+## Save, readiness and recovery interaction contract (2026-09-11)
+
+- Report local durability separately from server acknowledgment: `Saved on this device` means
+  IndexedDB committed the batch; `Saved to server` requires acknowledgment covering the latest
+  local sequence. An older response must never label newer edits as saved. Buffer acknowledgment
+  does not promise that the PostgreSQL write-behind flush has finished.
+- Debounce normal edits by 700 ms and request a recovery checkpoint within 5 seconds during
+  continuous typing in an active browser. Background suspension and a failed local storage write
+  are explicit limits, not reasons to claim a checkpoint succeeded. Shorten the debounce before
+  the corrected deadline (one-second scheduling margin); final-window edits request an immediate
+  checkpoint. Delivery before expiry is best effort, not a timer extension or network guarantee.
+  Failed sync must explicitly offer Save to retry; do not imply an automatic background retry.
+- Before creating a fresh Listening attempt (including Full test), offer a generated sound check,
+  volume control and explicit heard-sound confirmation. No exam audio is fetched by this check and
+  the server deadline has not started. Resuming an existing attempt never resets its timer.
+- Submission confirmation shows unanswered and flagged counts, traps keyboard focus, restores
+  the trigger on dismissal and supports reviewing answers. Timer ticks never move dialog focus.
+  Do not dismiss or allow edits while submission is in flight.
+- Announce timer thresholds rather than every second. Under `prefers-reduced-motion: reduce`,
+  keep static warning text/icons/contrast but disable flashing and decorative animation.
+- Library search and progress filters must describe the selected published version. A Full test
+  contains Listening, Reading and Writing; completing three unrelated single-skill attempts does
+  not count as completing a full session. Single-prompt Writing must not promise both tasks.
+- A network/server error fetching a result offers retry. Unavailable/unauthorized results retain
+  the same privacy-preserving message; errors must not reveal whether another candidate owns it.

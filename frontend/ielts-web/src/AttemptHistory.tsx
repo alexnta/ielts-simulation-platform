@@ -6,6 +6,8 @@ type Props = {
   entries: AttemptHistoryEntry[]
   exams: ExamSummary[]
   onOpenResult: (attemptId: string) => void
+  /** Optional until the shell wires resume into the saved-attempt loader. */
+  onResume?: (attemptId: string) => void
 }
 
 const dateFormat = new Intl.DateTimeFormat(undefined, {
@@ -17,7 +19,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
  * report, which is one click away — so an unmarked Writing attempt is not made
  * to look like a graded one.
  */
-export function AttemptHistory({ entries, exams, onOpenResult }: Props) {
+export function AttemptHistory({ entries, exams, onOpenResult, onResume }: Props) {
   if (entries.length === 0) {
     return (
       <section className="attempt-history" aria-labelledby="attempt-history-title">
@@ -42,7 +44,7 @@ export function AttemptHistory({ entries, exams, onOpenResult }: Props) {
             <th scope="col">Exam</th>
             <th scope="col">Section</th>
             <th scope="col">Status</th>
-            <th scope="col"><span className="visually-hidden">Result</span></th>
+            <th scope="col"><span className="visually-hidden">Action</span></th>
           </tr>
         </thead>
         <tbody>
@@ -66,7 +68,17 @@ export function AttemptHistory({ entries, exams, onOpenResult }: Props) {
                       See result
                     </button>
                   )
-                  : <span className="candidate-account-hint">Not submitted</span>}
+                  : entry.status === 'InProgress' && onResume
+                    ? (
+                      <button
+                        type="button"
+                        className="candidate-account-link"
+                        onClick={() => onResume(entry.attemptId)}
+                      >
+                        Resume
+                      </button>
+                    )
+                    : <span className="candidate-account-hint">Not submitted</span>}
               </td>
             </tr>
           ))}

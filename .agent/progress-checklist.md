@@ -2,6 +2,10 @@
 
 Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
+Latest local changes: [2026-09-11 UI/performance record](../docs/ui-performance-improvements.md).
+Earlier dated implementation notes (including .NET commands) are historical; the active runtime
+is the Java 25 API host and React SPA described in `.agent/active-context.md`.
+
 ## Phase 1 - Solution Setup and Infrastructure
 
 - [x] `PLAT-001` `DONE` Initialize solution and repository layout.
@@ -420,3 +424,44 @@ paper that turns out to be `Public` is the mistake the whole feature has to make
 - This node runs `--accept-dns=false`, so the host cannot resolve its own tailnet name even
   though every other device can. Testing from here needs `curl --resolve`. Harmless, but it
   looks exactly like an outage the first time.
+
+
+## UI/UX and performance improvements (2026-09-11; local source only)
+
+- [x] `UX-20260911-01` Library search, signed-in progress filters, same-session Full completion,
+  accurate Writing/duration labels, history resume and full-session refresh/reconnect recovery.
+- [x] `UX-20260911-02` Listening readiness before timed attempt creation; buffering/play rejection
+  feedback; no reload retry that bypasses progressed audio's non-replay/non-seek policy.
+- [x] `UX-20260911-03` Accessible submission counts/review, focus trap/restoration and busy behavior;
+  static reduced-motion timer warnings; retryable result errors and attempt-keyed review state.
+- [x] `PERF-20260911-01` Countdown separated from workspace rendering. Autosave retains full snapshots,
+  debounces 700 ms, caps continuous-edit scheduling at 5 s, shortens before the corrected deadline,
+  and never calls an older acknowledgment the newest edit. IndexedDB failures and failed server
+  sync are distinct; late expiry responses cannot reopen an exited attempt.
+- [x] `PERF-20260911-02` Immutable content-hashed JS/CSS caching with HTML revalidation, missing-asset
+  404s and preserved security headers. Disposable nginx header smoke passes.
+- [x] `PERF-20260911-03` Server-paged complete Writing sittings, teacher-scoped complete exam facets,
+  page/filter/race handling; Redis duplicate/stale ACK reflects buffered acceptance and durability.
+  Full Maven `verify` passes: 217 fresh tests, zero failures/errors/skips; API JAR packaged.
+- [x] `TEST-20260911-01` Realistic full-snapshot load workloads, payload regression tests and disposable
+  target attestation in the load workflow. This does **not** close `REL-003`: no representative
+  classroom k6 measurement was made in this session.
+- [x] `DOC-20260911-01` Root/frontend README, architecture, UI rules, active context, this checklist,
+  tests guide and `docs/ui-performance-improvements.md` updated with source/deployment boundaries.
+
+Final aggregate verification: **217 backend tests, 154 frontend tests, 5 Chromium browser tests,
+6 load-payload tests**, frontend/E2E typechecks, lint, Maven/Vite builds, nginx header smoke and
+`git diff --check` passed. Commands, timeout rerun details and remaining gaps are recorded in
+`docs/ui-performance-improvements.md`. Historical test
+counts and deployment evidence above remain historical; they are not evidence for this source build.
+
+
+## GitHub handoff (2026-09-11)
+
+- [x] `GIT-20260911-01` Reviewed the verified source/tests/docs for delivery to `origin/main`;
+  authenticated fetch succeeded and confirmed no remote divergence. No application/API/schema
+  change was introduced during publication preparation. The unrelated `library-current.png`
+  remains local; generated files, logs and credentials are excluded from the commit.
+- Verification for this Git-only step: `git diff --check`, staged-file/content review, then
+  compare the pushed commit with `git ls-remote origin refs/heads/main`. Prior code-test evidence
+  remains in the UI/performance record; GitHub CI status is separate from local test success.

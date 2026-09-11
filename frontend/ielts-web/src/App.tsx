@@ -1,8 +1,13 @@
-import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Route, Routes, useNavigate } from 'react-router-dom'
-import { Save, Send, Settings, TriangleAlert, Volume2, X } from 'lucide-react'
+import { Save, Send, Settings, Volume2 } from 'lucide-react'
 import { countWords } from './wordCount'
-import { formatRemaining, isFinished, isTimeUp, measureServerOffset, secondsRemaining } from './examClock'
+import { ExamCountdown } from './ExamCountdown'
+import { useAttemptDeadline } from './useAttemptDeadline'
+import { useAutosave } from './useAutosave'
+import { SubmitDialog } from './SubmitDialog'
+import { ListeningReadiness } from './ListeningReadiness'
+import { isFinished, measureServerOffset } from './examClock'
 import { ReadingWorkspace, type HighlightSeed } from './ReadingWorkspace'
 import { ListeningWorkspace } from './ListeningWorkspace'
 import { SpeakingWorkspace } from './SpeakingWorkspace'
@@ -23,7 +28,7 @@ import {
   type CandidateProfile,
 } from './candidateAuth'
 import type { AnswerValue, Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
-import { answerText, parseJson, readImage } from './examTypes'
+import { answerText, isAnswered, parseJson, readImage } from './examTypes'
 import { getQueuedMutationBatches, queueMutationBatch, removeQueuedMutationBatch, type PendingMutationBatch } from './indexedDbAttemptQueue'
 import { planReplay, restoredStateFrom } from './attemptRecovery'
 import { deleteHighlight, deleteNote, getHighlights, getNotes, putHighlight, putNote, type AttemptNote, type PassageHighlight } from './annotationsDb'
@@ -131,13 +136,18 @@ function CandidateApp() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('Loading practice tests...')
   const [connectionState, setConnectionState] = useState('Online')
-  const [clientNow, setClientNow] = useState(() => wallClockMs())
   // How far the browser's clock is from the server's, measured rather than assumed.
   const [serverOffsetMs, setServerOffsetMs] = useState(0)
   const [sequence, setSequence] = useState(0)
+  const activeAttemptId = useRef<string | null>(null)
+  const latestSequence = useRef(0)
+  const checkpointSequence = useRef(0)
+  const acknowledgedSequence = useRef(0)
   const [theme, setTheme] = useState<Theme>('standard')
   const [fontScale, setFontScale] = useState<FontScale>('standard')
   const [submitOpen, setSubmitOpen] = useState(false)
+  const [pendingStart, setPendingStart] = useState<{ exam: ExamSummary; skill?: Skill; sections?: Skill[] } | null>(null)
+  const starting = useRef(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [highlights, setHighlights] = useState<PassageHighlight[]>([])
   const [notes, setNotes] = useState<AttemptNote[]>([])
@@ -151,16 +161,22 @@ function CandidateApp() {
   const [classesVersion, setClassesVersion] = useState(0)
   const api = import.meta.env.VITE_API_URL ?? ''
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
-  const saveChangesFromEffect = useEffectEvent(saveChanges)
-  const resumeAttemptFromOnlineEvent = useEffectEvent(resumeAttempt)
+  const resumeSessionFromEffect = useEffectEvent(resumeSession)
+  const reconnectFromEvent = useEffectEvent(async () => {
+    // Do not replace live edits with a server snapshot on reconnect. Checkpoint
+    // the current full state first; refresh recovery still starts server-first.
+    if (attempt) { await saveAndRestore(); return }
+    const savedSession = localStorage.getItem(sessionStorageKey)
+    if (savedSession) { await resumeSession(savedSession); return }
+    const saved = localStorage.getItem(attemptStorageKey)
+    if (saved) await resumeAttempt(saved)
+  })
 
   // The countdown is drawn against a server-corrected clock, never the browser's
   // own. `timeIsUp` means the clock reached zero and the server has not caught
   // up yet: answers stop being taken here, and ending the attempt stays the
   // server's to do.
-  const now = clientNow + serverOffsetMs
-  const secondsLeft = secondsRemaining(attempt?.targetEndAtUtc, now)
-  const timeIsUp = isTimeUp(attempt?.status, attempt?.targetEndAtUtc, now)
+  const timeIsUp = useAttemptDeadline(attempt?.status, attempt?.targetEndAtUtc, serverOffsetMs)
   const finishExpiredFromEffect = useEffectEvent(finishExpired)
   const syncServerClockFromEffect = useEffectEvent(syncServerClock)
 
@@ -202,16 +218,11 @@ function CandidateApp() {
       })
       .catch(() => { setConnectionState('Offline'); setMessage('The practice library is unavailable.') })
 
+    const savedSessionId = localStorage.getItem(sessionStorageKey)
     const savedAttemptId = localStorage.getItem(attemptStorageKey)
-    if (savedAttemptId) void resumeAttemptFromEffect(savedAttemptId)
+    if (savedSessionId) void resumeSessionFromEffect(savedSessionId)
+    else if (savedAttemptId) void resumeAttemptFromEffect(savedAttemptId)
   }, [api])
-
-  useEffect(() => {
-    // Only the browser's own tick; the offset is applied where `now` is derived,
-    // so a re-synchronisation does not restart the interval.
-    const interval = window.setInterval(() => setClientNow(wallClockMs()), 1000)
-    return () => window.clearInterval(interval)
-  }, [])
 
   /**
    * Keeps the countdown honest. A browser clock drifts, and a suspended laptop
@@ -233,21 +244,15 @@ function CandidateApp() {
   }, [])
 
   useEffect(() => {
-    function handleOnline() {
-      const savedAttemptId = localStorage.getItem(attemptStorageKey)
-      if (savedAttemptId) void resumeAttemptFromOnlineEvent(savedAttemptId)
-    }
-
+    const handleOnline = () => { void reconnectFromEvent() }
     window.addEventListener('online', handleOnline)
     return () => window.removeEventListener('online', handleOnline)
   }, [])
 
-  useEffect(() => {
-    if (!attempt || attempt.status !== 'InProgress' || timeIsUp) return
-    if (sequence <= attempt.lastAcceptedSequence) return
-    const timer = window.setTimeout(() => { void saveChangesFromEffect(sequence, answers, reviewFlags) }, 700)
-    return () => window.clearTimeout(timer)
-  }, [answers, attempt, reviewFlags, sequence, timeIsUp])
+  useAutosave(attempt?.attemptId, attempt?.status === 'InProgress' && !timeIsUp && !busy,
+    sequence, attempt?.lastAcceptedSequence ?? 0,
+    () => { void saveChanges(sequence, answers, reviewFlags) },
+    attempt?.targetEndAtUtc ? Date.parse(attempt.targetEndAtUtc) - serverOffsetMs : undefined)
 
   // Waits for the server to finish the attempt, rather than asking it to. The
   // deadline belongs to the server and it ends the attempt on its own — including
@@ -258,7 +263,7 @@ function CandidateApp() {
     let cancelled = false
     let timer = 0
     const poll = async () => {
-      if (cancelled || await finishExpiredFromEffect()) return
+      if (cancelled || await finishExpiredFromEffect() || cancelled) return
       timer = window.setTimeout(() => { void poll() }, 1500)
     }
     void poll()
@@ -348,6 +353,7 @@ function CandidateApp() {
         navigate(`/results/${loaded.attemptId}`)
         return
       }
+      localStorage.setItem(attemptStorageKey, loaded.attemptId)
       loadAttempt(loaded, sentAt)
       await replayQueuedChanges(loaded, true)
     } catch {
@@ -357,6 +363,10 @@ function CandidateApp() {
   }
 
   function loadAttempt(loaded: Attempt, sentAt: number) {
+    activeAttemptId.current = loaded.attemptId
+    latestSequence.current = loaded.lastAcceptedSequence
+    checkpointSequence.current = loaded.lastAcceptedSequence
+    acknowledgedSequence.current = loaded.lastAcceptedSequence
     setAttempt(loaded)
     setAnswers(loaded.answers ?? {})
     setReviewFlags(loaded.reviewFlags ?? {})
@@ -370,7 +380,59 @@ function CandidateApp() {
     setAudioNowPlaying('')
   }
 
+  function requestStart(exam: ExamSummary, skill: Skill) {
+    if (skill === 'Listening') setPendingStart({ exam, skill })
+    else void startExam(exam, skill)
+  }
+
+  function requestFullStart(exam: ExamSummary, sections: Skill[]) {
+    if (sections.includes('Listening')) setPendingStart({ exam, sections })
+    else void startFullTest(exam, sections)
+  }
+
+  function confirmListeningReady() {
+    const request = pendingStart
+    setPendingStart(null)
+    if (!request) return
+    if (request.sections) void startFullTest(request.exam, request.sections)
+    else if (request.skill) void startExam(request.exam, request.skill)
+  }
+
+  async function resumeSession(sessionId: string) {
+    setBusy(true)
+    try {
+      const response = await fetch(`${api}/api/test-sessions/${sessionId}`, { headers: withCandidateAuth() })
+      if (!response.ok) {
+        if (response.status === 404 || response.status === 403) localStorage.removeItem(sessionStorageKey)
+        setMessage('The full test could not be resumed. Please try again.')
+        return
+      }
+      const view = await response.json() as TestSessionView
+      if (view.status === 'Completed') {
+        localStorage.removeItem(sessionStorageKey)
+        localStorage.removeItem(attemptStorageKey)
+        const last = view.attemptIds.at(-1)
+        if (last) navigate(`/results/${last}`)
+        return
+      }
+      await enterSessionAttempt(view)
+    } catch {
+      setMessage('The full test could not be resumed. Check your connection and try again.')
+    } finally { setBusy(false) }
+  }
+
+  async function resumeFromHistory(id: string) {
+    const sessionId = history.find((entry) => entry.attemptId === id)?.testSessionId
+    if (sessionId) { await resumeSession(sessionId); return }
+    setSession(null)
+    localStorage.removeItem(sessionStorageKey)
+    setBusy(true)
+    try { await resumeAttempt(id) } finally { setBusy(false) }
+  }
+
   async function startExam(exam: ExamSummary, skill: Skill) {
+    if (starting.current) return
+    starting.current = true
     setSession(null)
     localStorage.removeItem(sessionStorageKey)
     setBusy(true)
@@ -392,16 +454,19 @@ function CandidateApp() {
       const started = await startResponse.json() as Attempt
       localStorage.setItem(attemptStorageKey, started.attemptId)
       loadAttempt(started, startSentAt)
-      setMessage('All changes saved')
+      setMessage(saveStatus())
     } catch {
       setConnectionState('Offline')
       setMessage(`Could not start the ${skill} test.`)
     } finally {
+      starting.current = false
       setBusy(false)
     }
   }
 
   async function startFullTest(exam: ExamSummary, sections: Skill[]) {
+    if (starting.current) return
+    starting.current = true
     setBusy(true)
     setMessage('Preparing your full test...')
     try {
@@ -416,6 +481,7 @@ function CandidateApp() {
       setConnectionState('Offline')
       setMessage('Could not start the full test.')
     } finally {
+      starting.current = false
       setBusy(false)
     }
   }
@@ -431,7 +497,7 @@ function CandidateApp() {
     const loaded = await response.json() as Attempt
     localStorage.setItem(attemptStorageKey, loaded.attemptId)
     loadAttempt(loaded, sentAt)
-    setMessage(`${loaded.sectionType} section started.`)
+    await replayQueuedChanges(loaded, true)
   }
 
   async function advanceSession() {
@@ -460,15 +526,19 @@ function CandidateApp() {
   }
 
   function updateAnswer(questionId: string, value: AnswerValue) {
+    if (!attempt || attempt.status !== 'InProgress' || timeIsUp || busy) return
     setAnswers((current) => ({ ...current, [questionId]: value }))
-    setSequence((current) => current + 1)
-    setMessage('Changes pending')
+    latestSequence.current += 1
+    setSequence(latestSequence.current)
+    setMessage('Changes pending — not yet saved on this device')
   }
 
   function updateReview(questionId: string, isFlagged: boolean) {
+    if (!attempt || attempt.status !== 'InProgress' || timeIsUp || busy) return
     setReviewFlags((current) => ({ ...current, [questionId]: isFlagged }))
-    setSequence((current) => current + 1)
-    setMessage('Changes pending')
+    latestSequence.current += 1
+    setSequence(latestSequence.current)
+    setMessage('Changes pending — not yet saved on this device')
   }
 
   async function saveChanges(batchSequence: number, batchAnswers: Record<string, AnswerValue>, batchReviewFlags: Record<string, boolean>) {
@@ -484,13 +554,22 @@ function CandidateApp() {
 
     try {
       await queueMutationBatch(batch)
-      setMessage('Saving...')
+      if (activeAttemptId.current !== batch.attemptId) return false
+      checkpointSequence.current = Math.max(checkpointSequence.current, batch.sequence)
+      setMessage(saveStatus('syncing'))
     } catch {
-      setMessage('Local recovery storage is unavailable')
+      if (activeAttemptId.current === batch.attemptId) setMessage('Local recovery storage is unavailable — keep this page open')
       return false
     }
 
     return transmitMutationBatch(batch)
+  }
+
+  function saveStatus(sync: 'syncing' | 'offline' | 'online' = 'online') {
+    if (acknowledgedSequence.current >= latestSequence.current) return 'Saved to server'
+    if (checkpointSequence.current < latestSequence.current) return 'Newer changes pending — not yet saved on this device'
+    return sync === 'syncing' ? 'Saved on this device — syncing to server...'
+      : 'Saved on this device — use Save to retry syncing'
   }
 
   async function transmitMutationBatch(batch: PendingMutationBatch) {
@@ -499,16 +578,34 @@ function CandidateApp() {
         method: 'POST', headers: withCandidateAuth({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(batch),
       })
-      if (!response.ok) { setMessage(response.status === 409 ? 'Changes conflicted with server state' : 'Save rejected'); return false }
+      if (!response.ok) {
+        if (activeAttemptId.current === batch.attemptId) setMessage(response.status === 409
+          ? 'Saved on this device — changes conflicted with server state'
+          : 'Saved on this device — server sync rejected; try Save again')
+        return false
+      }
       const result = await response.json() as AnswerBatchResult
-      if (result.accepted || result.outcome === 'Duplicate') await removeQueuedMutationBatch(batch)
-      setAttempt((current) => current ? { ...current, status: result.status, lastAcceptedSequence: Math.max(current.lastAcceptedSequence, result.acceptedSequence) } : current)
-      setMessage(result.accepted || result.outcome === 'Duplicate' ? 'All changes saved' : result.outcome)
+      const accepted = result.accepted || result.outcome === 'Duplicate'
+      if (accepted) {
+        // Cleanup failure is not a network failure and does not undo the ACK.
+        // Server-first recovery discards this accepted batch on the next load.
+        try { await removeQueuedMutationBatch(batch) } catch { /* retry during recovery */ }
+      }
+      if (activeAttemptId.current !== batch.attemptId) return accepted
+      if (accepted) acknowledgedSequence.current = Math.max(acknowledgedSequence.current, result.acceptedSequence)
+      setAttempt((current) => current?.attemptId === batch.attemptId ? {
+        ...current,
+        status: isFinished(current.status) ? current.status : result.status,
+        lastAcceptedSequence: Math.max(current.lastAcceptedSequence, result.acceptedSequence),
+      } : current)
+      setMessage(accepted ? saveStatus() : `Saved on this device — server returned ${result.outcome}`)
       setConnectionState('Online')
-      return result.accepted || result.outcome === 'Duplicate'
+      return accepted
     } catch {
-      setConnectionState('Offline')
-      setMessage('Offline - changes not saved')
+      if (activeAttemptId.current === batch.attemptId) {
+        setConnectionState('Offline')
+        setMessage(saveStatus('offline'))
+      }
       return false
     }
   }
@@ -518,13 +615,16 @@ function CandidateApp() {
 
     try {
       const pending = await getQueuedMutationBatches(loaded.attemptId)
+      if (activeAttemptId.current !== loaded.attemptId) return false
       const plan = planReplay(pending, clientInstanceId, loaded.lastAcceptedSequence)
 
       if (restoreLocalState && plan.replay.length > 0) {
         const restored = restoredStateFrom(plan.replay)
         setAnswers((current) => ({ ...current, ...restored.answers }))
         setReviewFlags((current) => ({ ...current, ...restored.reviewFlags }))
-        setSequence((current) => Math.max(current, restored.sequence))
+        latestSequence.current = Math.max(latestSequence.current, restored.sequence)
+        checkpointSequence.current = Math.max(checkpointSequence.current, restored.sequence)
+        setSequence(latestSequence.current)
       }
 
       // Already accepted, so they would otherwise be re-sent for ever: the
@@ -538,7 +638,7 @@ function CandidateApp() {
         const sent = await transmitMutationBatch(batch)
         if (!sent) return false
       }
-      setMessage('All changes saved')
+      setMessage(saveStatus())
       return true
     } catch {
       setMessage('Local changes are waiting to be restored')
@@ -595,11 +695,14 @@ function CandidateApp() {
    */
   async function finishExpired(): Promise<boolean> {
     if (!attempt) return true
+    const expiredAttemptId = attempt.attemptId
     const sentAt = wallClockMs()
     try {
-      const response = await fetch(`${api}/api/attempts/${attempt.attemptId}`, { headers: withCandidateAuth() })
+      const response = await fetch(`${api}/api/attempts/${expiredAttemptId}`, { headers: withCandidateAuth() })
+      if (activeAttemptId.current !== expiredAttemptId) return true
       if (!response.ok) return false
       const loaded = await response.json() as Attempt
+      if (activeAttemptId.current !== expiredAttemptId) return true
       applyServerTime(loaded.serverNowUtc, sentAt)
       if (loaded.status === 'InProgress') return false
 
@@ -613,12 +716,18 @@ function CandidateApp() {
       if (!session) navigate(`/results/${loaded.attemptId}`)
       return true
     } catch {
+      if (activeAttemptId.current !== expiredAttemptId) return true
       setConnectionState('Offline')
       return false
     }
   }
 
   function exitAttempt() {
+    activeAttemptId.current = null
+    latestSequence.current = 0
+    checkpointSequence.current = 0
+    acknowledgedSequence.current = 0
+    setSubmitOpen(false)
     localStorage.removeItem(attemptStorageKey)
     localStorage.removeItem(sessionStorageKey)
     setSession(null)
@@ -642,7 +751,7 @@ function CandidateApp() {
             exams={exams}
             busy={busy}
             onJoined={() => setClassesVersion((version) => version + 1)}
-            onStart={(exam, skill) => void startExam(exam, skill)}
+            onStart={requestStart}
           />
         )}
         <SkillLauncher
@@ -654,14 +763,17 @@ function CandidateApp() {
           message={message}
           onCandidateNameChange={setCandidateName}
           onSelectSkill={setSelectedSkill}
-          onStart={(exam, skill) => void startExam(exam, skill)}
-          onStartFullTest={(exam, sections) => void startFullTest(exam, sections)}
+          onStart={requestStart}
+          onStartFullTest={requestFullStart}
+          history={candidate ? history : undefined}
         />
+        {pendingStart && <ListeningReadiness title={`Sound check: ${pendingStart.exam.name}`} onContinue={confirmListeningReady} onCancel={() => setPendingStart(null)} />}
         {candidate && (
           <AttemptHistory
             entries={history}
             exams={exams}
             onOpenResult={(attemptId) => navigate(`/results/${attemptId}`)}
+            onResume={(id) => { void resumeFromHistory(id) }}
           />
         )}
       </>
@@ -672,10 +784,11 @@ function CandidateApp() {
   const midSession = Boolean(session) && session!.currentIndex + 1 < session!.sections.length
   const section = attempt.snapshot.sections.find((item) => item.type === attempt.sectionType)
   const finished = isFinished(attempt.status)
-  const answersLocked = attempt.status !== 'InProgress' || timeIsUp
-  const warning = secondsLeft <= 300 && secondsLeft > 0
-  const critical = secondsLeft <= 120 && secondsLeft > 0
-  const timerClass = critical ? 'timer critical' : warning ? 'timer warning' : 'timer'
+  const questions = section?.parts.flatMap((part) => part.questionGroups.flatMap((group) => group.questions)) ?? []
+  const unansweredCount = questions.filter((question) => !isAnswered(answers[question.id])).length
+  const flaggedCount = questions.filter((question) => reviewFlags[question.id]).length
+  const answersLocked = attempt.status !== 'InProgress' || timeIsUp || busy
+
 
   return (
     <main className="exam-shell" data-theme={theme} data-font-scale={fontScale}>
@@ -690,11 +803,7 @@ function CandidateApp() {
           )}
         </div>
         <div className="topbar-center">
-          <strong className={timerClass} aria-live="polite">
-            {critical && <TriangleAlert size={17} aria-hidden="true" />}
-            {' '}Time left {formatRemaining(secondsLeft)}
-            {critical && <span className="sr-only">. Less than two minutes remaining.</span>}
-          </strong>
+          <ExamCountdown key={attempt.attemptId} targetEndAtUtc={attempt.targetEndAtUtc} serverOffsetMs={serverOffsetMs} />
         </div>
         <div className="topbar-right">
           <div className="exam-status-strip">
@@ -732,7 +841,7 @@ function CandidateApp() {
               )}
             </div>
             {!answersLocked && <button onClick={() => void saveAndRestore()} disabled={busy} title="Save now and restore pending local changes"><Save size={15} aria-hidden="true" />Save</button>}
-            <button onClick={exitAttempt}>Exit</button>
+            <button onClick={exitAttempt} disabled={busy}>Exit</button>
             {/* Speaking answers nothing, so there is nothing to submit: a
                 submitted set comes back as a report of nought out of nought.
                 Exit is the way out of a practice session. */}
@@ -773,16 +882,29 @@ function CandidateApp() {
         <div className="completion-banner" role="status">This {attempt.sectionType} test is {attempt.status.toLowerCase()}.</div>
       )}
 
-      {submitOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={() => setSubmitOpen(false)} onKeyDown={(event) => { if (event.key === 'Escape') setSubmitOpen(false) }}>
-          <section className="submit-dialog" role="dialog" aria-modal="true" aria-labelledby="submit-title" onMouseDown={(event) => event.stopPropagation()} ref={(element) => element?.querySelector<HTMLElement>('.dialog-actions button')?.focus()}>
-            <button className="dialog-close" onClick={() => setSubmitOpen(false)} title="Close"><X size={20} aria-hidden="true" /></button>
-            <p className="section-eyebrow">Final submission</p>
-            <h2 id="submit-title">Submit your {attempt.sectionType} test?</h2>
-            <p>You will not be able to change your answers after submission. Unanswered questions will be submitted as blank.</p>
-            <div className="dialog-actions"><button onClick={() => setSubmitOpen(false)}>Continue test</button><button className="confirm-submit" disabled={busy} onClick={() => void submitAttempt()}><Send size={16} aria-hidden="true" />{busy ? 'Submitting...' : 'Submit test'}</button></div>
-          </section>
-        </div>
+      {submitOpen && !finished && !timeIsUp && (
+        <SubmitDialog
+          sectionType={attempt.sectionType}
+          unansweredCount={unansweredCount}
+          flaggedCount={flaggedCount}
+          busy={busy}
+          onClose={() => setSubmitOpen(false)}
+          onSubmit={() => { void submitAttempt() }}
+          onReview={() => {
+            setSubmitOpen(false)
+            // The Writing editor is a separate pane on narrow screens. Reveal
+            // it before focusing; a hidden textarea cannot receive focus.
+            if (attempt.sectionType === 'Writing') {
+              document.querySelector<HTMLButtonElement>('[aria-label="Writing panes"] button:last-child')?.click()
+            }
+            window.setTimeout(() => {
+              const target = document.querySelector<HTMLElement>('.question-nav-number:not(.answered), .question-nav-number.flagged')
+                ?? document.querySelector<HTMLElement>('.question-nav-number, textarea.writing-editor')
+              target?.click()
+              target?.focus()
+            }, 0)
+          }}
+        />
       )}
     </main>
   )

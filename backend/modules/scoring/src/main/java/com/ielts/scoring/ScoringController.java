@@ -9,6 +9,8 @@ import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingAnnotationView;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueAttempt;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueueExamOption;
+import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingQueuePage;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingSubmissionDetails;
 import java.util.List;
 import java.util.Set;
@@ -39,6 +41,14 @@ public class ScoringController {
     }
 
     public record QueueResponse(List<WritingQueueAttempt> attempts) {
+    }
+
+    public record QueuePageResponse(
+            List<WritingQueueAttempt> attempts,
+            int page,
+            int size,
+            long totalCount,
+            List<WritingQueueExamOption> examOptions) {
     }
 
     public record ErrorResponse(String error) {
@@ -77,6 +87,28 @@ public class ScoringController {
         // Null for staff who mark for the whole deployment; the teacher's own
         // students otherwise, and an empty set if they have none.
         return ResponseEntity.ok(new QueueResponse(marking.getQueue(status, examId, q, visibleStudents())));
+    }
+
+
+    /**
+     * Paged queue for larger marking cohorts. Page is zero-based; size is bounded
+     * so the endpoint cannot be used to recreate the old unpaged read.
+     */
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
+    @GetMapping("/api/admin/marking/writing/page")
+    public ResponseEntity<?> queuePage(
+            @RequestParam(name = "status", required = false) String status,
+            @RequestParam(name = "examId", required = false) UUID examId,
+            @RequestParam(name = "q", required = false) String q,
+            @RequestParam(name = "page", defaultValue = "0") int page,
+            @RequestParam(name = "size", defaultValue = "25") int size) {
+        if (page < 0 || size < 1 || size > 100) {
+            return ResponseEntity.badRequest()
+                    .body(new ErrorResponse("page must be >= 0 and size must be between 1 and 100."));
+        }
+        WritingQueuePage result = marking.getQueuePage(status, examId, q, visibleStudents(), page, size);
+        return ResponseEntity.ok(new QueuePageResponse(
+                result.attempts(), result.page(), result.size(), result.totalCount(), result.examOptions()));
     }
 
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")

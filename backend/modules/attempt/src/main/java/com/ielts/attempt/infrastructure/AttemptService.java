@@ -359,12 +359,10 @@ public class AttemptService {
 
             long bufferedSequence = redisBuffer.getClientSequence(attemptId, command.clientInstanceId());
             if (command.sequence() < bufferedSequence) {
-                return Optional.of(new AnswerBatchResult(
-                        false, "Stale", attempt.getStatus().displayName(), attempt.getLastAcceptedSequence()));
+                return Optional.of(bufferedSequenceResult(attempt, "Stale", bufferedSequence));
             }
             if (command.sequence() == bufferedSequence) {
-                return Optional.of(new AnswerBatchResult(
-                        false, "Duplicate", attempt.getStatus().displayName(), attempt.getLastAcceptedSequence()));
+                return Optional.of(bufferedSequenceResult(attempt, "Duplicate", bufferedSequence));
             }
 
             Map<String, JsonNode> answers = new LinkedHashMap<>();
@@ -386,6 +384,17 @@ public class AttemptService {
             // Redis went away mid-request: fall back rather than fail the save.
             return Optional.empty();
         }
+    }
+
+    private static AnswerBatchResult bufferedSequenceResult(Attempt attempt, String outcome, long bufferedSequence) {
+        long acceptedSequence = Math.max(attempt.getLastAcceptedSequence(), bufferedSequence);
+        String durableState = acceptedSequence > attempt.getLastAcceptedSequence() ? "Buffered" : "Persisted";
+        return new AnswerBatchResult(
+                false,
+                outcome,
+                attempt.getStatus().displayName(),
+                acceptedSequence,
+                durableState);
     }
 
     /** Shows what the buffer holds but PostgreSQL has not caught up with yet. */

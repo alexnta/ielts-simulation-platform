@@ -281,6 +281,10 @@ class ClassroomPostgreSqlIntegrationTests {
         // empty rather than filtered down to nothing they can open.
         JsonNode strangersQueue = get(stranger, "/api/admin/marking/writing").get("attempts");
         assertThat(idsIn(strangersQueue)).doesNotContain(attemptId.toString());
+        JsonNode strangersPage = get(stranger, "/api/admin/marking/writing/page?page=0&size=10");
+        assertThat(strangersPage.get("totalCount").asLong()).isZero();
+        assertThat(idsIn(strangersPage.get("attempts"))).doesNotContain(attemptId.toString());
+        assertThat(optionIdsIn(strangersPage.get("examOptions"))).doesNotContain(EXAM_ID.toString());
 
         assertThat(status(stranger, "/api/admin/marking/writing/" + submissionId))
                 .isEqualTo(HttpStatus.NOT_FOUND);
@@ -290,9 +294,12 @@ class ClassroomPostgreSqlIntegrationTests {
                 .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
         // An administrator still marks for the whole deployment.
-        JsonNode headQueue = get(signIn("head@ielts.test", "seed-staff-password"),
-                "/api/admin/marking/writing").get("attempts");
+        String head = signIn("head@ielts.test", "seed-staff-password");
+        JsonNode headQueue = get(head, "/api/admin/marking/writing").get("attempts");
         assertThat(idsIn(headQueue)).contains(attemptId.toString());
+        JsonNode headPage = get(head, "/api/admin/marking/writing/page?page=0&size=10");
+        assertThat(idsIn(headPage.get("attempts"))).contains(attemptId.toString());
+        assertThat(optionIdsIn(headPage.get("examOptions"))).contains(EXAM_ID.toString());
     }
 
     private UUID awaitQueuedSubmission(String teacherToken, UUID attemptId) {
@@ -311,6 +318,12 @@ class ClassroomPostgreSqlIntegrationTests {
     private static List<String> idsIn(JsonNode queue) {
         List<String> ids = new ArrayList<>();
         queue.forEach(row -> ids.add(row.get("attemptId").stringValue()));
+        return ids;
+    }
+
+    private static List<String> optionIdsIn(JsonNode options) {
+        List<String> ids = new ArrayList<>();
+        options.forEach(option -> ids.add(option.get("id").stringValue()));
         return ids;
     }
 

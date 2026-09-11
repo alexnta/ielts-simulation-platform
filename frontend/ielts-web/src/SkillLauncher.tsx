@@ -1,5 +1,8 @@
+import { useState } from 'react'
 import { BookOpenText, Clock3, Headphones, LayoutList, Mic2, PenLine } from 'lucide-react'
+import type { AttemptHistoryEntry } from './candidateAuth'
 import type { ExamSummary, Skill } from './examTypes'
+import './libraryEnhancements.css'
 
 /** "Full" runs Listening, Reading and Writing back to back as one sitting. */
 export type LauncherMode = Skill | 'Full'
@@ -7,7 +10,7 @@ export type LauncherMode = Skill | 'Full'
 const skills: { name: LauncherMode; label: string; description: string }[] = [
   { name: 'Listening', label: 'Listening', description: 'Listen and answer questions across each part.' },
   { name: 'Reading', label: 'Reading', description: 'Read Academic passages and complete the questions.' },
-  { name: 'Writing', label: 'Writing', description: 'Complete Task 1 and Task 2 in one timed workspace.' },
+  { name: 'Writing', label: 'Writing', description: 'Practise the Writing prompts available in this paper.' },
   { name: 'Full', label: 'Full test', description: 'Sit Listening, Reading and Writing back to back, each with its own timer.' },
   { name: 'Speaking', label: 'Speaking', description: 'Rehearse the examiner\u2019s questions and the Part 2 card against the clock.' },
 ]
@@ -34,8 +37,70 @@ const fullTestOrder: Skill[] = ['Listening', 'Reading', 'Writing']
 function canSit(exam: ExamSummary, mode: LauncherMode): boolean {
   const available = exam.sections.map((section) => section.type)
   return mode === 'Full'
-    ? fullTestOrder.filter((skill) => available.includes(skill)).length >= 2
+    ? fullTestOrder.every((skill) => available.includes(skill))
     : available.includes(mode)
+}
+
+type LibraryFilter = 'all' | 'not-started' | 'in-progress' | 'completed'
+
+const finishedStatuses = new Set(['Submitted', 'Expired'])
+const openStatuses = new Set(['Created', 'InProgress'])
+
+function normalize(value: string): string {
+  return value.trim().toLocaleLowerCase()
+}
+
+function matchesSearch(exam: ExamSummary, mode: LauncherMode, search: string): boolean {
+  const query = normalize(search)
+  if (!query) return true
+  const sections = mode === 'Full' ? fullTestOrder : [mode]
+  return [exam.name, exam.code, ...sections].some((value) => normalize(value).includes(query))
+}
+
+function statusFor(exam: ExamSummary, mode: LauncherMode, history: AttemptHistoryEntry[] | undefined): LibraryFilter {
+  if (!history) return 'all'
+  const sectionTypes = mode === 'Full' ? fullTestOrder : [mode]
+  const related = history.filter((entry) => (
+    entry.examVersionId === exam.examVersionId
+    && sectionTypes.includes(entry.sectionType as Skill)
+  ))
+  if (related.some((entry) => openStatuses.has(entry.status))) return 'in-progress'
+  if (mode === 'Full') {
+    const sessions = new Map<string, AttemptHistoryEntry[]>()
+    for (const entry of related) {
+      if (!entry.testSessionId) continue
+      sessions.set(entry.testSessionId, [...(sessions.get(entry.testSessionId) ?? []), entry])
+    }
+    for (const sessionEntries of sessions.values()) {
+      const finished = new Set(sessionEntries.filter((entry) => finishedStatuses.has(entry.status)).map((entry) => entry.sectionType))
+      if (fullTestOrder.every((skill) => finished.has(skill))) return 'completed'
+      if (sessionEntries.some((entry) => openStatuses.has(entry.status) || finishedStatuses.has(entry.status))) return 'in-progress'
+    }
+    return 'not-started'
+  }
+  return related.some((entry) => finishedStatuses.has(entry.status)) ? 'completed' : 'not-started'
+}
+
+function formatDuration(seconds: number): string {
+  const totalSeconds = Math.max(0, Math.round(seconds))
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const remainingSeconds = totalSeconds % 60
+  const parts: string[] = []
+  if (hours > 0) parts.push(`${hours} hr`)
+  if (minutes > 0) parts.push(`${minutes} min`)
+  if (parts.length === 0 || remainingSeconds > 0) parts.push(`${remainingSeconds} sec`)
+  return parts.join(' ')
+}
+
+function partLabel(mode: LauncherMode, count: number): string {
+  if (mode === 'Writing') return `${count} writing ${count === 1 ? 'prompt' : 'prompts'}`
+  return `${count} ${count === 1 ? 'part' : 'parts'}`
+}
+
+function questionLabel(mode: LauncherMode, count: number): string {
+  if (mode === 'Writing') return `${count} ${count === 1 ? 'writing response' : 'writing responses'}`
+  return `${count} ${count === 1 ? 'question' : 'questions'}`
 }
 
 type Props = {
@@ -50,16 +115,26 @@ type Props = {
   onSelectSkill: (skill: LauncherMode) => void
   onStart: (exam: ExamSummary, skill: Skill) => void
   onStartFullTest: (exam: ExamSummary, sections: Skill[]) => void
+  /** Present only for signed-in candidates; enables library completion filters. */
+  history?: AttemptHistoryEntry[]
 }
 
 export function SkillLauncher({
   exams, candidateName, candidateNameLocked = false, selectedSkill, busy, message,
-  onCandidateNameChange, onSelectSkill, onStart, onStartFullTest,
+  onCandidateNameChange, onSelectSkill, onStart, onStartFullTest, history,
 }: Props) {
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState<LibraryFilter>('all')
   const selected = skills.find((skill) => skill.name === selectedSkill) ?? skills[1]
   const SelectedIcon = skillIcons[selectedSkill]
   const isFull = selectedSkill === 'Full'
+  const signedInFilters = history !== undefined
   const startable = exams.filter((exam) => canSit(exam, selectedSkill))
+  const visibleExams = startable.filter((exam) => {
+    if (!matchesSearch(exam, selectedSkill, search)) return false
+    if (!signedInFilters || statusFilter === 'all') return true
+    return statusFor(exam, selectedSkill, history) === statusFilter
+  })
 
   return (
     <main className="library-shell">
@@ -122,11 +197,36 @@ export function SkillLauncher({
           </div>
         </div>
 
+        <div className="library-filters" aria-label="Filter practice papers">
+          <label>
+            Search papers
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by paper name, code or skill"
+            />
+          </label>
+          {signedInFilters && (
+            <label>
+              Completion status
+              <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as LibraryFilter)}>
+                <option value="all">All papers</option>
+                <option value="not-started">Not started</option>
+                <option value="in-progress">In progress</option>
+                <option value="completed">Completed</option>
+              </select>
+            </label>
+          )}
+        </div>
+
         {startable.length === 0
           ? <div className="empty-library">{exams.length === 0
               ? 'No published practice exam is available.'
-              : `No published exam has a ${isFull ? 'full' : selected.label} section yet.`}</div>
-          : startable.map((exam, index) => (
+              : `No published exam has ${isFull ? 'all Listening, Reading and Writing sections' : `a ${selected.label} section`} yet.`}</div>
+          : visibleExams.length === 0
+            ? <div className="empty-library">No papers match this search or status filter.</div>
+            : visibleExams.map((exam, index) => (
               <ExamCard
                 key={exam.examVersionId}
                 exam={exam}
@@ -161,7 +261,7 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
     const fullSections = fullTestOrder.filter((skill) => available.includes(skill))
     const totalMinutes = exam.sections
       .filter((section) => fullSections.includes(section.type as Skill))
-      .reduce((sum, section) => sum + section.durationSeconds, 0) / 60
+      .reduce((sum, section) => sum + section.durationSeconds, 0)
     return (
       <article className="exam-list-item">
         <div className="exam-number" aria-hidden="true">{String(index).padStart(2, '0')}</div>
@@ -169,7 +269,8 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
           <p className="exam-type">IELTS Academic — full test</p>
           <h3>{exam.name}</h3>
           <div className="exam-metadata">
-            <span><Clock3 size={16} aria-hidden="true" />{Math.round(totalMinutes)} minutes total</span>
+            <span><Clock3 size={16} aria-hidden="true" />{formatDuration(totalMinutes)} total</span>
+            <span>{fullSections.length} timed sections</span>
             <span>{fullSections.join(' → ')}</span>
           </div>
         </div>
@@ -188,9 +289,9 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
         <p className="exam-type">IELTS Academic</p>
         <h3>{exam.name}</h3>
         <div className="exam-metadata">
-          <span><Clock3 size={16} aria-hidden="true" />{Math.round(section.durationSeconds / 60)} minutes</span>
-          <span>{section.partCount} {section.partCount === 1 ? 'part' : 'parts'}</span>
-          <span>{section.questionCount} {section.questionCount === 1 ? 'question' : 'questions'}</span>
+          <span><Clock3 size={16} aria-hidden="true" />{formatDuration(section.durationSeconds)}</span>
+          <span>{partLabel(mode, section.partCount)}</span>
+          <span>{questionLabel(mode, section.questionCount)}</span>
         </div>
       </div>
       <button className="start-button" disabled={busy} onClick={() => onStart(exam, mode as Skill)}>

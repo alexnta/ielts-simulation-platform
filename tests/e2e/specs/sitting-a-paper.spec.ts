@@ -22,7 +22,7 @@ test('a Reading paper can be sat, submitted and marked', async ({ page, request 
   await page.getByRole('radio', { name: READING.q4.radio }).check()
 
   // Question 2 is left alone, so the report has to distinguish wrong from blank.
-  await expect(page.getByText('Autosave: All changes saved')).toBeVisible()
+  await expect(page.getByText('Autosave: Saved to server')).toBeVisible()
 
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   const confirmation = page.getByRole('dialog')

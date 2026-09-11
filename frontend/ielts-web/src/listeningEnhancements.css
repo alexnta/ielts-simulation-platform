@@ -1,0 +1,139 @@
+.listening-readiness-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.listening-readiness {
+  width: min(560px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.24);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.readiness-eyebrow {
+  margin: 0 0 4px;
+  color: var(--accent);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.listening-readiness h2,
+.readiness-copy,
+.readiness-status,
+.readiness-error {
+  margin: 0;
+}
+
+.readiness-copy,
+.readiness-status {
+  color: var(--muted);
+}
+
+.readiness-tone-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--chrome);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.readiness-tone-button {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 800;
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.readiness-volume {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.readiness-volume input {
+  accent-color: var(--accent);
+}
+
+.readiness-confirmation {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  font-weight: 700;
+}
+
+.readiness-confirmation input {
+  margin-top: 0.25em;
+  accent-color: var(--accent);
+}
+
+.readiness-error {
+  border-left: 4px solid var(--warning, #a12631);
+  background: color-mix(in srgb, var(--warning, #a12631) 10%, transparent);
+  color: var(--warning, #a12631);
+  padding: 10px 12px;
+  font-weight: 700;
+}
+
+.readiness-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.audio-status {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.audio-status-buffering {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.audio-error-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.audio-retry {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 700;
+  padding: 6px 12px;
+}
+
+.audio-retry:disabled {
+  cursor: default;
+  opacity: 0.5;
+}

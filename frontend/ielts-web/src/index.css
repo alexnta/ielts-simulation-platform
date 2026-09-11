@@ -3329,3 +3329,20 @@ input:focus-visible {
   font-size: 0.78rem;
 }
 
+
+/* Reduced motion: keep warning/result/audio semantics visible while removing non-essential movement. */
+@media (prefers-reduced-motion: reduce) {
+  .audio-live-icon,
+  .timer.warning,
+  .timer.critical,
+  .result-spinner,
+  .result-spinner-inline {
+    animation: none !important;
+  }
+
+  .timer.warning,
+  .timer.critical {
+    outline: 3px solid currentColor;
+    outline-offset: 2px;
+  }
+}

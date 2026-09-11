@@ -22,6 +22,26 @@ public final class WritingMarkingViews {
             String markedBy) {
     }
 
+    /** One exam that has at least one Writing submission visible to this marker. */
+    public record WritingQueueExamOption(UUID id, String label) {
+    }
+
+    /**
+     * One server-selected page of Writing sittings. Page is zero-based.
+     *
+     * <p>{@code examOptions} is a facet over all visible Writing submissions for
+     * the current marker. It deliberately ignores page, status, exam and search
+     * filters so the narrowing dropdown remains complete while a marker pages or
+     * searches.
+     */
+    public record WritingQueuePage(
+            List<WritingQueueAttempt> attempts,
+            int page,
+            int size,
+            long totalCount,
+            List<WritingQueueExamOption> examOptions) {
+    }
+
     /**
      * The queue groups by attempt rather than by essay, because that is the unit
      * of work: Task 2 is weighted double against Task 1, and the candidate is

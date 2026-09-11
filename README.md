@@ -502,10 +502,35 @@ Browsers are not allowed to call the API from another origin unless one is named
 `IELTS_CORS_ALLOWED_ORIGINS`. Nothing normally needs it — nginx serves the SPA and proxies
 `/api` from the same origin, and so does the dev server.
 
+## UI and performance improvements (2026-09-11)
+
+The implementation and verification record is in
+[`docs/ui-performance-improvements.md`](docs/ui-performance-improvements.md).
+
+- The library supports search and signed-in progress filters; Full test means all three
+  test sections (Listening, Reading, Writing), and Writing metadata no longer promises two tasks when a paper has one.
+- Listening starts with a generated sound check before a timed attempt is created. Playback
+  distinguishes buffering from errors and preserves the exam's pause/seek/replay policy.
+- Autosave distinguishes local IndexedDB recovery from server acknowledgment. Normal debounce is
+  700 ms, with a 5-second maximum scheduling wait during continuous edits. Full-answer snapshots
+  remain intentional; no wire-format or database migration is needed for this change.
+- The countdown renders independently of the question workspace. Its correction/deadline still
+  comes from the server; moving it does not grant the browser authority to end or extend a test.
+- Submission shows unanswered/review counts and supports keyboard review. Temporary result-load
+  failures offer retry instead of looking like a missing result.
+- The marking console loads server-paged complete sittings with teacher scoping; its original
+  queue API remains available for existing consumers.
+- Hashed JS/CSS uses immutable caching; HTML revalidates. Authenticated API responses and existing
+  media access/cache policy are not changed by this optimization.
+
+These are source changes, not an automatic deployment. Existing stacks continue running their
+previous images until an explicit rebuild/redeployment. For isolated verification, see
+[`tests/README.md`](tests/README.md); never run load tests against the live tailnet database.
+
 ## Development
 
 ```bash
-# backend: needs a JDK 21+ and a local PostgreSQL; the Maven wrapper brings its own Maven.
+# backend: needs JDK 25 and a local PostgreSQL; the Maven wrapper brings its own Maven.
 # The first command puts the sibling modules in the local repository; after that the
 # second one alone is enough.
 cd backend

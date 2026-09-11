@@ -56,7 +56,19 @@
   error log tells you. Also fixed: `docker compose` commands in the restore runbook and the
   README omitted `--env-file`, which the `${VAR:?}` guards reject even for `ps`, and
   `.env.prod.example` was missing `IELTS_LOOPBACK_PORT`.
-- Last updated: 2026-09-04.
+- Latest local work (2026-09-11): UI/UX and performance improvements applied in source, with no
+  live deployment. Library search/status filters and accurate Full/Writing labels; resumable
+  history/full sessions; pre-attempt Listening sound check and policy-safe playback errors;
+  accessible submission review, reduced motion, retryable results; independently rendered countdown;
+  bounded full-snapshot autosave with truthful local/server status and stale-response guards;
+  Scoring-owned marking pagination; immutable hashed asset caching and realistic guarded load
+  scenarios. See `docs/ui-performance-improvements.md` for contracts, changed files and evidence.
+- GitHub handoff (2026-09-11): user requested publication of the verified UI/performance and
+  documentation changes to `origin/main` (`alexnta/ielts-simulation-platform`). The existing
+  repository-specific SSH identity was verified by a successful fetch; local and remote main
+  matched before committing. Delivery excludes `library-current.png`, generated artifacts and
+  local runtime logs. GitHub push runs CI; it is not a live deployment.
+- Last updated: 2026-09-11.
 
 ## Confirmed Baseline
 
@@ -175,6 +187,31 @@ back marked and recorded as Expired rather than pretending it was submitted.
 - Full stack in Docker (WSL): `docker compose -f infra/compose/compose.yaml -p ielts-fullstack up -d --build` → SPA http://localhost:8090 (nginx proxies `/api`), API http://localhost:8080, own postgres/redis containers. Stop with the same command + `down` (add `-v` to wipe data volumes). RabbitMQ only runs with `--profile deps`.
 - Local dev: `cd backend && ./mvnw install -DskipTests` once, then `./mvnw -pl api spring-boot:run` (http://localhost:5081). Needs a local PostgreSQL and a JDK 21+; configuration is environment variables, defaults in `api/src/main/resources/application.yml`. Redis is optional — without it the Attempt module writes answers straight to PostgreSQL. Then `cd frontend/ielts-web && VITE_API_PROXY_TARGET=http://localhost:5081 npm run dev` → http://localhost:5173.
 - Rebuilding while the jar is running corrupts the running process's classpath: stop the app, or run a copy of the jar, before `./mvnw install`.
+
+### Local verification (2026-09-11)
+
+- Full Java 25 Maven `verify`: 217 fresh tests passed, zero failures/errors/skips, all modules built.
+- Frontend lint and all 154 tests passed with one worker and a command-only 30 s test timeout.
+  Three unchanged ClassesPanel tests had hit the original 5 s limit during concurrent heavy work;
+  they passed on both the targeted and final reruns. No committed assertion/timeout was weakened.
+- Frontend TypeScript/Vite build, E2E typecheck and 5 Chromium fixture-API regressions passed;
+  axe found zero violations on the checked library/dialog. Desktop/mobile screenshots inspected.
+  Disposable nginx headers and 6 load-payload tests passed. Verification-only web container removed.
+- Detailed production-build/browser/header/payload evidence and limits live in
+  `docs/ui-performance-improvements.md`; historical counts below are not current validation.
+
+### UI/performance follow-through (2026-09-11)
+
+- Keep the current tailnet deployment untouched until a separate deployment request. These source
+  changes require rebuilding the API and frontend images together before the paged console is used.
+- Retain full-state autosave and IndexedDB replay compatibility. The 5 s maximum wait is a browser
+  scheduling target; a final-window immediate checkpoint is not guaranteed server acceptance.
+  Failed sync explicitly offers manual Save/reconnect recovery; no background retry is implied.
+- Run the extended k6 scenarios on a disposable, representative host before quoting classroom
+  capacity or a p95 improvement. This session adds realistic payload/threshold checks, not a
+  classroom-capacity result. Free-text marking search still scans lightweight eligible metadata.
+- Browser regressions in the improvement record intercept APIs and do not prove real full-stack
+  submit/grading or deployed expiry. Those remain separate verification tasks.
 
 ### Next actions
 

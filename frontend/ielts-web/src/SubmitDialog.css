@@ -1,0 +1,90 @@
+.submit-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(18 24 32 / 0.55);
+}
+
+.submit-dialog {
+  width: min(100%, 30rem);
+  border: 1px solid var(--border, #d2d7dc);
+  border-radius: 0.65rem;
+  background: var(--surface, #ffffff);
+  color: var(--text, #17212b);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.28);
+  padding: 1.35rem;
+}
+
+.submit-dialog:focus-visible {
+  outline: 3px solid var(--accent, #2557a7);
+  outline-offset: 3px;
+}
+
+.submit-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.submit-dialog p {
+  margin: 0.6rem 0 1rem;
+  color: var(--muted, #5f6872);
+  line-height: 1.45;
+}
+
+.submit-dialog-counts {
+  display: grid;
+  gap: 0.65rem;
+  margin: 0;
+}
+
+.submit-dialog-counts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--border, #d2d7dc);
+  border-radius: 0.45rem;
+  padding: 0.75rem;
+}
+
+.submit-dialog-counts dt {
+  color: var(--muted, #5f6872);
+  font-weight: 700;
+}
+
+.submit-dialog-counts dd {
+  margin: 0;
+  font-weight: 800;
+  text-align: right;
+}
+
+.submit-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 1.15rem;
+}
+
+.submit-dialog-actions button {
+  border: 1px solid var(--border, #c8cfd5);
+  border-radius: 0.4rem;
+  background: var(--surface, #ffffff);
+  color: var(--text, #17212b);
+  padding: 0.55rem 0.85rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.submit-dialog-actions button:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.submit-dialog-actions .submit-dialog-submit {
+  border-color: #a12631;
+  background: #a12631;
+  color: #ffffff;
+}

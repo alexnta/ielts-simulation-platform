@@ -1,0 +1,40 @@
+.library-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(180px, 240px);
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 1px solid #d9dee3;
+  border-radius: 5px;
+  background: #ffffff;
+}
+
+.library-filters label {
+  display: grid;
+  gap: 6px;
+  color: #414850;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.library-filters input,
+.library-filters select {
+  min-height: 38px;
+  border: 1px solid #bfc6cd;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #20252b;
+  padding: 8px 10px;
+}
+
+.library-filters input:focus,
+.library-filters select:focus {
+  border-color: #a12631;
+  box-shadow: 0 0 0 3px rgb(161 38 49 / 16%);
+}
+
+@media (max-width: 720px) {
+  .library-filters {
+    grid-template-columns: 1fr;
+  }
+}

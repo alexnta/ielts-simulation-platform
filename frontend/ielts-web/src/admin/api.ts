@@ -142,6 +142,21 @@ export type WritingQueueTask = {
   markedBy: string | null
 }
 
+export type WritingQueueExamOption = {
+  id: string
+  label: string
+}
+
+/** One server-selected page of Writing sittings. Page is zero-based. */
+export type WritingQueuePage = {
+  attempts: WritingQueueAttempt[]
+  page: number
+  size: number
+  totalCount: number
+  /** Complete visible exam facet for this marker, independent of page/status/search filters. */
+  examOptions: WritingQueueExamOption[]
+}
+
 /**
  * The queue groups by attempt, because Task 2 is weighted double against Task 1
  * and the candidate sees a Writing band only once both are marked. A walk-in

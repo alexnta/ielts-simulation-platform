@@ -7,6 +7,7 @@ import { QuestionInput } from './ReadingWorkspace'
 import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
 import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
 import { QuestionNavBar } from './QuestionNavBar'
+import './listeningEnhancements.css'
 
 type MediaMeta = {
   url?: string
@@ -135,39 +136,102 @@ function PartBlock({ group, answers, reviewFlags, disabled, currentQuestionId, o
   )
 }
 
-function AudioController({ media, disabled, partTitle, onPlaybackChange }: { media?: MediaMeta; disabled: boolean; partTitle: string; onPlaybackChange?: (playing: boolean, title: string) => void }) {
+type AudioControllerProps = { media?: MediaMeta; disabled: boolean; partTitle: string; onPlaybackChange?: (playing: boolean, title: string) => void }
+
+export function AudioController(props: AudioControllerProps) {
+  const media = props.media
+  if (!media?.url) {
+    return <div className="audio-controller audio-missing">No audio is available for {props.partTitle}.</div>
+  }
+  const sourceKey = `${media.url}::${media.title ?? props.partTitle}`
+  return <AudioControllerInner key={sourceKey} media={media as MediaMeta & { url: string }} disabled={props.disabled} partTitle={props.partTitle} onPlaybackChange={props.onPlaybackChange} />
+}
+
+type AudioControllerReadyProps = AudioControllerProps & { media: MediaMeta & { url: string } }
+
+function AudioControllerInner({ media, disabled, partTitle, onPlaybackChange }: AudioControllerReadyProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const [playing, setPlaying] = useState(false)
   const [position, setPosition] = useState(0)
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(1)
   const [error, setError] = useState('')
-  const trackTitle = media?.title ?? partTitle
+  const [buffering, setBuffering] = useState(false)
+  const [canPlay, setCanPlay] = useState(false)
+  const [ended, setEnded] = useState(false)
+  const [started, setStarted] = useState(false)
+  const trackTitle = media.title ?? partTitle
+  const mediaUrl = media.url
+  const allowPause = media.allowPause !== false
+  const allowSeek = media.allowSeek !== false
+  const allowReplay = media.allowReplay !== false
 
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    const sync = () => setPosition(audio.currentTime)
-    const loadMetadata = () => setDuration(audio.duration)
-    const handlePlay = () => setPlaying(true)
+    const sync = () => {
+      setPosition(audio.currentTime)
+      if (audio.currentTime > 0) setStarted(true)
+    }
+    const loadMetadata = () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0)
+    const handleWaiting = () => setBuffering(true)
+    const handleStalled = () => {
+      setBuffering(true)
+      setError('Audio loading stalled. Check the connection and try again.')
+    }
+    const handleCanPlay = () => {
+      setCanPlay(true)
+      setBuffering(false)
+      setError('')
+    }
+    const handlePlay = () => {
+      setPlaying(true)
+      setStarted(true)
+      setEnded(false)
+      setError('')
+    }
+    const handlePlaying = () => {
+      setPlaying(true)
+      setStarted(true)
+      setBuffering(false)
+      setError('')
+    }
     const handlePause = () => setPlaying(false)
-    const handleEnded = () => setPlaying(false)
-    const handleError = () => setError('The audio for this part could not be loaded.')
+    const handleEnded = () => {
+      setPlaying(false)
+      setEnded(true)
+    }
+    const handleError = () => {
+      setPlaying(false)
+      setBuffering(false)
+      setError('The audio for this part could not be loaded.')
+    }
     audio.addEventListener('timeupdate', sync)
     audio.addEventListener('loadedmetadata', loadMetadata)
+    audio.addEventListener('waiting', handleWaiting)
+    audio.addEventListener('stalled', handleStalled)
+    audio.addEventListener('canplay', handleCanPlay)
     audio.addEventListener('play', handlePlay)
+    audio.addEventListener('playing', handlePlaying)
     audio.addEventListener('pause', handlePause)
     audio.addEventListener('ended', handleEnded)
     audio.addEventListener('error', handleError)
     return () => {
       audio.removeEventListener('timeupdate', sync)
       audio.removeEventListener('loadedmetadata', loadMetadata)
+      audio.removeEventListener('waiting', handleWaiting)
+      audio.removeEventListener('stalled', handleStalled)
+      audio.removeEventListener('canplay', handleCanPlay)
       audio.removeEventListener('play', handlePlay)
+      audio.removeEventListener('playing', handlePlaying)
       audio.removeEventListener('pause', handlePause)
       audio.removeEventListener('ended', handleEnded)
       audio.removeEventListener('error', handleError)
     }
-  }, [])
+  }, [mediaUrl])
+  useEffect(() => {
+    if (audioRef.current) audioRef.current.volume = volume
+  }, [volume])
 
   useEffect(() => {
     if (!onPlaybackChange) return
@@ -175,19 +239,30 @@ function AudioController({ media, disabled, partTitle, onPlaybackChange }: { med
     return () => { onPlaybackChange(false, '') }
   }, [playing, trackTitle, onPlaybackChange])
 
-  if (!media?.url) {
-    return <div className="audio-controller audio-missing">No audio is available for {partTitle}.</div>
-  }
 
-  const allowPause = media.allowPause !== false
-  const allowSeek = media.allowSeek !== false
-  const allowReplay = media.allowReplay !== false
+  async function playAudio() {
+    const audio = audioRef.current
+    if (!audio) return
+    if (ended && !allowReplay) {
+      setError('Replay is disabled for this part.')
+      return
+    }
+    setError('')
+    setBuffering(!canPlay)
+    try {
+      await audio.play()
+    } catch {
+      setPlaying(false)
+      setBuffering(false)
+      setError('The browser blocked playback. Press Play again and check that audio is allowed for this site.')
+    }
+  }
 
   function togglePlay() {
     const audio = audioRef.current
     if (!audio) return
     if (audio.paused) {
-      void audio.play()
+      void playAudio()
     } else if (allowPause) {
       audio.pause()
     }
@@ -197,7 +272,20 @@ function AudioController({ media, disabled, partTitle, onPlaybackChange }: { med
     const audio = audioRef.current
     if (!audio || !allowReplay) return
     audio.currentTime = 0
-    void audio.play()
+    setPosition(0)
+    setEnded(false)
+    void playAudio()
+  }
+
+  const retryWouldRestartLockedAudio = started && !allowReplay && !allowSeek
+
+  function retryLoad() {
+    const audio = audioRef.current
+    if (!audio || retryWouldRestartLockedAudio) return
+    setError('')
+    setBuffering(true)
+    setCanPlay(false)
+    audio.load()
   }
 
   function seek(value: number) {
@@ -205,7 +293,18 @@ function AudioController({ media, disabled, partTitle, onPlaybackChange }: { med
     if (!audio || !allowSeek) return
     audio.currentTime = value
     setPosition(value)
+    setEnded(false)
   }
+
+  const status = error
+    ? ''
+    : buffering
+      ? 'Buffering audio…'
+      : playing
+        ? 'Audio is playing.'
+        : canPlay
+          ? 'Audio is ready.'
+          : 'Loading audio metadata…'
 
   return (
     <div className="audio-controller">
@@ -217,6 +316,7 @@ function AudioController({ media, disabled, partTitle, onPlaybackChange }: { med
         <div className="audio-info">
           <strong>{trackTitle}</strong>
           <span className="audio-time">{formatAudioTime(position)} / {formatAudioTime(duration)}</span>
+          {status && <p className={`audio-status${buffering ? ' audio-status-buffering' : ''}`} role="status">{status}</p>}
         </div>
         {playing && !allowPause && <span className="audio-live-badge" role="status">Audio is playing</span>}
         <button type="button" className="audio-replay" onClick={replay} disabled={disabled || !allowReplay} title={allowReplay ? 'Replay from the start' : 'Replay is not allowed in this test'} aria-label="Replay audio from the start">
@@ -255,7 +355,12 @@ function AudioController({ media, disabled, partTitle, onPlaybackChange }: { med
       </label>
       {!allowSeek && <p className="audio-policy">Seeking is disabled for this part.</p>}
       {!allowReplay && <p className="audio-policy">Replay is disabled for this part.</p>}
-      {error && <p className="audio-error" role="alert">{error}</p>}
+      {error && (
+        <div className="audio-error-actions">
+          <p className="audio-error" role="alert">{retryWouldRestartLockedAudio ? `${error} Retry is unavailable because reloading would restart audio, and replay and seeking are disabled for this part.` : error}</p>
+          {!retryWouldRestartLockedAudio && <button type="button" className="audio-retry" onClick={retryLoad} disabled={disabled}>Retry loading audio</button>}
+        </div>
+      )}
     </div>
   )
 }

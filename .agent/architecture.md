@@ -2,6 +2,29 @@
 
 ## System Shape
 
+### UI / performance boundary decision (2026-09-11)
+
+The improvement plan is `docs/ui-performance-improvements.md`. Autosave may gain a bounded
+maximum wait and more precise local/server status, but server deadlines, accepted sequences,
+idempotency and IndexedDB replay compatibility remain unchanged. Keep full-state batches unless
+delta ordering and reconnect behavior can be proved by regression tests; smaller payloads do not
+justify a recovery regression. Countdown rendering may be isolated, never made authoritative.
+Redis duplicate/stale responses must report the maximum accepted persisted/buffered sequence
+and label buffer-only acknowledgment as `Buffered`; an ACK must not falsely promise a completed
+PostgreSQL flush. The existing response shape and per-client buffer lookup remain unchanged.
+Late expiry responses must be ignored after leaving the associated attempt.
+Submission dialogs must preserve focus across ticks and offer review counts. Reduced-motion
+preferences replace flashing with a static, text-labelled warning, not removal of the warning.
+Marking pagination must keep complete sittings and teacher scope, use owned Scoring queries and
+typed directory contracts only, and preserve existing consumers with an additive contract.
+`GET /api/admin/marking/writing/page` uses zero-based `page`, size 1–100 (default 25),
+optional `status`, `examId`, `q`, and returns `attempts`, `page`, `size`, `totalCount`,
+`examOptions: [{id, label}]`. Facets contain distinct exams with Writing work visible to the
+caller, independent of current filters/page, so pagination cannot hide valid filter choices.
+Free-text search scans eligible metadata plus typed directory labels before slicing; only
+essay entity loading is page-bounded. No cross-schema join or identity denormalization is added.
+No live deployment or persisted exam/result change is authorized by this local improvement pass.
+
 The platform is a modular monolith with a standalone React SPA. The API host owns process lifecycle, authentication, rate limiting, health checks, and HTTP routing; domain modules own their application and persistence boundaries:
 
 ```text

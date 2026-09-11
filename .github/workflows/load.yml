@@ -12,6 +12,18 @@ on:
       duration:
         description: How long to hold that load
         default: "2m"
+      submission_burst_prep_seconds:
+        description: Seconds between setup and synchronized submission-burst submit
+        default: "45"
+      workload:
+        description: Harness workload
+        type: choice
+        default: autosave
+        options:
+          - autosave
+          - long-writing
+          - reconnect-replay
+          - submission-burst
 
 jobs:
   autosave:
@@ -39,8 +51,11 @@ jobs:
         run: k6 run tests/load/autosave.js
         env:
           BASE_URL: http://localhost:8091
+          IELTS_LOAD_TARGET: disposable
+          WORKLOAD: ${{ inputs.workload }}
           VUS: ${{ inputs.vus }}
           DURATION: ${{ inputs.duration }}
+          SUBMISSION_BURST_PREP_SECONDS: ${{ inputs.submission_burst_prep_seconds }}
 
       - name: Stack logs
         if: failure()

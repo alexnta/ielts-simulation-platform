@@ -2,6 +2,8 @@ package com.ielts.api.scoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -206,6 +208,70 @@ class WritingMarkingPostgreSqlIntegrationTests {
         assertThat(queuedAttempt("?examId=" + UUID.randomUUID(), attemptId)).isNull();
     }
 
+
+    @Test
+    @DisplayName("pages the marking queue at sitting level and reports the total count")
+    void pagesTheQueueAtSittingLevel() {
+        String marker = "page-" + UUID.randomUUID();
+        List<UUID> attempts = new ArrayList<>();
+        for (int index = 0; index < 3; index++) {
+            String token = registerAndSignInCandidate(marker + "-student-" + index + "@ielts.test",
+                    "Paged Candidate " + marker + " " + index);
+            attempts.add(submittedWritingAttempt("Paged essay " + index + ".", token));
+        }
+        attempts.forEach(this::awaitQueue);
+
+        JsonNode first = queuePage("?status=PendingReview&q=" + encode(marker) + "&page=0&size=2");
+        assertThat(first.get("page").asInt()).isZero();
+        assertThat(first.get("size").asInt()).isEqualTo(2);
+        assertThat(first.get("totalCount").asLong()).isEqualTo(3);
+        assertThat(first.get("attempts")).hasSize(2);
+        first.get("attempts").forEach(row -> assertThat(row.get("tasks")).hasSize(2));
+        assertThat(examOptionIds(first.get("examOptions"))).contains(EXAM_ID.toString());
+
+        JsonNode emptySearch = queuePage("?status=Marked&q=" + encode("no-match-" + marker) + "&page=9&size=2");
+        assertThat(emptySearch.get("attempts")).isEmpty();
+        assertThat(emptySearch.get("totalCount").asLong()).isZero();
+        // The facet is the visible Writing-exam set, not the current page, status or search result.
+        assertThat(examOptionIds(emptySearch.get("examOptions"))).contains(EXAM_ID.toString());
+
+        JsonNode second = queuePage("?status=PendingReview&q=" + encode(marker) + "&page=1&size=2");
+        assertThat(second.get("page").asInt()).isEqualTo(1);
+        assertThat(second.get("totalCount").asLong()).isEqualTo(3);
+        assertThat(second.get("attempts")).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("paged status filters keep all tasks for a mixed-status sitting")
+    void pagedStatusFiltersKeepTheWholeSitting() {
+        String marker = "mixed-" + UUID.randomUUID();
+        String token = registerAndSignInCandidate(marker + "@ielts.test", "Mixed Candidate " + marker);
+        UUID attemptId = submittedWritingAttempt("A mixed-status essay.", token);
+        List<JsonNode> tasks = awaitQueue(attemptId);
+        mark(tasks.get(0), Map.of("mode", "Overall", "overallBand", 6.0));
+
+        JsonNode body = queuePage("?status=PendingReview&q=" + encode(marker) + "&page=0&size=10");
+        assertThat(body.get("totalCount").asLong()).isEqualTo(1);
+        JsonNode attempt = body.get("attempts").get(0);
+        assertThat(attempt.get("attemptId").stringValue()).isEqualTo(attemptId.toString());
+        assertThat(attempt.get("status").stringValue()).isEqualTo("PartiallyMarked");
+        assertThat(attempt.get("markedTaskCount").asInt()).isEqualTo(1);
+        assertThat(attempt.get("tasks")).hasSize(2);
+        assertThat(attempt.get("tasks").get(0).get("status").stringValue()).isEqualTo("Marked");
+        assertThat(attempt.get("tasks").get(1).get("status").stringValue()).isEqualTo("PendingReview");
+    }
+
+    @Test
+    @DisplayName("paged queue refuses invalid page bounds")
+    void pagedQueueRefusesInvalidBounds() {
+        for (String query : List.of("?page=-1&size=25", "?page=0&size=0", "?page=0&size=101")) {
+            ResponseEntity<JsonNode> response = rest.exchange("/api/admin/marking/writing/page" + query,
+                    HttpMethod.GET, new HttpEntity<>(adminHeaders()), JsonNode.class);
+            assertThat(response.getStatusCode()).as(query).isEqualTo(HttpStatus.BAD_REQUEST);
+            assertThat(response.getBody().get("error").stringValue()).contains("size");
+        }
+    }
+
     @Test
     @DisplayName("leaves the name blank for a walk-in sitting nobody signed in for")
     void leavesTheNameBlankForAWalkInSitting() {
@@ -332,6 +398,33 @@ class WritingMarkingPostgreSqlIntegrationTests {
 
         assertThat(asStaff.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(asStaff.getBody().get("attemptId").stringValue()).isEqualTo(attemptId.toString());
+    }
+
+
+    private JsonNode queuePage(String query) {
+        return rest.exchange("/api/admin/marking/writing/page" + query, HttpMethod.GET,
+                new HttpEntity<>(adminHeaders()), JsonNode.class).getBody();
+    }
+
+    private String registerAndSignInCandidate(String email, String displayName) {
+        ResponseEntity<JsonNode> registered = rest.postForEntity("/api/candidates/register",
+                Map.of("email", email, "displayName", displayName, "password", "candidate-password-1"),
+                JsonNode.class);
+        assertThat(registered.getStatusCode()).as("register: %s", registered.getBody()).isEqualTo(HttpStatus.CREATED);
+        ResponseEntity<JsonNode> signedIn = rest.postForEntity("/api/candidates/auth/login",
+                Map.of("email", email, "password", "candidate-password-1"), JsonNode.class);
+        assertThat(signedIn.getStatusCode()).as("login: %s", signedIn.getBody()).isEqualTo(HttpStatus.OK);
+        return signedIn.getBody().get("token").stringValue();
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    }
+
+    private static List<String> examOptionIds(JsonNode options) {
+        List<String> ids = new ArrayList<>();
+        options.forEach(option -> ids.add(option.get("id").stringValue()));
+        return ids;
     }
 
     /** Re-opens one queued task, which is where the saved detail is visible. */

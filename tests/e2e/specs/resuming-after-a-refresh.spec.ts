@@ -19,7 +19,7 @@ test('a refresh mid-paper keeps the answers and the clock', async ({ page, reque
 
   await page.getByRole('radio', { name: READING.q1.radio }).check()
   await page.getByRole('textbox', { name: 'Answer' }).fill(READING.q3.text)
-  await expect(page.getByText('Autosave: All changes saved')).toBeVisible()
+  await expect(page.getByText('Autosave: Saved to server')).toBeVisible()
 
   await page.reload()
 

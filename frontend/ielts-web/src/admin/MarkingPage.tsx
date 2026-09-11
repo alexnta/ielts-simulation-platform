@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   AdminUnauthorizedError,
@@ -7,6 +7,8 @@ import {
   type CriterionFeedback,
   type WritingAnnotation,
   type WritingQueueAttempt,
+  type WritingQueueExamOption,
+  type WritingQueuePage,
   type WritingQueueTask,
   type WritingSubmissionDetails,
 } from './api'
@@ -22,43 +24,43 @@ const criteria = [
 
 type CriterionKey = (typeof criteria)[number][0]
 type Bands = Record<CriterionKey, number>
-type ExamOption = { id: string; label: string }
-
 const emptyBands: Bands = { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }
 
-/**
- * How many sittings are drawn at once. The queue is not paged on the server —
- * candidate and exam names are resolved at read time, so the filter has to see
- * every row — but a term's worth of papers is still too many to put on screen,
- * so the table grows on request instead.
- */
+/** How many sittings the server returns per page. */
 const pageSize = 25
 
 export function MarkingPage() {
   const navigate = useNavigate()
   const [attempts, setAttempts] = useState<WritingQueueAttempt[]>([])
-  const [examOptions, setExamOptions] = useState<ExamOption[]>([])
+  const [examOptions, setExamOptions] = useState<WritingQueueExamOption[]>([])
   const [filter, setFilter] = useState<'PendingReview' | 'Marked' | ''>('PendingReview')
   const [examId, setExamId] = useState('')
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [visible, setVisible] = useState(pageSize)
+  const [page, setPage] = useState(0)
+  const [totalCount, setTotalCount] = useState(0)
   const [open, setOpen] = useState<WritingSubmissionDetails | null>(null)
   const [prompt, setPrompt] = useState('')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(true)
+  const requestSeq = useRef(0)
   const loadFromEffect = useEffectEvent(load)
 
   // Typing in the search box should not fire a request per keystroke.
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    const timer = setTimeout(() => {
+      setPage(0)
+      setDebouncedSearch(search.trim())
+    }, 300)
     return () => clearTimeout(timer)
   }, [search])
 
-  useEffect(() => { void loadFromEffect() }, [filter, examId, debouncedSearch])
+  useEffect(() => { void loadFromEffect() }, [filter, examId, debouncedSearch, page])
 
   async function load() {
+    const seq = requestSeq.current + 1
+    requestSeq.current = seq
     setLoading(true)
     setError('')
     try {
@@ -66,20 +68,27 @@ export function MarkingPage() {
       if (filter) query.set('status', filter)
       if (examId) query.set('examId', examId)
       if (debouncedSearch) query.set('q', debouncedSearch)
-      const suffix = query.toString()
-      const response = await adminFetch(`/api/admin/marking/writing${suffix ? `?${suffix}` : ''}`)
+      query.set('page', String(page))
+      query.set('size', String(pageSize))
+      const response = await adminFetch(`/api/admin/marking/writing/page?${query.toString()}`)
       if (!response.ok) throw new Error(String(response.status))
-      const body = await response.json() as { attempts: WritingQueueAttempt[] }
+      const body = await response.json() as WritingQueuePage
+      if (seq !== requestSeq.current) return
+      setExamOptions(body.examOptions)
+      setTotalCount(body.totalCount)
+      const lastPage = Math.max(0, Math.ceil(body.totalCount / pageSize) - 1)
+      if (page > lastPage) {
+        setAttempts([])
+        setPage(lastPage)
+        return
+      }
       setAttempts(body.attempts)
-      setVisible(pageSize)
-      // Only offer exams that actually have papers, and only refresh the list
-      // from an unnarrowed response so choosing one cannot empty the dropdown.
-      if (!examId) setExamOptions(distinctExams(body.attempts))
     } catch (exception) {
+      if (seq !== requestSeq.current) return
       if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
       setError('Could not load the marking queue.')
     } finally {
-      setLoading(false)
+      if (seq === requestSeq.current) setLoading(false)
     }
   }
 
@@ -161,14 +170,14 @@ export function MarkingPage() {
         </div>
         <div className="admin-field">
           <label htmlFor="marking-exam">Exam</label>
-          <select id="marking-exam" value={examId} onChange={(event) => setExamId(event.target.value)}>
+          <select id="marking-exam" value={examId} onChange={(event) => { setPage(0); setExamId(event.target.value) }}>
             <option value="">All exams</option>
             {examOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
           </select>
         </div>
         <div className="admin-field">
           <label htmlFor="marking-status">Status</label>
-          <select id="marking-status" value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
+          <select id="marking-status" value={filter} onChange={(event) => { setPage(0); setFilter(event.target.value as typeof filter) }}>
             <option value="PendingReview">Awaiting marking</option>
             <option value="Marked">Marked</option>
             <option value="">All</option>
@@ -191,7 +200,7 @@ export function MarkingPage() {
             </tr>
           </thead>
           <tbody>
-            {attempts.slice(0, visible).map((attempt) => (
+            {attempts.map((attempt) => (
               <tr key={attempt.attemptId}>
                 <td>
                   {attempt.candidateName
@@ -227,10 +236,19 @@ export function MarkingPage() {
         </table>
       )}
 
-      {!loading && attempts.length > visible && (
+      {!loading && totalCount > 0 && (
         <div className="marking-more">
-          <button onClick={() => setVisible((current) => current + pageSize)}>
-            Show more — {attempts.length - visible} sitting{attempts.length - visible === 1 ? '' : 's'} not shown
+          <button onClick={() => setPage((current) => Math.max(0, current - 1))} disabled={page === 0}>
+            Previous
+          </button>
+          <span className="admin-subtle">
+            Page {page + 1} of {Math.max(1, Math.ceil(totalCount / pageSize))} · {totalCount} sitting{totalCount === 1 ? '' : 's'}
+          </span>
+          <button
+            onClick={() => setPage((current) => current + 1)}
+            disabled={(page + 1) * pageSize >= totalCount}
+          >
+            Next
           </button>
         </div>
       )}
@@ -246,17 +264,6 @@ function ProgressBadge({ attempt }: { attempt: WritingQueueAttempt }) {
     return <span className="admin-badge draft">{attempt.markedTaskCount} of {attempt.taskCount} marked</span>
   }
   return <span className="admin-badge missing">Awaiting marking</span>
-}
-
-/** Exams that actually have papers in the queue, for the narrowing dropdown. */
-function distinctExams(attempts: WritingQueueAttempt[]): ExamOption[] {
-  const byId = new Map<string, string>()
-  for (const attempt of attempts) {
-    if (!byId.has(attempt.examId)) {
-      byId.set(attempt.examId, attempt.examCode ?? attempt.examName ?? attempt.examId)
-    }
-  }
-  return [...byId].map(([id, label]) => ({ id, label })).sort((left, right) => left.label.localeCompare(right.label))
 }
 
 function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnauthorized }: {
