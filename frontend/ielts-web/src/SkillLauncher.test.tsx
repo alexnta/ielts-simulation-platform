@@ -48,6 +48,7 @@ function renderLibrary(selectedSkill: LauncherMode, exams = library, history?: A
     <SkillLauncher
       exams={exams}
       candidateName=""
+      candidateNameLocked={history !== undefined}
       selectedSkill={selectedSkill}
       busy={false}
       message=""
@@ -61,6 +62,36 @@ function renderLibrary(selectedSkill: LauncherMode, exams = library, history?: A
 }
 
 describe('SkillLauncher', () => {
+  it('announces the result count and clears search filters', async () => {
+    renderLibrary('Reading')
+    expect(screen.getByText('Showing 3 of 3 papers')).toBeTruthy()
+    await userEvent.type(screen.getByLabelText('Search papers'), 'no-such-paper')
+    expect(screen.getByText('Showing 0 of 3 papers')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }))
+    expect(screen.getByText('Showing 3 of 3 papers')).toBeTruthy()
+    expect((screen.getByLabelText('Search papers') as HTMLInputElement).value).toBe('')
+  })
+
+  it('does not label a Full test in progress for an open standalone section', async () => {
+    const fullPaper = library[4]
+    renderLibrary('Full', library, [historyEntry(fullPaper, 'InProgress', 'Reading')])
+    await userEvent.selectOptions(screen.getByLabelText('Completion status'), 'in-progress')
+    expect(screen.queryByRole('heading', { name: 'A whole sitting' })).toBeNull()
+    await userEvent.selectOptions(screen.getByLabelText('Completion status'), 'not-started')
+    expect(screen.getByRole('heading', { name: 'A whole sitting' })).toBeTruthy()
+  })
+
+  it('offers signed-in shortcuts to classes and attempt history', () => {
+    renderLibrary('Reading', library, [])
+    expect(screen.getByRole('link', { name: 'My classes' }).getAttribute('href')).toBe('#my-classes')
+    expect(screen.getByRole('link', { name: 'My attempts' }).getAttribute('href')).toBe('#my-attempts')
+  })
+
+  it('shows paper codes so candidates can identify search results', () => {
+    renderLibrary('Reading')
+    expect(screen.getByText('READING-ONLY')).toBeTruthy()
+  })
+
   // Every exam used to be listed under every skill, greyed out. With a library
   // of any size that buries the papers the tab can actually start.
   it('lists only the papers the chosen skill can start', () => {

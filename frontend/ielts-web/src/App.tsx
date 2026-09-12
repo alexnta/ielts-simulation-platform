@@ -744,17 +744,8 @@ function CandidateApp() {
   if (!attempt) {
     return (
       <>
-        <CandidateAccountPanel profile={candidate} onChange={setCandidate} />
-        {candidate && (
-          <ClassesPanel
-            classes={classes}
-            exams={exams}
-            busy={busy}
-            onJoined={() => setClassesVersion((version) => version + 1)}
-            onStart={requestStart}
-          />
-        )}
         <SkillLauncher
+          accountPanel={<CandidateAccountPanel profile={candidate} onChange={setCandidate} />}
           exams={exams}
           candidateName={candidate?.displayName ?? candidateName}
           candidateNameLocked={Boolean(candidate)}
@@ -767,14 +758,27 @@ function CandidateApp() {
           onStartFullTest={requestFullStart}
           history={candidate ? history : undefined}
         />
+        {candidate && (
+          <div id="my-classes">
+            <ClassesPanel
+              classes={classes}
+              exams={exams}
+              busy={busy}
+              onJoined={() => setClassesVersion((version) => version + 1)}
+              onStart={requestStart}
+            />
+          </div>
+        )}
         {pendingStart && <ListeningReadiness title={`Sound check: ${pendingStart.exam.name}`} onContinue={confirmListeningReady} onCancel={() => setPendingStart(null)} />}
         {candidate && (
-          <AttemptHistory
-            entries={history}
-            exams={exams}
-            onOpenResult={(attemptId) => navigate(`/results/${attemptId}`)}
-            onResume={(id) => { void resumeFromHistory(id) }}
-          />
+          <div id="my-attempts">
+            <AttemptHistory
+              entries={history}
+              exams={exams}
+              onOpenResult={(attemptId) => navigate(`/results/${attemptId}`)}
+              onResume={(id) => { void resumeFromHistory(id) }}
+            />
+          </div>
         )}
       </>
     )

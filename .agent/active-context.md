@@ -2,6 +2,54 @@
 
 ## Current State
 
+- GitHub handoff (2026-09-12): user requested publishing the deployed Reading and entry
+  UI changes to `origin/main` (`alexnta/ielts-simulation-platform`). Authenticated fetch
+  confirmed no divergence before commit. Delivery includes source, regressions and design/
+  verification notes; excludes `library-current.png`, runtime artifacts and secrets.
+  Publication verification compares the resulting commit with the remote main ref.
+  This Git-only handoff does not rebuild/restart production or configure auto-deployment.
+
+- Latest UI/UX polish and web-only rollout (2026-09-12): entry surfaces now follow
+  `DESIGN.md` (navy/teal, responsive paper grid, codes/count/reset, account below brand,
+  classes/history shortcuts, staff password visibility and mobile-first sign-in).
+  Fixed standalone attempts incorrectly setting Full status, and the prior MarkingPage
+  mount-debounce/page-reset race; both have regression coverage. Final source verification:
+  179 unit tests, lint/build, E2E typecheck and eight preview browser tests passed.
+  New web image `de3e482693ff`; public and loopback HTML plus all four JS/CSS assets match
+  the build, readiness Healthy and catalogue 18 exams. API/PostgreSQL/Redis/backup IDs
+  and start times unchanged. Rollback web: `ielts-web:rollback-entry-20260912`.
+  Eight post-deploy public-domain browser checks also passed with mocked API traffic;
+  details: `docs/entry-ui-polish.md`. Git publication is covered by the handoff below;
+  no persistent automatic delivery workflow was configured.
+
+- Admin login diagnostic (2026-09-12): user reported invalid credentials after
+  deployment. Read-only comparison confirms the configured seed password matches
+  the active account's stored hash and running API configuration. Local login and
+  authenticated marking-page GET returned 200. A fresh real Chromium session on
+  `https://ieltstest.fun/admin/login` also returned 200 and reached `/admin`.
+  No password reset or account/config changes made; login checks update normal
+  last-login metadata. A non-browser public request returned 403, but the actual
+  browser sign-in succeeded. Credentials/tokens are not recorded in these notes.
+
+- Latest deployment (2026-09-12): user explicitly requested deploying the pending
+  UI repair. Built current working-tree web plus API and recreated only `web`/`api`
+  in the `ielts` compose project; PostgreSQL/Redis were not restarted. Deploying API
+  together was required by the Sep-11 admin `/api/admin/marking/writing/page` contract.
+  Public `https://ieltstest.fun` and loopback serve identical new note-completion
+  assets (`index-D59udGLO.js`, `index-Bb__dntY.css`); both readiness endpoints are
+  Healthy and catalogue has 18 exams. Flyway reports no migration necessary.
+  Rollback images retained as `ielts-web:rollback-20260912` and
+  `ielts-api:rollback-20260912`. Source remains uncommitted/unpushed; see
+  `docs/reading-note-completion.md` for local-test and deployment evidence.
+  CI has test/build jobs only, not automatic production delivery. The admin pagination
+  debounce race noted during this earlier release is fixed by the entry-polish pass above.
+- Latest infrastructure update (2026-09-12): installed `cloudflared 2026.9.1`
+  from Cloudflare's signed APT repository; user subsequently registered the systemd
+  service with the private token. Fresh `systemctl is-active cloudflared` returns
+  `active`. User reports `ieltstest.fun` works and selected public Access Bypass.
+  This supersedes earlier token-pending/private-only deployment notes. Public routing
+  and Access configuration have not been independently audited here. Application
+  containers were not restarted during the Reading fix. Never record the tunnel token.
 - Memory layer: initialized and current.
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, Admin, Candidate and Classroom modules are implemented; SPA covers Listening, Reading, Writing, Speaking, post-submit results, classes, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.

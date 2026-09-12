@@ -1,40 +1,24 @@
 .library-filters {
-  display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(180px, 240px);
-  gap: 12px;
-  margin: 0 0 18px;
-  padding: 14px;
-  border: 1px solid #d9dee3;
-  border-radius: 5px;
-  background: #ffffff;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px;
 }
-
 .library-filters label {
-  display: grid;
-  gap: 6px;
-  color: #414850;
-  font-size: 0.8rem;
-  font-weight: 700;
+  display: grid; flex: 1 1 220px; gap: 8px;
+  color: var(--portal-text); font-size: 0.8rem; font-weight: 700;
 }
-
-.library-filters input,
-.library-filters select {
-  min-height: 38px;
-  border: 1px solid #bfc6cd;
-  border-radius: 3px;
-  background: #ffffff;
-  color: #20252b;
-  padding: 8px 10px;
+.library-filters label:has(select) { flex: 0 1 240px; }
+.library-filters input, .library-filters select {
+  width: 100%; min-height: 46px; min-width: 0; border: 1px solid var(--portal-border);
+  border-radius: 8px; background: var(--portal-surface); color: var(--portal-text); padding: 10px 12px;
 }
-
-.library-filters input:focus,
-.library-filters select:focus {
-  border-color: #a12631;
-  box-shadow: 0 0 0 3px rgb(161 38 49 / 16%);
-}
-
-@media (max-width: 720px) {
-  .library-filters {
-    grid-template-columns: 1fr;
-  }
+.library-search-field { position: relative; display: block; }
+.library-search-field > svg { position: absolute; top: 14px; left: 14px; color: var(--portal-muted); pointer-events: none; }
+.library-search-field input { padding-left: 42px; }
+.library-results-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px; margin-bottom: 8px; }
+.library-results-bar p { color: var(--portal-muted); font-size: 0.8rem; margin: 0; }
+.library-results-bar button { min-height: 44px; border: 0; background: transparent; color: var(--portal-teal); font-size: 0.85rem; font-weight: 700; text-decoration: underline; cursor: pointer; }
+@media (max-width: 600px) {
+  .library-filters label, .library-filters label:has(select) { flex-basis: 100%; }
 }

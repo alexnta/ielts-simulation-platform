@@ -2,6 +2,19 @@
 
 ## System Shape
 
+### Reading note-completion presentation (2026-09-12)
+
+`CAM-READING-TEST-01` and its Full Test copy already contain text, not screenshot-only
+questions. Their persisted group instructions contain `(number) .........` markers while
+each GapFill prompt repeats the sentence, causing duplicated question cards and collapsed
+line breaks. The SPA now tokenizes fully mapped, single-blank Reading note/summary groups
+at the presentation boundary. `questionGroupKinds.ts` owns strict recognition and number-to-ID
+mapping; `NoteCompletionGroup.tsx` renders controlled inline inputs using the existing answer
+and review callbacks. Ambiguous groups and structured word-bank summaries retain their
+previous renderers. No API contract, scoring, persistence schema, question ID, published
+version or attempt snapshot changes. This is a concrete persisted-content compatibility
+requirement, not a general OCR parser. Local source verification is separate from deployment.
+
 ### UI / performance boundary decision (2026-09-11)
 
 The improvement plan is `docs/ui-performance-improvements.md`. Autosave may gain a bounded
@@ -349,3 +362,12 @@ Multiple-select is unaffected: those answers are option ids, not English, and th
 - `POST /api/attempts/{id}/answers/batch` prefers the buffer path: it validates against the immutable snapshot, enforces per-client sequence monotonicity against the Redis state, and acknowledges `durableState: "Buffered"`. Any Redis failure falls back to the PostgreSQL transaction in the same request.
 - `AttemptBufferFlushWorker` drains buffered attempts using short distributed locks (`attempt:flushlock:{id}`); `ApplyBufferedState` applies each client's batch only when its sequence is newer than the persisted sequence, so an older flush can never overwrite newer accepted answers. Buffer keys are cleared only after a committed flush.
 - `GET /api/attempts/{id}` overlays buffered-but-unflushed state over PostgreSQL for in-progress attempts so a refresh never loses the last acknowledged answers. Submit flushes the buffer before creating the immutable submission snapshot.
+
+
+## Portal presentation scope (2026-09-12)
+
+`DESIGN.md` records the entry-surface design source of truth. Library/account composition
+and staff entry share a scoped `--portal-*` palette; exam theme variables and state remain
+owned by the exam shell. No new API/persistence contracts are introduced. Full-test library
+status uses session-scoped history only. Marking search skips no-op normalized queries to
+avoid a mount-time debounce resetting the selected page. Tests lock both presentation fixes.

@@ -55,6 +55,11 @@ The timer is display state only. Attempt expiry is always decided by the server.
 - Matching drag/drop must support assign, replace where allowed, and drag-back-to-bank unassign.
 - Every drag/drop action requires a keyboard alternative.
 - Inline gap-fill inputs must be rendered as structured tokens inside the passage/summary without breaking line flow.
+- Published Reading notes stored as numbered gaps in `instructions` may be tokenized at
+  render time only when every single-blank GapFill question maps exactly once by question
+  number. Preserve paragraph/bullet line breaks, original question IDs, review flags and
+  palette focus. Missing, duplicate or unknown mappings retain the existing question cards;
+  do not rewrite published content or infer answers to repair presentation.
 - Inputs need stable question/blank IDs, accessible labels, and deterministic answer serialization.
 - Audio controls must show the approved play/pause/volume/progress behavior and handle CDN failure visibly.
 
@@ -117,3 +122,16 @@ Use CSS design tokens/variables rather than component-specific hardcoded colors.
   not count as completing a full session. Single-prompt Writing must not promise both tasks.
 - A network/server error fetching a result offers retry. Unavailable/unauthorized results retain
   the same privacy-preserving message; errors must not reveal whether another candidate owns it.
+
+
+## Entry surfaces (2026-09-12)
+
+- `DESIGN.md` is the portal design brief: library and staff entry use scoped navy/teal
+  tokens, while `.exam-shell` retains its four themes and existing interaction rules.
+- Keep branding first, optional candidate account controls below it, and visible header
+  shortcuts to signed-in classes/history when those panels follow the library.
+- Show paper codes, accurate filtered counts and a Clear filters action; status for a Full
+  test must come from a Full test session, not an unrelated standalone section attempt.
+- Staff sign-in keeps exact password values when showing/hiding them, never shows Sign out
+  while unauthenticated, and places the actual form before supporting copy on mobile.
+- Search debounce must not reset pagination when the normalized search has not changed.

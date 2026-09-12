@@ -4,11 +4,12 @@ import type { AttemptNote, PassageHighlight } from './annotationsDb'
 import type { Part, Question, Section } from './examTypes'
 import { parseJson, readImage, answerText, answerList, type AnswerValue } from './examTypes'
 import { MatchingGroup, SummaryCompletionGroup, TableCompletionGroup } from './QuestionRenderers'
-import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup } from './questionGroupKinds'
+import { isMatchingGroup, isSummaryCompletionGroup, isTableCompletionGroup, parseNoteCompletion } from './questionGroupKinds'
 import { ExamImage } from './ExamImage'
 import { QuestionNavBar } from './QuestionNavBar'
 import { ResizableSplit } from './ResizableSplit'
 import { NotesPanel } from './NotesPanel'
+import { NoteCompletionGroup } from './NoteCompletionGroup'
 
 type Option = { id: string; label: string }
 type Definition = { prompt?: string; options?: Option[]; blankId?: string; maxSelections?: number }
@@ -60,7 +61,11 @@ export function ReadingWorkspace({ section, answers, reviewFlags, disabled, high
     if (containingPartIndex !== partIndex) setPartIndex(containingPartIndex)
     setSelectedQuestionId(question.id)
     setMobilePane('questions')
-    window.setTimeout(() => questionRefs.current[question.id]?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 0)
+    window.setTimeout(() => {
+      const target = questionRefs.current[question.id]
+      target?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      if (target instanceof HTMLInputElement) target.focus({ preventScroll: true })
+    }, 0)
   }
 
   return (
@@ -110,6 +115,15 @@ export function ReadingWorkspace({ section, answers, reviewFlags, disabled, high
 
                 if (isSummaryCompletionGroup(group)) {
                   return <SummaryCompletionGroup key={group.id} group={group} answers={answers} reviewFlags={reviewFlags} disabled={disabled} onAnswer={onAnswer} onReview={onReview} />
+                }
+
+                const noteBlocks = parseNoteCompletion(group)
+                if (noteBlocks) {
+                  return <NoteCompletionGroup key={group.id} group={group} blocks={noteBlocks}
+                    answers={answers} reviewFlags={reviewFlags} currentQuestionId={currentQuestionId}
+                    disabled={disabled} onAnswer={onAnswer} onReview={onReview}
+                    onFocusQuestion={setSelectedQuestionId}
+                    registerInput={(id, element) => { questionRefs.current[id] = element }} />
                 }
 
                 return (

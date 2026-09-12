@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { BookOpenText, Clock3, Headphones, LayoutList, Mic2, PenLine } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { ArrowRight, BookOpenText, Clock3, Headphones, LayoutList, Mic2, PenLine, Search } from 'lucide-react'
 import type { AttemptHistoryEntry } from './candidateAuth'
 import type { ExamSummary, Skill } from './examTypes'
 import './libraryEnhancements.css'
@@ -64,7 +64,6 @@ function statusFor(exam: ExamSummary, mode: LauncherMode, history: AttemptHistor
     entry.examVersionId === exam.examVersionId
     && sectionTypes.includes(entry.sectionType as Skill)
   ))
-  if (related.some((entry) => openStatuses.has(entry.status))) return 'in-progress'
   if (mode === 'Full') {
     const sessions = new Map<string, AttemptHistoryEntry[]>()
     for (const entry of related) {
@@ -78,6 +77,7 @@ function statusFor(exam: ExamSummary, mode: LauncherMode, history: AttemptHistor
     }
     return 'not-started'
   }
+  if (related.some((entry) => openStatuses.has(entry.status))) return 'in-progress'
   return related.some((entry) => finishedStatuses.has(entry.status)) ? 'completed' : 'not-started'
 }
 
@@ -105,6 +105,7 @@ function questionLabel(mode: LauncherMode, count: number): string {
 
 type Props = {
   exams: ExamSummary[]
+  accountPanel?: ReactNode
   candidateName: string
   /** Signed in: the name comes from the account, so it is shown but not editable here. */
   candidateNameLocked?: boolean
@@ -120,7 +121,7 @@ type Props = {
 }
 
 export function SkillLauncher({
-  exams, candidateName, candidateNameLocked = false, selectedSkill, busy, message,
+  exams, accountPanel, candidateName, candidateNameLocked = false, selectedSkill, busy, message,
   onCandidateNameChange, onSelectSkill, onStart, onStartFullTest, history,
 }: Props) {
   const [search, setSearch] = useState('')
@@ -129,6 +130,7 @@ export function SkillLauncher({
   const SelectedIcon = skillIcons[selectedSkill]
   const isFull = selectedSkill === 'Full'
   const signedInFilters = history !== undefined
+  const hasFilters = Boolean(search) || (signedInFilters && statusFilter !== 'all')
   const startable = exams.filter((exam) => canSit(exam, selectedSkill))
   const visibleExams = startable.filter((exam) => {
     if (!matchesSearch(exam, selectedSkill, search)) return false
@@ -148,9 +150,14 @@ export function SkillLauncher({
           </div>
         </div>
         <div className="library-header-actions">
-          <p>Computer-delivered exam practice</p>
+          {candidateNameLocked ? <nav className="library-quick-links" aria-label="Your practice">
+            <a href="#my-classes">My classes</a>
+            <a href="#my-attempts">My attempts</a>
+          </nav> : <p>Academic practice. At your pace.</p>}
         </div>
       </header>
+
+      {accountPanel && <div className="library-account-area">{accountPanel}</div>}
 
       <section className="library-intro">
         <div>
@@ -182,13 +189,13 @@ export function SkillLauncher({
             <button key={skill.name} className={selectedSkill === skill.name ? 'active' : ''} onClick={() => onSelectSkill(skill.name)} aria-pressed={selectedSkill === skill.name}>
               <Icon size={19} aria-hidden="true" />
               {skill.label}
-
+              <span className="skill-count" aria-hidden="true">{exams.filter((exam) => canSit(exam, skill.name)).length}</span>
             </button>
           )
         })}
       </nav>
 
-      <section id="library-content" className="library-content" aria-live="polite">
+      <section id="library-content" className="library-content" tabIndex={-1}>
         <div className="skill-summary">
           <SelectedIcon size={22} aria-hidden="true" />
           <div>
@@ -200,12 +207,15 @@ export function SkillLauncher({
         <div className="library-filters" aria-label="Filter practice papers">
           <label>
             Search papers
+            <span className="library-search-field">
+            <Search size={18} aria-hidden="true" />
             <input
               type="search"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="Search by paper name, code or skill"
             />
+            </span>
           </label>
           {signedInFilters && (
             <label>
@@ -220,6 +230,12 @@ export function SkillLauncher({
           )}
         </div>
 
+        <div className="library-results-bar">
+          <p role="status">Showing {visibleExams.length} of {startable.length} {startable.length === 1 ? 'paper' : 'papers'}</p>
+          {hasFilters && <button type="button" onClick={() => { setSearch(''); setStatusFilter('all') }}>Clear filters</button>}
+        </div>
+
+        <div className="exam-grid">
         {startable.length === 0
           ? <div className="empty-library">{exams.length === 0
               ? 'No published practice exam is available.'
@@ -233,10 +249,12 @@ export function SkillLauncher({
                 index={index + 1}
                 mode={selectedSkill}
                 busy={busy}
+                status={statusFor(exam, selectedSkill, history)}
                 onStart={onStart}
                 onStartFullTest={onStartFullTest}
               />
             ))}
+        </div>
 
         <p className="library-status" role="status">{message}</p>
         <p className="disclaimer">Independent practice software. Not affiliated with or endorsed by IELTS test partners. Scores are not official IELTS scores.</p>
@@ -245,11 +263,12 @@ export function SkillLauncher({
   )
 }
 
-function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
+function ExamCard({ exam, index, mode, busy, status, onStart, onStartFullTest }: {
   exam: ExamSummary
   index: number
   mode: LauncherMode
   busy: boolean
+  status: LibraryFilter
   onStart: (exam: ExamSummary, skill: Skill) => void
   onStartFullTest: (exam: ExamSummary, sections: Skill[]) => void
 }) {
@@ -268,14 +287,16 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
         <div className="exam-copy">
           <p className="exam-type">IELTS Academic — full test</p>
           <h3>{exam.name}</h3>
+          <p className="exam-code">{exam.code}</p>
           <div className="exam-metadata">
             <span><Clock3 size={16} aria-hidden="true" />{formatDuration(totalMinutes)} total</span>
             <span>{fullSections.length} timed sections</span>
             <span>{fullSections.join(' → ')}</span>
           </div>
         </div>
+        {status !== 'all' && <span className="exam-progress-label">{status === 'in-progress' ? 'In progress' : status === 'completed' ? 'Completed' : 'Not started'}</span>}
         <button className="start-button" disabled={busy} onClick={() => onStartFullTest(exam, fullSections)}>
-          {busy ? 'Preparing...' : 'Start full test'}
+          {busy ? 'Preparing...' : 'Start full test'}<ArrowRight size={17} aria-hidden="true" />
         </button>
       </article>
     )
@@ -288,14 +309,16 @@ function ExamCard({ exam, index, mode, busy, onStart, onStartFullTest }: {
       <div className="exam-copy">
         <p className="exam-type">IELTS Academic</p>
         <h3>{exam.name}</h3>
+        <p className="exam-code">{exam.code}</p>
         <div className="exam-metadata">
           <span><Clock3 size={16} aria-hidden="true" />{formatDuration(section.durationSeconds)}</span>
           <span>{partLabel(mode, section.partCount)}</span>
           <span>{questionLabel(mode, section.questionCount)}</span>
         </div>
       </div>
+      {status !== 'all' && <span className="exam-progress-label">{status === 'in-progress' ? 'In progress' : status === 'completed' ? 'Completed' : 'Not started'}</span>}
       <button className="start-button" disabled={busy} onClick={() => onStart(exam, mode as Skill)}>
-        {busy ? 'Preparing...' : `Start ${mode}`}
+        {busy ? 'Preparing...' : `Start ${mode}`}<ArrowRight size={17} aria-hidden="true" />
       </button>
     </article>
   )

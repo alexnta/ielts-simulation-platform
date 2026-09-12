@@ -49,12 +49,14 @@ export function MarkingPage() {
 
   // Typing in the search box should not fire a request per keystroke.
   useEffect(() => {
+    const normalizedSearch = search.trim()
+    if (normalizedSearch === debouncedSearch) return
     const timer = setTimeout(() => {
       setPage(0)
-      setDebouncedSearch(search.trim())
+      setDebouncedSearch(normalizedSearch)
     }, 300)
     return () => clearTimeout(timer)
-  }, [search])
+  }, [debouncedSearch, search])
 
   useEffect(() => { void loadFromEffect() }, [filter, examId, debouncedSearch, page])
 

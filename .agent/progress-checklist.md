@@ -2,7 +2,33 @@
 
 Status values: `TODO`, `IN_PROGRESS`, `BLOCKED`, `DONE`.
 
-Latest local changes: [2026-09-11 UI/performance record](../docs/ui-performance-improvements.md).
+## Cloudflare connector preparation (2026-09-12)
+
+- [x] `OPS-CF-001` `DONE` Installed `cloudflared 2026.9.1` on the existing Ubuntu
+  24.04 amd64 VPS from the official signed Cloudflare APT repository. Host files:
+  `/usr/share/keyrings/cloudflare-public-v2.gpg` and
+  `/etc/apt/sources.list.d/cloudflared.list`. No other packages upgraded and no
+  application containers restarted. `cloudflared --version` and
+  `curl -f http://127.0.0.1:8095/health/ready` passed (`Healthy`, HTTP 200).
+- [x] `OPS-CF-002` `DONE` User installed the tunnel service privately; fresh
+  `systemctl is-active cloudflared` returns `active`. User reports the hostname works
+  with public Bypass. No independent public routing/Access audit is claimed.
+
+## Reading note-completion repair (2026-09-12; deployed)
+
+- [x] `UX-NOTES-001` Inline single-word inputs preserve source notes, paragraphs,
+  question IDs, Review flags and palette focus; strict mapping falls back safely.
+- [x] `TEST-NOTES-001` Sixteen Reading unit cases, browser typing/save/reload/review,
+  desktop/mobile layout and WCAG scan. Full verification record and known unrelated
+  admin debounce race: `docs/reading-note-completion.md`.
+- [x] `DOC-NOTES-001` Architecture, UI rules, active context and repair record updated.
+- [x] `DELIVERY-NOTES-001` User-requested deploy: rebuilt and recreated only web/API;
+  public/loopback new assets match, readiness Healthy, 18 exams, no new migrations.
+  Six post-deploy Chromium checks passed using mocked API traffic.
+  PostgreSQL/Redis start times unchanged; old web/API images retained for rollback.
+  Git commit/push and automatic production delivery remain separate, not performed.
+
+Latest local changes: [2026-09-12 Reading notes](../docs/reading-note-completion.md).
 Earlier dated implementation notes (including .NET commands) are historical; the active runtime
 is the Java 25 API host and React SPA described in `.agent/active-context.md`.
 
@@ -465,3 +491,29 @@ counts and deployment evidence above remain historical; they are not evidence fo
 - Verification for this Git-only step: `git diff --check`, staged-file/content review, then
   compare the pushed commit with `git ls-remote origin refs/heads/main`. Prior code-test evidence
   remains in the UI/performance record; GitHub CI status is separate from local test success.
+
+
+## Admin access diagnostic (2026-09-12)
+
+- [x] `OPS-ADMIN-LOGIN-001` Configured credential matches stored active-account hash;
+  local login and authenticated marking-page read pass, and real public Chromium
+  login reaches `/admin` (HTTP 200). No password/account/configuration edits made.
+
+
+## Entry UI/UX polish and rollout (2026-09-12)
+
+- [x] `UX-ENTRY-001` DESIGN.md, responsive library cards/codes/count/reset, account placement,
+  signed-in shortcuts, scoped portal palette and visible keyboard focus.
+- [x] `UX-ENTRY-002` Staff sign-in hierarchy, exact-value password visibility, mobile form first,
+  current navigation and signed-out logout removal.
+- [x] `UX-ENTRY-003` Full status scoped to actual sessions; MarkingPage no-op search guard
+  fixes previously recorded pagination race, with red/green regression evidence.
+- [x] `TEST-ENTRY-001` Final 179 unit tests, lint, build, E2E typecheck and eight preview
+  browser tests passed, plus eight post-deploy public-domain checks with mocked APIs;
+  screenshots/axe/mobile/theme checks in `docs/entry-ui-polish.md`.
+- [x] `DEPLOY-ENTRY-001` Web image de3e482693ff deployed; public/loopback release assets match,
+  Healthy and 18 exams; API/data/backup containers unchanged, rollback image retained.
+- [x] `GIT-ENTRY-001` Reviewed deployed Reading and entry UI source/tests/docs for the
+  user-requested GitHub handoff. Authenticated fetch confirms no divergence; exclude
+  local screenshot/runtime artifacts/secrets. Verify publication by comparing HEAD
+  with `git ls-remote origin refs/heads/main`; CI outcome is separate from local checks.

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -83,6 +83,7 @@ function renderPage() {
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
@@ -100,6 +101,36 @@ describe('MarkingPage queue paging', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     expect(await screen.findByText('Candidate 26')).toBeTruthy()
+    expect(screen.getByText(/Page 2 of 2/)).toBeTruthy()
+    expect(requestedUrls().at(-1)).toContain('page=1')
+  })
+
+  it('keeps page two selected after the initial search debounce settles', async () => {
+    vi.useFakeTimers()
+    mockedAdminFetch()
+      .mockReturnValueOnce(ok(pageBody({ attempts: [attempt(1)], totalCount: 26 })))
+      .mockReturnValueOnce(ok(pageBody({ attempts: [attempt(26)], page: 1, totalCount: 26 })))
+      .mockReturnValueOnce(ok(pageBody({ attempts: [attempt(1)], totalCount: 26 })))
+
+    renderPage()
+
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByText('Candidate 1')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.getByText('Candidate 26')).toBeTruthy()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300)
+    })
+
     expect(screen.getByText(/Page 2 of 2/)).toBeTruthy()
     expect(requestedUrls().at(-1)).toContain('page=1')
   })

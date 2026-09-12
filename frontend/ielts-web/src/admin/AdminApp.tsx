@@ -1,4 +1,4 @@
-import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { getAdminClaims, getAdminToken, setAdminToken } from './api'
 import { LoginPage } from './LoginPage'
 import { ExamListPage } from './ExamListPage'
@@ -9,12 +9,14 @@ import { MarkingPage } from './MarkingPage'
 import { ClassListPage } from './ClassListPage'
 import { ClassPage } from './ClassPage'
 import { AccountPage } from './AccountPage'
+import './adminEntry.css'
 
 export function AdminApp() {
   const location = useLocation()
   const navigate = useNavigate()
+  const token = getAdminToken()
   const claims = getAdminClaims()
-  const isAuthenticated = Boolean(getAdminToken())
+  const isAuthenticated = Boolean(token && claims)
 
   if (!isAuthenticated && location.pathname !== '/admin/login') {
     return <Navigate to="/admin/login" replace state={{ from: location.pathname }} />
@@ -25,6 +27,8 @@ export function AdminApp() {
     navigate('/admin/login', { replace: true })
   }
 
+  const navClassName = ({ isActive }: { isActive: boolean }) => isActive ? 'active' : undefined
+
   return (
     <main className="admin-shell">
       <header className="admin-header">
@@ -32,13 +36,13 @@ export function AdminApp() {
         <nav className="admin-nav" aria-label="Admin">
           {/* A teacher runs classes and marks their own students' essays; they
               are not an editor, and the content screens would only refuse them. */}
-          {claims && claims.role !== 'Teacher' && <Link to="/admin">Exams</Link>}
-          {claims && <Link to="/admin/classes">Classes</Link>}
-          {claims && <Link to="/admin/marking">Marking</Link>}
-          {claims?.role === 'Admin' && <Link to="/admin/users">Users</Link>}
-          {claims && <Link to="/admin/account">{claims.email}</Link>}
+          {isAuthenticated && claims && claims.role !== 'Teacher' && <NavLink className={navClassName} to="/admin" end>Exams</NavLink>}
+          {isAuthenticated && claims && <NavLink className={navClassName} to="/admin/classes">Classes</NavLink>}
+          {isAuthenticated && claims && <NavLink className={navClassName} to="/admin/marking">Marking</NavLink>}
+          {isAuthenticated && claims?.role === 'Admin' && <NavLink className={navClassName} to="/admin/users">Users</NavLink>}
+          {isAuthenticated && claims && <NavLink className={navClassName} to="/admin/account">{claims.email}</NavLink>}
           <a href="/">Candidate site</a>
-          <button className="admin-logout" onClick={logout}>Sign out</button>
+          {isAuthenticated && <button className="admin-logout" onClick={logout}>Sign out</button>}
         </nav>
       </header>
       <Routes>
