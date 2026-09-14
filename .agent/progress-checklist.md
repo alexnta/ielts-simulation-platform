@@ -568,3 +568,14 @@ counts and deployment evidence above remain historical; they are not evidence fo
   mobile320/390, role/invite flow and existing axe; screenshots visually inspected, reviewer
   accepted. No API/database/auth/exam changes, commit/push or deployment in this pass.
   Evidence and exact commands: `docs/classes-portal-ui.md`.
+
+
+## Classes portal web release (2026-09-14)
+
+- [x] `GIT-CLASSES-PORTAL` Source commit d4ac349 pushed to origin/main; exact remote verified.
+  Secret/runtime/screenshot files excluded; documentation-only follow-up records release evidence.
+- [x] `DEPLOY-CLASSES-PORTAL` Web-only image611598869209 built from committed archive and deployed;
+  old web tagged rollback-classes-ui-20260914. API/PostgreSQL/Redis/backup unchanged, no migration.
+- [x] `VERIFY-CLASSES-PUBLIC` Fresh205 tests/lint/build/typecheck and9 public Chromium UI tests
+  pass. Real-browser smoke confirms new classes UI, Healthy,18 papers, anonymous401 and7 exact
+  assets; no production fixtures created. Details: `docs/classes-portal-ui.md`.

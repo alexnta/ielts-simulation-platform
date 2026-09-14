@@ -3,8 +3,9 @@
 ## Outcome and scope
 User asked for `/classes` to look like the main website. The reference is the current
 practice library, not a new theme. `DESIGN.md` records the visual contract.
-This is a local frontend-only change: no API, authorization, database migration, proxy,
-package, exam-timer or answer-state changes; no production deployment or Git push in this pass.
+This is a frontend-only change: no API, authorization, database migration, proxy,
+package, exam-timer or answer-state changes. The initial implementation was local; the user
+subsequently authorized GitHub push and web-only production rollout, recorded below.
 
 ## Plan and implementation
 1. Lock existing behavior with WorkspaceApp/SkillLauncher regressions before changes.
@@ -55,5 +56,47 @@ write production data.
 Local logs and before screenshots: `/tmp/ielts-classes-ui-20260914/` (ephemeral).
 After screenshots: ignored `tests/e2e/test-results/`, reproducible with the command above.
 Existing untracked `library-current.png` is untouched. No dependencies, secrets or generated
-assets added to source. Production still runs the previously deployed workspace build.
+assets added to source. Production rollout was performed only after the subsequent explicit request.
 Known pre-existing Teacher Remove UI/backend mismatch is not modified by this visual pass.
+
+
+## Authorized push and deployment (2026-09-14)
+Completed around 16:16 UTC / 18:16 Europe/Berlin.
+
+- Source commit `d4ac3498a1fdc0bf9ba0aba6d06b98bfb3308ed2` pushed to `origin/main`;
+  authenticated fetch found no divergence and remote main was verified with `git ls-remote`.
+- Built from `git archive` of that commit, not the working directory or private environment files.
+- Frontend image `ielts-web:classes-ui-d4ac349`:
+  `sha256:61159886920968ddf67f5ebd227463593eb342858afd0f715e3176a57cd4d5ac`.
+  The running web container has the matching `org.opencontainers.image.revision` label.
+- Retained former web image `ab82756967c1` as `ielts-web:rollback-classes-ui-20260914`.
+  Rollback for this presentation-only release can retag that web image and recreate web only;
+  no database restore or API rollback is needed.
+- Production uses Compose project `ielts`, existing private `infra/compose/.env.prod`,
+  loopback8095 and public `https://ieltstest.fun`. No configuration/DNS/tunnel changes.
+- Rollout command:
+  ```sh
+  docker compose -f infra/compose/compose.tailscale.yaml \
+    --env-file infra/compose/.env.prod -p ielts up -d --no-deps --no-build web
+  ```
+- API, PostgreSQL, Redis and backup container IDs, image IDs and start timestamps are exactly
+  unchanged. No migration runs or backend build/restart. API remains image `8367ecefb230`.
+
+### Fresh release verification
+- Repeated frontend `npm test -- --maxWorkers=1`: **205 tests / 29 files pass**;
+  `npm run lint`, `npm run build`, E2E `npm run typecheck` and Docker build all pass.
+- `E2E_BASE_URL=https://ieltstest.fun npx playwright test specs/classes-portal-style.spec.ts specs/class-workspace.spec.ts specs/entry-polish.spec.ts --reporter=list`:
+  **9 Chromium tests pass**, including desktop parity, mobile320/390, expanded sign-in,
+  authoring, member/invitation UI, keyboard and axe. These tests mock their API traffic.
+- Separate real public Chromium smoke, without API mocks: `/classes` serves the new heading,
+  shared header, active classes navigation and sign-in entry; desktop/mobile fit with no page
+  errors. Public `/health/ready` returns Healthy; catalogue preserves all 18 published paper
+  IDs/version IDs/codes. Anonymous `/api/workspace/classes` still returns401.
+- All 7 JS/CSS assets match the running image byte-for-byte through loopback and public browser.
+  Loopback HTML matches exactly; public HTML matches after removing only the existing Cloudflare
+  analytics injection. No edge configuration changes or production test fixtures created.
+- Fresh public screenshot inspected. Logs/screenshots: `/tmp/ielts-classes-deploy-20260914/`
+  (ephemeral); mocked browser screenshots remain under ignored `tests/e2e/test-results/`.
+- `git diff --check` passes; unrelated `library-current.png` remains untracked and untouched.
+  A documentation-only follow-up records this outcome; deployed source revision remains d4ac349.
+  CI success or automatic deployment configuration is not asserted.
