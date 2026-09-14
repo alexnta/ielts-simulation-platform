@@ -556,3 +556,15 @@ counts and deployment evidence above remain historical; they are not evidence fo
   anonymous 401, SPA routes and 7 exact JS/CSS asset matches. No production fixtures created.
   Commands, deployment provenance, Cloudflare HTML behavior and recovery limits are recorded in
   `docs/runbooks/deploy-class-workspace-20260914.md`.
+
+
+## Classes portal visual alignment (2026-09-14; local)
+
+- [x] `UI-CLASSES-PORTAL` Shared main-library header/account/layout/tokens; workspace gradient,
+  separate cyan palette, pill controls and heavy shadows removed. Shared authoring controls
+  retain behavior with workspace-scoped portal skin and narrow mobile field grids.
+- [x] `TEST-CLASSES-PORTAL` Baseline22, new header red→green23, final205 unit tests pass;
+  lint/build and E2E typecheck pass. Nine Chromium tests pass including computed-style parity,
+  mobile320/390, role/invite flow and existing axe; screenshots visually inspected, reviewer
+  accepted. No API/database/auth/exam changes, commit/push or deployment in this pass.
+  Evidence and exact commands: `docs/classes-portal-ui.md`.

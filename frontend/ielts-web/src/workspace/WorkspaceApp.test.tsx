@@ -30,6 +30,19 @@ beforeEach(() => {
 })
 
 describe('WorkspaceApp role controls and invitations', () => {
+  it('uses the main portal brand and navigation without hiding the explicit staff session', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(ok([]))
+    render(<MemoryRouter initialEntries={['/classes']}><Routes><Route path="/classes/*" element={<WorkspaceApp />} /></Routes></MemoryRouter>)
+
+    expect(screen.getByText('IELTS Simulation')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Your learning workspace', level: 1 })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'My classes' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('link', { name: 'Practice library' }).getAttribute('href')).toBe('/')
+    expect(screen.getByRole('link', { name: 'My results' }).getAttribute('href')).toBe('/#my-attempts')
+    expect(screen.getByRole('checkbox', { name: 'Use staff account' })).toBeTruthy()
+    await screen.findByText('No classes yet. Create one as a teacher, accept an invite, or join with a code.')
+  })
+
   it('shows Teacher-only invite controls for students, not teacher promotion controls', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const path = String(input)

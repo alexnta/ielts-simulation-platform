@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ArrowRight, BookOpenText, Clock3, Headphones, LayoutList, Mic2, PenLine, Search } from 'lucide-react'
 import type { AttemptHistoryEntry } from './candidateAuth'
 import type { ExamSummary, Skill } from './examTypes'
+import { PortalHeader } from './PortalHeader'
 import './libraryEnhancements.css'
 
 /** "Full" runs Listening, Reading and Writing back to back as one sitting. */
@@ -141,22 +142,7 @@ export function SkillLauncher({
   return (
     <main className="library-shell">
       <a className="skip-link" href="#library-content">Skip to practice library</a>
-      <header className="library-header">
-        <div className="library-brand">
-          <span className="brand-mark" aria-hidden="true">I</span>
-          <div>
-            <strong>IELTS Simulation</strong>
-            <span>Academic practice</span>
-          </div>
-        </div>
-        <div className="library-header-actions">
-          <nav className="library-quick-links" aria-label="Your practice">
-            <a href="/" aria-current="page">Practice library</a>
-            <a href="/classes">My classes</a>
-            {candidateNameLocked && <a href="#my-attempts">My results</a>}
-          </nav>
-        </div>
-      </header>
+      <PortalHeader active="library" showResults={candidateNameLocked} />
 
       {accountPanel && <div className="library-account-area">{accountPanel}</div>}
 

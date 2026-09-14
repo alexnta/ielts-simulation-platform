@@ -2,6 +2,15 @@
 
 ## Current State
 
+- Class portal UI aligned locally (2026-09-14): `/classes/**` now reuses the main practice
+  library's `PortalHeader`, library shell/tokens, account strip and Georgia intro. Removed the
+  gradient/cyan workspace skin; aligned cards, controls, tabs and reused authoring UI. Roles,
+  invitation/session behavior, API contracts, database and timed exam chrome are unchanged.
+  Final verification: 205 unit tests, lint/build, browser typecheck and 9 Chromium mocked-API
+  tests pass (computed-style parity, 1440/390/320 layouts, role/invite/axe regressions). Visual
+  inspection and independent read-only review accepted. See `docs/classes-portal-ui.md`.
+  This pass is uncommitted and not deployed; production remains the 35fbe0b application below.
+
 - Class workspace deployed and pushed (2026-09-14): application commit `35fbe0b` is on
   `origin/main`; production `https://ieltstest.fun` runs API `8367ecefb230` and web `ab82756967c1`,
   built from that committed archive with matching revision labels. V103/V702 succeeded;

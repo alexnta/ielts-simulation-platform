@@ -1,7 +1,7 @@
 # Design
 
 ## Source of truth
-- Status: Active. Last refreshed: 2026-09-12.
+- Status: Active. Last refreshed: 2026-09-14.
 - Primary surfaces: candidate library, staff sign-in, existing timed exam workspaces.
 - Evidence: `.agent/ui-ux-rules.md`, `src/SkillLauncher.tsx`, `src/index.css`,
   `src/libraryEnhancements.css`, `src/admin/{AdminApp,LoginPage}.tsx` under `frontend/ielts-web`.
@@ -101,3 +101,20 @@ approved feature (including database migrations and new API contracts), not the 
 - Confirm removal/publication/permission-changing actions, not ordinary navigation or save.
 - Reuse portal tokens and existing components; English product copy, accessible labels, responsive
   cards and wrapping tabs, empty/error/retry states. Do not change timed-exam chrome.
+
+
+## Class portal visual alignment (2026-09-14)
+- User reference is the current main practice library, not a new visual identity. Reuse its
+  white brand/navigation header, account strip below the header, Georgia intro heading,
+  `--portal-*` navy/teal/off-white palette and 1120px content container on all `/classes/**` pages.
+- Share header markup between SkillLauncher and WorkspaceApp; keep main-library links and
+  candidate history behavior, with the current destination indicated by `aria-current`.
+- Remove the workspace-only gradient hero, bright cyan palette, pill buttons and heavy shadows.
+  Match the library's restrained borders, 8px controls, 12–14px cards and 16–24px spacing.
+- Keep class roles, explicit staff session, invitation acceptance, teacher tools, draft Save,
+  report access and all API calls unchanged. No backend, persistence, proxy or exam-theme changes.
+- Existing behavioral regressions are the baseline before edits. Add shared-header unit coverage
+  and computed-style/browser checks comparing `/` with `/classes`; verify desktop1440, mobile390
+  and narrow320, expanded sign-in, long names/invite links, keyboard focus and axe.
+- This visual pass does not broaden role permissions or silently repair unrelated member-management
+  behavior. No new fonts, assets or packages. Record local validation separately from production.

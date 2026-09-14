@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CheckCircle2, GraduationCap, Library, LogIn, Plus, RotateCw, Users } from 'lucide-react'
 import { CandidateAccountPanel } from '../CandidateAccountPanel'
+import { PortalHeader } from '../PortalHeader'
 import { candidateProfile, type CandidateProfile } from '../candidateAuth'
 import { getAdminClaims } from '../admin/api'
 import { ImportPage } from '../admin/ImportPage'
@@ -42,32 +43,37 @@ export function WorkspaceApp() {
   const [profile, setProfile] = useState<CandidateProfile | null>(() => candidateProfile())
   const staff = getAdminClaims()
   return (
-    <main className="workspace-shell">
-      <header className="workspace-hero">
-        <div>
-          <p className="workspace-eyebrow">IELTS class workspace</p>
-          <h1>Classes, practice papers, and feedback in one place</h1>
-          <p>Teachers build or assign IELTS papers. Students only see the class papers and results that belong to them.</p>
-        </div>
-        <div className="workspace-auth-card">
-          <CandidateAccountPanel profile={profile} onChange={setProfile} />
+    <main className="library-shell workspace-shell">
+      <a className="skip-link" href="#workspace-content">Skip to class workspace</a>
+      <PortalHeader active="classes" showResults={identity === 'candidate' && Boolean(profile)} />
+      <div className="library-account-area">
+        <CandidateAccountPanel profile={profile} onChange={setProfile} />
+        <div className="workspace-session">
           <label className="workspace-staff-toggle">
             <input type="checkbox" checked={identity === 'staff'} onChange={(event) => setIdentity(event.target.checked ? 'staff' : 'candidate')} />
             Use staff account
           </label>
-          {identity === 'staff' && <p className="workspace-muted">{staff ? `Staff workspace: ${staff.email}` : 'Sign in at /admin first, then return here.'}</p>}
+          {identity === 'staff' && <p className="workspace-muted">{staff ? `Staff workspace: ${staff.email}` : <>Sign in at <Link to="/admin/login">/admin</Link> first, then return here.</>}</p>}
         </div>
-      </header>
-      <Link className="workspace-practice-link" to="/">Practice library</Link>
-      <Routes key={`${identity}:${profile?.candidateId ?? 'signed-out'}`}>
-        <Route index element={<ClassList context={{ identity, profile, setProfile }} />} />
-        <Route path="invite" element={<InvitePage context={{ identity, profile, setProfile }} />} />
-        <Route path=":classId" element={<ClassDetailsPage identity={identity} profile={profile} />} />
-        <Route path=":classId/papers/new" element={<ClassImportPage identity={identity} />} />
-        <Route path=":classId/papers/:examId/versions/:versionId/edit" element={<ClassImportPage identity={identity} />} />
-        <Route path=":classId/marking" element={<ClassMarkingPage identity={identity} />} />
-        <Route path="*" element={<Navigate to="/classes" replace />} />
-      </Routes>
+      </div>
+      <section className="library-intro" aria-labelledby="workspace-title">
+        <div>
+          <p className="section-eyebrow">My classes</p>
+          <h1 id="workspace-title">Your learning workspace</h1>
+          <p>Practise assigned papers, build lessons together, and keep class feedback in one place.</p>
+        </div>
+      </section>
+      <div id="workspace-content" className="workspace-content" tabIndex={-1}>
+        <Routes key={`${identity}:${profile?.candidateId ?? 'signed-out'}`}>
+          <Route index element={<ClassList context={{ identity, profile, setProfile }} />} />
+          <Route path="invite" element={<InvitePage context={{ identity, profile, setProfile }} />} />
+          <Route path=":classId" element={<ClassDetailsPage identity={identity} profile={profile} />} />
+          <Route path=":classId/papers/new" element={<ClassImportPage identity={identity} />} />
+          <Route path=":classId/papers/:examId/versions/:versionId/edit" element={<ClassImportPage identity={identity} />} />
+          <Route path=":classId/marking" element={<ClassMarkingPage identity={identity} />} />
+          <Route path="*" element={<Navigate to="/classes" replace />} />
+        </Routes>
+      </div>
     </main>
   )
 }

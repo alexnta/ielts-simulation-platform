@@ -135,3 +135,12 @@ Use CSS design tokens/variables rather than component-specific hardcoded colors.
 - Staff sign-in keeps exact password values when showing/hiding them, never shows Sign out
   while unauthenticated, and places the actual form before supporting copy on mobile.
 - Search debounce must not reset pagination when the normalized search has not changed.
+
+
+## Shared class portal appearance (2026-09-14)
+
+- `/classes/**` shares the main practice library header, account strip, portal tokens,
+  typography and content width; do not reintroduce a separate gradient/cyan workspace theme.
+- Keep class-specific cards/tabs and reused authoring overrides scoped to the workspace;
+  standalone admin and timed exam themes must not inherit those overrides.
+- Verify desktop/mobile style parity and preserve explicit role/session and invitation flows.
