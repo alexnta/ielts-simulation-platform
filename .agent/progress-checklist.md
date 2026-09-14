@@ -540,3 +540,19 @@ counts and deployment evidence above remain historical; they are not evidence fo
   Frontend `npm test -- --maxWorkers=1`: 204 tests; lint/build pass. E2E typecheck and 5 preview
   Chromium tests pass (mocked API, actual backend separately tested with PostgreSQL). Read-only
   reviewer accepted fixes. See `docs/class-workspace.md` for command/evidence details.
+
+
+## Class workspace release (2026-09-14)
+
+- [x] `GIT-CLASS-WORKSPACE` Application commit `35fbe0b` pushed to `origin/main`, exact remote
+  ref verified; screenshot, secrets and runtime artifacts excluded. Documentation-only follow-up
+  records the deployment outcome without changing the application revision.
+- [x] `DEPLOY-CLASS-WORKSPACE` API `8367ecefb230` and web `ab82756967c1` built from committed
+  archive and deployed together; V103/V702 succeed, old images and validated database backup
+  retained. PostgreSQL/Redis/backup not restarted, published content hashes preserved.
+- [x] `VERIFY-CLASS-RELEASE` Fresh full Maven verify: 243 tests pass; frontend 204 tests,
+  lint/build, browser typecheck and 5 public Chromium mocked-API tests pass. Separate real
+  public browser/API checks: Healthy, 18 papers unchanged, signed-in class/moderation reads,
+  anonymous 401, SPA routes and 7 exact JS/CSS asset matches. No production fixtures created.
+  Commands, deployment provenance, Cloudflare HTML behavior and recovery limits are recorded in
+  `docs/runbooks/deploy-class-workspace-20260914.md`.

@@ -2,9 +2,18 @@
 
 ## Current State
 
-- Release requested (2026-09-14): user authorized push to origin/main and production API+web
-  deployment. Preflight/backups/rollback details: `docs/runbooks/deploy-class-workspace-20260914.md`.
-  Completion evidence will be recorded after rollout verification.
+- Class workspace deployed and pushed (2026-09-14): application commit `35fbe0b` is on
+  `origin/main`; production `https://ieltstest.fun` runs API `8367ecefb230` and web `ab82756967c1`,
+  built from that committed archive with matching revision labels. V103/V702 succeeded;
+  public/loopback readiness Healthy, all 18 published papers and content hashes preserved.
+  PostgreSQL/Redis/backup IDs and start times unchanged; backup and old image tags retained.
+  Fresh full backend verify passes (243 tests); frontend 204 tests/lint/build and E2E typecheck
+  pass; 5 public-domain Chromium UI tests pass with mocked APIs. Separate real public browser
+  checks verify Admin login, authenticated workspace/moderation reads, anonymous 401s, new SPA
+  routes and all 7 JS/CSS assets. Public HTML only adds existing Cloudflare analytics.
+  No production test fixtures created. Full outcome and schema-aware recovery caveat:
+  `docs/runbooks/deploy-class-workspace-20260914.md`. Documentation-only follow-up does not
+  change deployed code; no pending deployment work or newly configured auto-deploy pipeline.
 
 
 - Class workspace implemented locally (2026-09-13): `/classes` now provides class-scoped
@@ -23,9 +32,8 @@
   and migration reruns), backend package passes, 204 frontend tests pass, lint/build and E2E
   typecheck pass, 5 Chromium preview tests pass (mocked API; desktop/mobile/axe/invites/roles).
   Reviewer accepted the backend fix slice. Exact commands and prior test-fixture repairs are
-  recorded in `docs/class-workspace.md`. No commit, push, production restart or deployment.
-  Next action, only if explicitly requested: deploy API and frontend together so V103/V702 and
-  the new routes arrive together. Local source is ready; production still runs the older build.
+  recorded in `docs/class-workspace.md`. This local-only milestone was subsequently released
+  together with API/frontend and V103/V702 by the authorized 2026-09-14 rollout above.
 
 - GitHub handoff (2026-09-12): user requested publishing the deployed Reading and entry
   UI changes to `origin/main` (`alexnta/ielts-simulation-platform`). Authenticated fetch

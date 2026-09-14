@@ -40,4 +40,55 @@ V702 adds typed membership and hashed invitations. Existing published content is
   new private routes deny anonymous callers, and current SPA assets/route reach the public site.
 - Browser smoke includes mocked-API UI checks; report these separately from real API checks.
 
-Deployment outcome is recorded below after verification.
+## Deployment outcome
+
+Completed 2026-09-14, application ready at approximately 15:14 UTC (17:14 Europe/Berlin).
+- Application source commit: `35fbe0b89943b6233e6049ac427de6dbaa759abc`, pushed to
+  `origin/main` and verified against `git ls-remote origin refs/heads/main`.
+- Built both images from `git archive` of that commit, excluding local secrets/runtime files.
+  Both running containers carry the matching `org.opencontainers.image.revision` label.
+- API: `ielts-api:workspace-35fbe0b`, image
+  `sha256:8367ecefb2305e2fb2330a3a5b03a7771f26be4577eddb5effdb7f733f0afebb`.
+- Web: `ielts-web:workspace-35fbe0b`, image
+  `sha256:ab82756967c14d4627a91c5e18c1d822c52c5123b0218dc59d07ad89eecc5be2`.
+- Cutover command (no rebuild, no dependency restart):
+  ```sh
+  docker compose -f infra/compose/compose.tailscale.yaml \
+    --env-file infra/compose/.env.prod -p ielts up -d --no-deps --no-build api web
+  ```
+  Rechecked 0 future-deadline active attempts immediately before cutover.
+- Flyway applied V103 (out of order) and V702 successfully; application startup completed,
+  API container healthy and `/health/ready` returned `Healthy` through loopback and public browser.
+- PostgreSQL, Redis and backup container IDs, image IDs and start timestamps are unchanged.
+  Published version IDs/content hashes are identical before/after. Public catalogue preserves
+  all 18 published exam IDs, version IDs and codes. (The underlying exams table also has an
+  unpublished row; table row count is not the published catalogue count.)
+
+### Fresh verification evidence
+- `cd backend && ./mvnw verify`: **BUILD SUCCESS**, all 12 reactor entries succeed;
+  fresh log totals **243 tests, 0 failures, 0 errors, 0 skipped** across 33 suites.
+  Count uses this run's log, not stale XML reports remaining in target directories.
+- `cd frontend/ielts-web && npm test -- --maxWorkers=1`: **204 tests / 29 files pass**;
+  `npm run lint` and `npm run build` both exit 0. Docker API and SPA builds also succeed.
+- `cd tests/e2e && npm run typecheck`: passes.
+- `E2E_BASE_URL=https://ieltstest.fun npx playwright test specs/class-workspace.spec.ts specs/entry-polish.spec.ts --reporter=list`:
+  **5 Chromium tests pass**, covering roles, explicit invitation acceptance, mobile overflow,
+  keyboard focus, library/sign-in and axe checks. These UI tests deliberately mock API traffic.
+- Separate **real API** checks, both loopback and public Chromium:
+  anonymous workspace/moderation GETs return 401; actual configured Admin login returns 200;
+  authenticated `/api/workspace/classes` and `/api/admin/catalog/publication-requests` return
+  200 with expected list shapes. Missing-class GET returns 404 on loopback. No test accounts,
+  classes, attempts or publications were created; sign-in only changes normal login metadata.
+- Real public `/classes` and `/admin/publication-requests` serve the SPA with HTTP 200.
+  All **7 deployed JS/CSS assets match byte-for-byte** on loopback and public browser.
+  Loopback HTML matches exactly. Public HTML differs only by the existing Cloudflare analytics
+  script; removing precisely that injected script produces the image HTML exactly.
+- Plain Python public HTTP received Cloudflare 403; real Chromium requests succeeded, so public
+  availability and asset checks were completed through Chromium rather than changing edge policy.
+- Read-only release review found no forward-deployment blocker; rollback caveat above remains.
+
+Local diagnostic evidence is in `/tmp/ielts-release-20260914/` (ephemeral, not committed).
+Only source/tests/design/memory/runbook files were pushed. `library-current.png`, secrets,
+backup contents and runtime artifacts remain excluded. No CI success or automatic deployment
+pipeline is implied by the local verification. A documentation-only follow-up commit records
+this outcome; the running application remains the source commit identified above.
