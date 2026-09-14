@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { Route, Routes, useNavigate } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { Save, Send, Settings, Volume2 } from 'lucide-react'
 import { countWords } from './wordCount'
 import { ExamCountdown } from './ExamCountdown'
@@ -16,15 +16,12 @@ import { ResetPasswordPage } from './ResetPasswordPage'
 import { ExamImage } from './ExamImage'
 import { SkillLauncher, type LauncherMode } from './SkillLauncher'
 import { AttemptHistory } from './AttemptHistory'
-import { ClassesPanel } from './ClassesPanel'
 import { CandidateAccountPanel } from './CandidateAccountPanel'
 import {
   candidateProfile as storedCandidateProfile,
-  loadClasses,
   loadHistory,
   withCandidateAuth,
   type AttemptHistoryEntry,
-  type StudentClass,
   type CandidateProfile,
 } from './candidateAuth'
 import type { AnswerValue, Attempt, ExamSummary, FontScale, Group, Question, Skill, Theme } from './examTypes'
@@ -106,6 +103,7 @@ type TestSessionView = {
 // downloads before they can start a test, often on a school connection. Split
 // out, it is fetched only by the staff who navigate to it.
 const AdminApp = lazy(async () => ({ default: (await import('./admin/AdminApp')).AdminApp }))
+const WorkspaceApp = lazy(async () => ({ default: (await import('./workspace/WorkspaceApp')).WorkspaceApp }))
 
 function App() {
   return (
@@ -113,6 +111,7 @@ function App() {
       <Route path="/" element={<CandidateApp />} />
       <Route path="/results/:attemptId" element={<ResultPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/classes/*" element={<Suspense fallback={<p role="status">Loading your classes...</p>}><WorkspaceApp /></Suspense>} />
       <Route
         path="/admin/*"
         element={
@@ -127,10 +126,15 @@ function App() {
 
 function CandidateApp() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const consumedClassStart = useRef(false)
   const [exams, setExams] = useState<ExamSummary[]>([])
   const [attempt, setAttempt] = useState<Attempt | null>(null)
   const [candidateName, setCandidateName] = useState('')
-  const [selectedSkill, setSelectedSkill] = useState<LauncherMode>('Reading')
+  const [selectedSkill, setSelectedSkill] = useState<LauncherMode>(() => {
+    const skill = location.state?.classStart?.skill as Skill | undefined
+    return skill && ['Listening', 'Reading', 'Writing', 'Speaking'].includes(skill) ? skill : 'Reading'
+  })
   const [answers, setAnswers] = useState<Record<string, AnswerValue>>({})
   const [reviewFlags, setReviewFlags] = useState<Record<string, boolean>>({})
   const [busy, setBusy] = useState(false)
@@ -156,9 +160,6 @@ function CandidateApp() {
   const [session, setSession] = useState<TestSessionView | null>(null)
   const [candidate, setCandidate] = useState<CandidateProfile | null>(() => storedCandidateProfile())
   const [history, setHistory] = useState<AttemptHistoryEntry[]>([])
-  const [classes, setClasses] = useState<StudentClass[]>([])
-  // Bumped to reload the class list after joining one.
-  const [classesVersion, setClassesVersion] = useState(0)
   const api = import.meta.env.VITE_API_URL ?? ''
   const resumeAttemptFromEffect = useEffectEvent(resumeAttempt)
   const resumeSessionFromEffect = useEffectEvent(resumeSession)
@@ -194,19 +195,6 @@ function CandidateApp() {
     })
     return () => { cancelled = true }
   }, [candidate, attempt])
-
-  // Same shape as the history above, and for the same reason: a class joined or
-  // a paper newly set should appear without a page refresh.
-  useEffect(() => {
-    if (!candidate || attempt) return
-    let cancelled = false
-    void loadClasses().then((joined) => {
-      if (cancelled) return
-      if (joined === null) { setCandidate(null); return }
-      setClasses(joined)
-    })
-    return () => { cancelled = true }
-  }, [candidate, attempt, classesVersion])
 
   useEffect(() => {
     void fetch(`${api}/api/catalog/exams`)
@@ -379,6 +367,20 @@ function CandidateApp() {
     setNotes([])
     setAudioNowPlaying('')
   }
+
+  // A class card hands off to the existing exam engine; it never starts a parallel timer.
+  const startClassPaperFromEffect = useEffectEvent(requestStart)
+  useEffect(() => {
+    const intent = location.state?.classStart as { exam?: ExamSummary; skill?: Skill } | undefined
+    if (!intent || consumedClassStart.current) return
+    consumedClassStart.current = true
+    navigate('/', { replace: true, state: null })
+    // An existing sitting wins. Resume it rather than silently abandoning saved work.
+    if (localStorage.getItem(attemptStorageKey) || localStorage.getItem(sessionStorageKey)) return
+    const { exam, skill } = intent
+    if (!exam?.examId || !exam.examVersionId || !skill || !exam.sections?.some(section => section.type === skill)) return
+    startClassPaperFromEffect(exam, skill)
+  }, [location.state, navigate])
 
   function requestStart(exam: ExamSummary, skill: Skill) {
     if (skill === 'Listening') setPendingStart({ exam, skill })
@@ -758,17 +760,6 @@ function CandidateApp() {
           onStartFullTest={requestFullStart}
           history={candidate ? history : undefined}
         />
-        {candidate && (
-          <div id="my-classes">
-            <ClassesPanel
-              classes={classes}
-              exams={exams}
-              busy={busy}
-              onJoined={() => setClassesVersion((version) => version + 1)}
-              onStart={requestStart}
-            />
-          </div>
-        )}
         {pendingStart && <ListeningReadiness title={`Sound check: ${pendingStart.exam.name}`} onContinue={confirmListeningReady} onCancel={() => setPendingStart(null)} />}
         {candidate && (
           <div id="my-attempts">

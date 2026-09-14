@@ -122,7 +122,7 @@ export type AdminVersionDetails = {
 export type AdminUserSummary = {
   id: string
   email: string
-  role: 'Admin' | 'Editor'
+  role: AdminRole
   isActive: boolean
   createdAt: string
   lastLoginAt: string | null

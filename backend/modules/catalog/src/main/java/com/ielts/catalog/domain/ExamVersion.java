@@ -128,6 +128,11 @@ public class ExamVersion implements Persistable<UUID> {
         return exam;
     }
 
+    public void attachTo(Exam exam) {
+        this.exam = exam;
+        this.examId = exam.getId();
+    }
+
     public List<Section> getSections() {
         return sections;
     }

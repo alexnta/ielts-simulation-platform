@@ -150,10 +150,11 @@ export function SkillLauncher({
           </div>
         </div>
         <div className="library-header-actions">
-          {candidateNameLocked ? <nav className="library-quick-links" aria-label="Your practice">
-            <a href="#my-classes">My classes</a>
-            <a href="#my-attempts">My attempts</a>
-          </nav> : <p>Academic practice. At your pace.</p>}
+          <nav className="library-quick-links" aria-label="Your practice">
+            <a href="/" aria-current="page">Practice library</a>
+            <a href="/classes">My classes</a>
+            {candidateNameLocked && <a href="#my-attempts">My results</a>}
+          </nav>
         </div>
       </header>
 

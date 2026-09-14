@@ -46,7 +46,7 @@ public class Classroom implements Persistable<UUID> {
     @Column(name = "name", nullable = false, length = 200)
     private String name;
 
-    @Column(name = "teacher_id", nullable = false)
+    @Column(name = "teacher_id")
     private UUID teacherId;
 
     @Column(name = "is_archived", nullable = false)
@@ -115,7 +115,7 @@ public class Classroom implements Persistable<UUID> {
     }
 
     public boolean isOwnedBy(UUID candidateTeacherId) {
-        return teacherId.equals(candidateTeacherId);
+        return teacherId != null && teacherId.equals(candidateTeacherId);
     }
 
     @Override

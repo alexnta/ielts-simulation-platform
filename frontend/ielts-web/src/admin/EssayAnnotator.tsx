@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { MessageSquarePlus, Trash2 } from 'lucide-react'
 import { AdminUnauthorizedError, adminFetch, type WritingAnnotation } from './api'
+import type { MarkingRequest } from './MarkingPage'
 import { contextLength, splitIntoSegments } from './essayAnnotations'
 
 type PendingNote = { quote: string; prefix: string; suffix: string }
@@ -11,12 +12,13 @@ type PendingNote = { quote: string; prefix: string; suffix: string }
  * Notes are stored on the server, unlike the candidate's own highlights, which
  * live in their browser: a mark is written by one person and read by another.
  */
-export function EssayAnnotator({ submissionId, essayText, annotations, onChange, onUnauthorized }: {
+export function EssayAnnotator({ submissionId, essayText, annotations, onChange, onUnauthorized, request = adminFetch }: {
   submissionId: string
   essayText: string
   annotations: WritingAnnotation[]
   onChange: (next: WritingAnnotation[]) => void
   onUnauthorized: () => void
+  request?: MarkingRequest
 }) {
   const article = useRef<HTMLElement | null>(null)
   const [pending, setPending] = useState<PendingNote | null>(null)
@@ -46,7 +48,7 @@ export function EssayAnnotator({ submissionId, essayText, annotations, onChange,
     setBusy(true)
     setError('')
     try {
-      const response = await adminFetch(`/api/admin/marking/writing/${submissionId}/annotations`, {
+      const response = await request(`/api/admin/marking/writing/${submissionId}/annotations`, {
         method: 'POST',
         body: JSON.stringify({ ...pending, comment }),
       })
@@ -66,7 +68,7 @@ export function EssayAnnotator({ submissionId, essayText, annotations, onChange,
 
   async function remove(annotationId: string) {
     try {
-      const response = await adminFetch(
+      const response = await request(
         `/api/admin/marking/writing/${submissionId}/annotations/${annotationId}`, { method: 'DELETE' })
       if (!response.ok && response.status !== 404) { setError('The note could not be removed.'); return }
       onChange(annotations.filter((item) => item.id !== annotationId))

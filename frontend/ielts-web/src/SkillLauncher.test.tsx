@@ -83,8 +83,8 @@ describe('SkillLauncher', () => {
 
   it('offers signed-in shortcuts to classes and attempt history', () => {
     renderLibrary('Reading', library, [])
-    expect(screen.getByRole('link', { name: 'My classes' }).getAttribute('href')).toBe('#my-classes')
-    expect(screen.getByRole('link', { name: 'My attempts' }).getAttribute('href')).toBe('#my-attempts')
+    expect(screen.getByRole('link', { name: 'My classes' }).getAttribute('href')).toBe('/classes')
+    expect(screen.getByRole('link', { name: 'My results' }).getAttribute('href')).toBe('#my-attempts')
   })
 
   it('shows paper codes so candidates can identify search results', () => {

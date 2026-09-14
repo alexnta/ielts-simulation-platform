@@ -90,7 +90,44 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Marking route')).toBeTruthy()
     expect(localStorage.getItem('ielts-admin-token')).toBe('staff-token')
   })
+
+  it('uses neutral staff workspace copy and hides Classes navigation from Editors', () => {
+    localStorage.setItem('ielts-admin-token', tokenFor({ sub: 'editor-1', email: 'editor@ielts.test', role: 'Editor' }))
+
+    render(
+      <MemoryRouter initialEntries={['/admin/account']}>
+        <Routes>
+          <Route path="/admin/*" element={<AdminApp />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByText('Staff workspace')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Classes' })).toBeNull()
+  })
+
+  it('keeps the legacy Classes link for Teacher staff accounts', () => {
+    localStorage.setItem('ielts-admin-token', tokenFor({ sub: 'teacher-1', email: 'teacher@ielts.test', role: 'Teacher' }))
+
+    render(
+      <MemoryRouter initialEntries={['/admin/account']}>
+        <Routes>
+          <Route path="/admin/*" element={<AdminApp />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: 'Classes' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Exams' })).toBeNull()
+  })
+
 })
+
+function tokenFor(payload: Record<string, unknown>): string {
+  const encode = (value: object) =>
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return `${encode({ alg: 'HS256' })}.${encode(payload)}.signature`
+}
 
 describe('AdminApp signed-out entry', () => {
   beforeEach(() => localStorage.clear())
@@ -104,7 +141,7 @@ describe('AdminApp signed-out entry', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: 'Admin sign in' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Staff sign in' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Candidate site' }).getAttribute('href')).toBe('/')
   })

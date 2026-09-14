@@ -11,94 +11,60 @@ import java.time.ZoneOffset;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * A paper set for a class.
- *
- * <p>It names an exam version, not an exam, because a version is what a student
- * actually sits and what their attempt references. And it is a row here rather
- * than a column over in Catalog: assigning is something a class does, not an
- * edit to content that other classes and finished attempts share.
- */
+/** A paper set for a class. */
 @Entity
 @Table(name = "class_assignments", schema = "classroom")
 public class ClassAssignment {
 
     @Embeddable
     public static class Key implements Serializable {
-
         @Column(name = "class_id", nullable = false)
         private UUID classId;
-
         @Column(name = "exam_version_id", nullable = false)
         private UUID examVersionId;
-
-        protected Key() {
-        }
-
+        protected Key() {}
         public Key(UUID classId, UUID examVersionId) {
             this.classId = classId;
             this.examVersionId = examVersionId;
         }
-
-        public UUID getClassId() {
-            return classId;
-        }
-
-        public UUID getExamVersionId() {
-            return examVersionId;
-        }
-
-        @Override
-        public boolean equals(Object other) {
-            return other instanceof Key key
-                    && Objects.equals(classId, key.classId)
+        public UUID getClassId() { return classId; }
+        public UUID getExamVersionId() { return examVersionId; }
+        @Override public boolean equals(Object other) {
+            return other instanceof Key key && Objects.equals(classId, key.classId)
                     && Objects.equals(examVersionId, key.examVersionId);
         }
-
-        @Override
-        public int hashCode() {
-            return Objects.hash(classId, examVersionId);
-        }
+        @Override public int hashCode() { return Objects.hash(classId, examVersionId); }
     }
 
     @EmbeddedId
     private Key key;
-
     @Column(name = "exam_id", nullable = false)
     private UUID examId;
-
     @Column(name = "assigned_at", nullable = false)
     private OffsetDateTime assignedAt = OffsetDateTime.now(ZoneOffset.UTC);
-
     @Column(name = "assigned_by", nullable = false)
     private UUID assignedBy;
+    @Column(name = "assigned_by_kind", nullable = false, length = 20)
+    private String assignedByKind = ClassMember.STAFF;
 
-    protected ClassAssignment() {
-    }
+    protected ClassAssignment() {}
 
-    public ClassAssignment(UUID classId, UUID examId, UUID examVersionId, UUID assignedBy) {
+    public ClassAssignment(UUID classId, UUID examId, UUID examVersionId, String assignedByKind, UUID assignedBy) {
         this.key = new Key(classId, examVersionId);
         this.examId = examId;
+        this.assignedByKind = ClassMember.requireKind(assignedByKind);
         this.assignedBy = assignedBy;
     }
 
-    public UUID getClassId() {
-        return key.getClassId();
+    /** Legacy constructor for staff assignments. */
+    public ClassAssignment(UUID classId, UUID examId, UUID examVersionId, UUID assignedBy) {
+        this(classId, examId, examVersionId, ClassMember.STAFF, assignedBy);
     }
 
-    public UUID getExamVersionId() {
-        return key.getExamVersionId();
-    }
-
-    public UUID getExamId() {
-        return examId;
-    }
-
-    public OffsetDateTime getAssignedAt() {
-        return assignedAt;
-    }
-
-    public UUID getAssignedBy() {
-        return assignedBy;
-    }
+    public UUID getClassId() { return key.getClassId(); }
+    public UUID getExamVersionId() { return key.getExamVersionId(); }
+    public UUID getExamId() { return examId; }
+    public OffsetDateTime getAssignedAt() { return assignedAt; }
+    public UUID getAssignedBy() { return assignedBy; }
+    public String getAssignedByKind() { return assignedByKind; }
 }

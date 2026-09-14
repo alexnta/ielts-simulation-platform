@@ -45,7 +45,7 @@ export function AccountPage() {
       {claims && (
         <dl className="admin-account-meta">
           <div><dt>Email</dt><dd>{claims.email}</dd></div>
-          <div><dt>Role</dt><dd>{claims.role === 'Admin' ? 'Admin' : 'Editor'}</dd></div>
+          <div><dt>Role</dt><dd>{claims.role}</dd></div>
         </dl>
       )}
       <fieldset className="admin-group">

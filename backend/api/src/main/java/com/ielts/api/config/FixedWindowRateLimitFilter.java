@@ -52,7 +52,8 @@ public class FixedWindowRateLimitFilter extends OncePerRequestFilter {
     private static final Set<String> CANDIDATE_SIGN_IN_PATHS =
             Set.of("/api/candidates/auth/login", "/api/candidates/auth/google",
                     "/api/candidates/auth/forgot-password", "/api/candidates/auth/reset-password",
-                    "/api/candidates/register", "/api/classes/join");
+                    "/api/candidates/register", "/api/classes/join",
+                    "/api/workspace/invitations/preview", "/api/workspace/invitations/accept");
 
     /**
      * Caps what a flood of distinct addresses can cost in memory. Reaching it

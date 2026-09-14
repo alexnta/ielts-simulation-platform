@@ -3,6 +3,9 @@ package com.ielts.scoring;
 import com.ielts.contracts.AdminPolicies;
 import com.ielts.contracts.AdminPrincipal;
 import com.ielts.contracts.ClassroomMembership;
+import com.ielts.contracts.ClassroomAccess;
+import com.ielts.contracts.ClassActor;
+import com.ielts.contracts.CandidatePrincipal;
 import com.ielts.scoring.infrastructure.WritingMarkingService;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkCommand;
 import com.ielts.scoring.infrastructure.WritingMarkingViews.WritingMarkResult;
@@ -62,10 +65,12 @@ public class ScoringController {
 
     private final WritingMarkingService marking;
     private final ClassroomMembership classrooms;
+    private final ClassroomAccess workspace;
 
-    public ScoringController(WritingMarkingService marking, ClassroomMembership classrooms) {
+    public ScoringController(WritingMarkingService marking, ClassroomMembership classrooms, ClassroomAccess workspace) {
         this.marking = marking;
         this.classrooms = classrooms;
+        this.workspace = workspace;
     }
 
     @GetMapping("/api/scoring/status")
@@ -94,25 +99,34 @@ public class ScoringController {
      * Paged queue for larger marking cohorts. Page is zero-based; size is bounded
      * so the endpoint cannot be used to recreate the old unpaged read.
      */
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
-    @GetMapping("/api/admin/marking/writing/page")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher', 'Candidate')")
+    @GetMapping({"/api/admin/marking/writing/page", "/api/workspace/marking/writing/page"})
     public ResponseEntity<?> queuePage(
             @RequestParam(name = "status", required = false) String status,
             @RequestParam(name = "examId", required = false) UUID examId,
             @RequestParam(name = "q", required = false) String q,
             @RequestParam(name = "page", defaultValue = "0") int page,
-            @RequestParam(name = "size", defaultValue = "25") int size) {
+            @RequestParam(name = "size", defaultValue = "25") int size,
+            @RequestParam(name = "classId", required = false) UUID classId) {
         if (page < 0 || size < 1 || size > 100) {
             return ResponseEntity.badRequest()
                     .body(new ErrorResponse("page must be >= 0 and size must be between 1 and 100."));
         }
-        WritingQueuePage result = marking.getQueuePage(status, examId, q, visibleStudents(), page, size);
+        ClassActor actor = currentActor();
+        if (classId != null && !workspace.canReview(classId, actor)) {
+            return ResponseEntity.notFound().build();
+        }
+        WritingQueuePage result = classId != null
+                ? marking.getQueuePageForAttempts(status, examId, q, workspace.reviewableAttempts(classId, actor), page, size)
+                : actor != null && "Candidate".equals(actor.kind())
+                    ? marking.getQueuePageForAttempts(status, examId, q, workspace.reviewableAttempts(actor), page, size)
+                    : marking.getQueuePage(status, examId, q, visibleStudents(), page, size);
         return ResponseEntity.ok(new QueuePageResponse(
                 result.attempts(), result.page(), result.size(), result.totalCount(), result.examOptions()));
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
-    @GetMapping("/api/admin/marking/writing/{id}")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher', 'Candidate')")
+    @GetMapping({"/api/admin/marking/writing/{id}", "/api/workspace/marking/writing/{id}"})
     public ResponseEntity<WritingSubmissionDetails> get(@PathVariable UUID id) {
         if (mayNotMark(id)) {
             return ResponseEntity.notFound().build();
@@ -122,8 +136,8 @@ public class ScoringController {
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
-    @PutMapping("/api/admin/marking/writing/{id}")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher', 'Candidate')")
+    @PutMapping({"/api/admin/marking/writing/{id}", "/api/workspace/marking/writing/{id}"})
     public ResponseEntity<?> mark(@PathVariable UUID id, @RequestBody WritingMarkCommand command) {
         if (mayNotMark(id)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -140,8 +154,8 @@ public class ScoringController {
     }
 
     /** Adds one note against a quoted piece of an essay. */
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
-    @PostMapping("/api/admin/marking/writing/{id}/annotations")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher', 'Candidate')")
+    @PostMapping({"/api/admin/marking/writing/{id}/annotations", "/api/workspace/marking/writing/{id}/annotations"})
     public ResponseEntity<?> annotate(@PathVariable UUID id, @RequestBody WritingAnnotationCommand command) {
         if (mayNotMark(id)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -158,8 +172,8 @@ public class ScoringController {
                         .body(new ErrorResponse("Writing submission not found.")));
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
-    @DeleteMapping("/api/admin/marking/writing/{id}/annotations/{annotationId}")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher', 'Candidate')")
+    @DeleteMapping({"/api/admin/marking/writing/{id}/annotations/{annotationId}", "/api/workspace/marking/writing/{id}/annotations/{annotationId}"})
     public ResponseEntity<?> removeAnnotation(@PathVariable UUID id, @PathVariable UUID annotationId) {
         if (mayNotMark(id)) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("Annotation not found."));
@@ -187,13 +201,23 @@ public class ScoringController {
      * that is wrong indistinguishable from one that belongs to another class.
      */
     private boolean mayNotMark(UUID submissionId) {
-        AdminPrincipal staff = currentStaff();
-        if (staff == null || !AdminPolicies.TEACHER.equals(staff.role())) {
-            return false;
+        ClassActor actor = currentActor();
+        if (actor == null) return true;
+        if ("Candidate".equals(actor.kind())) {
+            Set<UUID> allowed = workspace.reviewableAttempts(actor);
+            return marking.attemptIdOf(submissionId).map(id -> !allowed.contains(id)).orElse(true);
         }
+        AdminPrincipal staff = currentStaff();
+        if (staff == null) return true;
+        if (!AdminPolicies.TEACHER.equals(staff.role())) return false;
         return marking.candidateIdOf(submissionId)
                 .map(student -> !classrooms.teaches(staff.userId(), student))
                 .orElse(true);
+    }
+
+    private static ClassActor currentActor() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        return ClassActor.fromPrincipal(authentication == null ? null : authentication.getPrincipal());
     }
 
     private static AdminPrincipal currentStaff() {
@@ -216,6 +240,9 @@ public class ScoringController {
         if (authentication != null && authentication.getPrincipal() instanceof AdminPrincipal principal
                 && principal.email() != null) {
             return principal.email();
+        }
+        if (authentication != null && authentication.getPrincipal() instanceof CandidatePrincipal candidate) {
+            return candidate.email();
         }
         return "unknown";
     }

@@ -26,10 +26,29 @@ type CriterionKey = (typeof criteria)[number][0]
 type Bands = Record<CriterionKey, number>
 const emptyBands: Bands = { taskAchievement: 6, coherenceCohesion: 6, lexicalResource: 6, grammaticalRange: 6 }
 
+export type MarkingRequest = (path: string, init?: RequestInit) => Promise<Response>
+
+export type MarkingLockedExam = {
+  id: string
+  label: string
+}
+
 /** How many sittings the server returns per page. */
 const pageSize = 25
 
-export function MarkingPage() {
+export function MarkingPage({
+  request = adminFetch,
+  backPath = '/admin',
+  loginPath = '/admin/login',
+  lockedExam,
+  classLabel,
+}: {
+  request?: MarkingRequest
+  backPath?: string
+  loginPath?: string
+  lockedExam?: MarkingLockedExam
+  classLabel?: string
+}) {
   const navigate = useNavigate()
   const [attempts, setAttempts] = useState<WritingQueueAttempt[]>([])
   const [examOptions, setExamOptions] = useState<WritingQueueExamOption[]>([])
@@ -46,6 +65,7 @@ export function MarkingPage() {
   const [loading, setLoading] = useState(true)
   const requestSeq = useRef(0)
   const loadFromEffect = useEffectEvent(load)
+  const effectiveExamId = lockedExam?.id ?? examId
 
   // Typing in the search box should not fire a request per keystroke.
   useEffect(() => {
@@ -58,7 +78,7 @@ export function MarkingPage() {
     return () => clearTimeout(timer)
   }, [debouncedSearch, search])
 
-  useEffect(() => { void loadFromEffect() }, [filter, examId, debouncedSearch, page])
+  useEffect(() => { void loadFromEffect() }, [filter, effectiveExamId, debouncedSearch, page])
 
   async function load() {
     const seq = requestSeq.current + 1
@@ -68,11 +88,11 @@ export function MarkingPage() {
     try {
       const query = new URLSearchParams()
       if (filter) query.set('status', filter)
-      if (examId) query.set('examId', examId)
+      if (effectiveExamId) query.set('examId', effectiveExamId)
       if (debouncedSearch) query.set('q', debouncedSearch)
       query.set('page', String(page))
       query.set('size', String(pageSize))
-      const response = await adminFetch(`/api/admin/marking/writing/page?${query.toString()}`)
+      const response = await request(`/api/admin/marking/writing/page?${query.toString()}`)
       if (!response.ok) throw new Error(String(response.status))
       const body = await response.json() as WritingQueuePage
       if (seq !== requestSeq.current) return
@@ -87,7 +107,7 @@ export function MarkingPage() {
       setAttempts(body.attempts)
     } catch (exception) {
       if (seq !== requestSeq.current) return
-      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
+      if (exception instanceof AdminUnauthorizedError) { navigate(loginPath); return }
       setError('Could not load the marking queue.')
     } finally {
       if (seq === requestSeq.current) setLoading(false)
@@ -99,21 +119,21 @@ export function MarkingPage() {
     setMessage('')
     setPrompt('')
     try {
-      const response = await adminFetch(`/api/admin/marking/writing/${taskId}`)
+      const response = await request(`/api/admin/marking/writing/${taskId}`)
       if (!response.ok) throw new Error(String(response.status))
       const details = await response.json() as WritingSubmissionDetails
       setOpen(details)
       void loadPrompt(details)
     } catch (exception) {
-      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
+      if (exception instanceof AdminUnauthorizedError) { navigate(loginPath); return }
       setError('Could not open that submission.')
     }
   }
 
-  /** The task prompt lives in the published catalog, which is candidate-safe and needs no token. */
+  /** The task prompt is loaded through the page request adapter so private class catalog reads stay authenticated. */
   async function loadPrompt(details: WritingSubmissionDetails) {
     try {
-      const response = await fetch(`/api/catalog/exams/${details.examId}/versions/${details.examVersionId}`)
+      const response = await request(`/api/catalog/exams/${details.examId}/versions/${details.examVersionId}`)
       if (!response.ok) return
       const version = await response.json() as {
         sections: { parts: { questionGroups: { questions: { id: string; definitionJson: string }[] }[] }[] }[]
@@ -143,7 +163,8 @@ export function MarkingPage() {
             setMessage(`Task ${saved.taskNumber} marked as band ${saved.overallBand?.toFixed(1)}.`)
             void load()
           }}
-          onUnauthorized={() => navigate('/admin/login')}
+          onUnauthorized={() => navigate(loginPath)}
+          request={request}
         />
       </section>
     )
@@ -152,10 +173,14 @@ export function MarkingPage() {
   return (
     <section className="admin-content">
       <div className="admin-toolbar">
-        <div><p className="section-eyebrow">Writing</p><h1>Marking queue</h1></div>
+        <div>
+          <p className="section-eyebrow">Writing{classLabel ? ` · ${classLabel}` : ''}</p>
+          <h1>Marking queue</h1>
+          {lockedExam && <p className="admin-hint">Limited to {lockedExam.label}.</p>}
+        </div>
         <div className="admin-toolbar-actions">
           <button onClick={() => void load()} disabled={loading}>Refresh</button>
-          <Link to="/admin" role="button">Back to exam list</Link>
+          <Link to={backPath} role="button">Back</Link>
         </div>
       </div>
 
@@ -170,13 +195,20 @@ export function MarkingPage() {
             placeholder="Name, email or exam code"
           />
         </div>
-        <div className="admin-field">
-          <label htmlFor="marking-exam">Exam</label>
-          <select id="marking-exam" value={examId} onChange={(event) => { setPage(0); setExamId(event.target.value) }}>
-            <option value="">All exams</option>
-            {examOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-          </select>
-        </div>
+        {lockedExam ? (
+          <div className="admin-field">
+            <label>Exam</label>
+            <p className="admin-hint">{lockedExam.label}</p>
+          </div>
+        ) : (
+          <div className="admin-field">
+            <label htmlFor="marking-exam">Exam</label>
+            <select id="marking-exam" value={examId} onChange={(event) => { setPage(0); setExamId(event.target.value) }}>
+              <option value="">All exams</option>
+              {examOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+            </select>
+          </div>
+        )}
         <div className="admin-field">
           <label htmlFor="marking-status">Status</label>
           <select id="marking-status" value={filter} onChange={(event) => { setPage(0); setFilter(event.target.value as typeof filter) }}>
@@ -268,13 +300,14 @@ function ProgressBadge({ attempt }: { attempt: WritingQueueAttempt }) {
   return <span className="admin-badge missing">Awaiting marking</span>
 }
 
-function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnauthorized }: {
+function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnauthorized, request }: {
   submission: WritingSubmissionDetails
   prompt: string
   onCancel: () => void
   onSaved: (saved: WritingSubmissionDetails) => void
   onOpenTask: (taskId: string) => void
   onUnauthorized: () => void
+  request: MarkingRequest
 }) {
   const [mode, setMode] = useState<'Criteria' | 'Overall'>(submission.mode ?? 'Criteria')
   const [bands, setBands] = useState<Bands>({
@@ -302,7 +335,7 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
     setBusy(true)
     setErrors([])
     try {
-      const response = await adminFetch(`/api/admin/marking/writing/${submission.id}`, {
+      const response = await request(`/api/admin/marking/writing/${submission.id}`, {
         method: 'PUT',
         body: JSON.stringify(mode === 'Criteria'
           ? { mode, ...bands, feedback, criterionFeedback: criterionNotes }
@@ -352,6 +385,7 @@ function MarkingForm({ submission, prompt, onCancel, onSaved, onOpenTask, onUnau
             annotations={annotations}
             onChange={setAnnotations}
             onUnauthorized={onUnauthorized}
+            request={request}
           />
         </section>
 

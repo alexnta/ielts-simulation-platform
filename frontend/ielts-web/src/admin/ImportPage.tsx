@@ -21,7 +21,50 @@ import {
   validateSource,
 } from './sourceFormat'
 
-type ImportOutcome = { outcome: string; code: string; questionCount: number; versionNumber: number; examId: string; examVersionId: string }
+export type ImportOutcome = { outcome: string; code: string; questionCount: number; versionNumber: number; examId: string; examVersionId: string }
+
+export type ImportDraftRevision = string | number | null
+
+export type ImportDraftSource = { sourceJson?: string; revision?: ImportDraftRevision; error?: string }
+
+export type ImportCreateDraftRequest = {
+  examCode?: string
+  examName?: string
+  sourceJson: string
+}
+
+export type ImportPageAdapter = {
+  loadDraft: (examId: string, versionId: string) => Promise<ImportDraftSource>
+  saveDraft: (examId: string, versionId: string, sourceJson: string, expectedRevision?: ImportDraftRevision) => Promise<ImportOutcome & { revision?: ImportDraftRevision; error?: string }>
+  createDraft: (request: ImportCreateDraftRequest) => Promise<ImportOutcome & { error?: string }>
+}
+
+const adminImportAdapter: ImportPageAdapter = {
+  async loadDraft(examId, versionId) {
+    const response = await adminFetch(
+      `/api/admin/catalog/exams/${examId}/versions/${versionId}/source`)
+    const body = await response.json() as ImportDraftSource
+    if (!response.ok) throw Object.assign(new Error(body.error ?? `The draft could not be loaded (${response.status}).`), { body })
+    return body
+  },
+  async saveDraft(examId, versionId, sourceJson, expectedRevision) {
+    const response = await adminFetch(
+      `/api/admin/catalog/exams/${examId}/versions/${versionId}/source`,
+      { method: 'PUT', body: JSON.stringify({ sourceJson, ...(expectedRevision !== undefined ? { expectedRevision } : {}) }) })
+    const body = await response.json() as ImportOutcome & { revision?: ImportDraftRevision; error?: string }
+    if (!response.ok) throw Object.assign(new Error(body.error ?? `Save failed (${response.status}).`), { body })
+    return body
+  },
+  async createDraft(request) {
+    const response = await adminFetch('/api/admin/catalog/imports', {
+      method: 'POST',
+      body: JSON.stringify(request),
+    })
+    const body = await response.json() as ImportOutcome & { error?: string }
+    if (!response.ok) throw Object.assign(new Error(body.error ?? `Import failed (${response.status}).`), { body })
+    return body
+  },
+}
 
 const skills: SourceSkill[] = ['Reading', 'Writing', 'Listening']
 
@@ -38,7 +81,17 @@ const questionTypes = [
   ['matching-sentence-endings', 'Matching Sentence Endings'],
 ] as const
 
-export function ImportPage() {
+export function ImportPage({
+  adapter = adminImportAdapter,
+  returnPath = '/admin',
+  loginPath = '/admin/login',
+  mediaUploadsEnabled = true,
+}: {
+  adapter?: ImportPageAdapter
+  returnPath?: string
+  loginPath?: string
+  mediaUploadsEnabled?: boolean
+}) {
   const navigate = useNavigate()
   // With ids in the route this is the editor for an existing draft rather than
   // the form for a new exam. The difference is where it saves to.
@@ -51,6 +104,7 @@ export function ImportPage() {
   const [examName, setExamName] = useState('')
   const [fileJson, setFileJson] = useState('')
   const [manual, setManual] = useState<SourceExam>(() => createEmptySourceExam('Reading'))
+  const [draftRevision, setDraftRevision] = useState<ImportDraftRevision>(null)
   const [message, setMessage] = useState('')
   const [errors, setErrors] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -65,20 +119,15 @@ export function ImportPage() {
     setLoading(true)
     setLoadError('')
     try {
-      const response = await adminFetch(
-        `/api/admin/catalog/exams/${examId}/versions/${versionId}/source`)
-      const body = await response.json() as { sourceJson?: string; error?: string }
-      if (!response.ok) {
-        setLoadError(body.error ?? `The draft could not be loaded (${response.status}).`)
-        return
-      }
+      const body = await adapter.loadDraft(examId, versionId)
       const parsed = JSON.parse(body.sourceJson ?? '{}') as SourceExam
       setManual(parsed)
       setExamCode(parsed.id ?? '')
       setExamName(parsed.title ?? '')
+      setDraftRevision(body.revision ?? null)
     } catch (exception) {
-      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
-      setLoadError('Cannot reach the server.')
+      if (exception instanceof AdminUnauthorizedError) { navigate(loginPath); return }
+      setLoadError(exception instanceof Error ? exception.message : 'Cannot reach the server.')
     } finally {
       setLoading(false)
     }
@@ -90,16 +139,14 @@ export function ImportPage() {
     setErrors([])
     setMessage('')
     try {
-      const response = await adminFetch(
-        `/api/admin/catalog/exams/${examId}/versions/${versionId}/source`,
-        { method: 'PUT', body: JSON.stringify({ sourceJson }) })
-      const result = await response.json() as ImportOutcome & { error?: string }
-      if (!response.ok) { setErrors([result.error ?? `Save failed (${response.status}).`]); return }
+      if (!examId || !versionId) { setErrors(['Draft route is missing its exam or version id.']); return }
+      const result = await adapter.saveDraft(examId, versionId, sourceJson, draftRevision)
+      setDraftRevision(result.revision ?? draftRevision)
       setMessage(`Saved. "${result.code}" now has ${result.questionCount} questions.`)
-      setTimeout(() => { navigate(`/admin/exams/${examId}/versions/${versionId}`) }, 900)
+      setTimeout(() => { navigate(editing ? `/admin/exams/${examId}/versions/${versionId}` : returnPath) }, 900)
     } catch (exception) {
-      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
-      setErrors(['Cannot reach the server.'])
+      if (exception instanceof AdminUnauthorizedError) { navigate(loginPath); return }
+      setErrors([exception instanceof Error ? exception.message : 'Cannot reach the server.'])
     } finally {
       setBusy(false)
     }
@@ -130,33 +177,28 @@ export function ImportPage() {
     setErrors([])
     setMessage('')
     try {
-      const response = await adminFetch('/api/admin/catalog/imports', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...(examCode ? { examCode } : {}),
-          ...(examName ? { examName } : {}),
-          sourceJson,
-        }),
+      const result = await adapter.createDraft({
+        ...(examCode ? { examCode } : {}),
+        ...(examName ? { examName } : {}),
+        sourceJson,
       })
-      const result = await response.json() as ImportOutcome & { error?: string }
-      if (!response.ok) { setErrors([result.error ?? `Import failed (${response.status}).`]); return }
       if (result.outcome === 'Duplicate') {
         setMessage(`Exam "${result.code}" already holds this material — opening the version it is in.`)
-        setTimeout(() => { navigate(`/admin/exams/${result.examId}/versions/${result.examVersionId}`) }, 800)
+        setTimeout(() => { navigate(returnPath === '/admin' ? `/admin/exams/${result.examId}/versions/${result.examVersionId}` : returnPath) }, 800)
         return
       }
       if (result.outcome === 'Revised') {
         setMessage(`"${result.code}" already exists and this file differs, so it landed as version `
           + `${result.versionNumber} (${result.questionCount} questions), a draft. `
           + 'The published version is untouched until you publish this one.')
-        setTimeout(() => { navigate(`/admin/exams/${result.examId}/versions/${result.examVersionId}`) }, 1600)
+        setTimeout(() => { navigate(returnPath === '/admin' ? `/admin/exams/${result.examId}/versions/${result.examVersionId}` : returnPath) }, 1600)
         return
       }
       setMessage(`Imported "${result.code}" (${result.questionCount} questions) as a draft.`)
-      setTimeout(() => { navigate(`/admin/exams/${result.examId}/versions/${result.examVersionId}`) }, 800)
+      setTimeout(() => { navigate(returnPath === '/admin' ? `/admin/exams/${result.examId}/versions/${result.examVersionId}` : returnPath) }, 800)
     } catch (exception) {
-      if (exception instanceof AdminUnauthorizedError) { navigate('/admin/login'); return }
-      setErrors(['Cannot reach the server.'])
+      if (exception instanceof AdminUnauthorizedError) { navigate(loginPath); return }
+      setErrors([exception instanceof Error ? exception.message : 'Cannot reach the server.'])
     } finally {
       setBusy(false)
     }
@@ -183,8 +225,8 @@ export function ImportPage() {
         </div>
         <div className="admin-toolbar-actions">
           {editing
-            ? <Link to={`/admin/exams/${examId}/versions/${versionId}`} role="button">Back to answer keys</Link>
-            : <Link to="/admin" role="button">Back to exam list</Link>}
+            ? <Link to={returnPath === '/admin' ? `/admin/exams/${examId}/versions/${versionId}` : returnPath} role="button">Back to answer keys</Link>
+            : <Link to={returnPath} role="button">Back to exam list</Link>}
         </div>
       </div>
       {loadError && <p className="admin-error" role="alert">{loadError}</p>}
@@ -210,7 +252,7 @@ export function ImportPage() {
             <button className="admin-primary" onClick={submitFile} disabled={busy || !fileJson}>{busy ? 'Importing...' : 'Import exam'}</button>
           </>
         ) : (
-          <ManualExamForm source={manual} onChange={setManual} onSubmit={submitManual} busy={busy} editing={editing} />
+          <ManualExamForm source={manual} onChange={setManual} onSubmit={submitManual} busy={busy} editing={editing} mediaUploadsEnabled={mediaUploadsEnabled} />
         )}
         {message && <p className="admin-success" role="status">{message}</p>}
         {errors.length > 0 && (
@@ -223,7 +265,14 @@ export function ImportPage() {
   )
 }
 
-function ManualExamForm({ source, onChange, onSubmit, busy, editing = false }: { source: SourceExam; onChange: (next: SourceExam) => void; onSubmit: () => void; busy: boolean; editing?: boolean }) {
+function ManualExamForm({ source, onChange, onSubmit, busy, editing = false, mediaUploadsEnabled = true }: {
+  source: SourceExam
+  onChange: (next: SourceExam) => void
+  onSubmit: () => void
+  busy: boolean
+  editing?: boolean
+  mediaUploadsEnabled?: boolean
+}) {
   const sections = source.sections ?? []
   const present = new Set(sections.map((section) => section.type))
 
@@ -279,6 +328,7 @@ function ManualExamForm({ source, onChange, onSubmit, busy, editing = false }: {
               passages={section.passages}
               onChange={(passages) => patchSection(sectionIndex, { ...section, passages })}
               keyPrefix={`s${sectionIndex}`}
+              mediaUploadsEnabled={mediaUploadsEnabled}
             />
           )}
           {section.type === 'Writing' && (
@@ -286,6 +336,7 @@ function ManualExamForm({ source, onChange, onSubmit, busy, editing = false }: {
               tasks={section.tasks}
               onChange={(tasks) => patchSection(sectionIndex, { ...section, tasks })}
               keyPrefix={`s${sectionIndex}`}
+              mediaUploadsEnabled={mediaUploadsEnabled}
             />
           )}
           {section.type === 'Listening' && (
@@ -293,6 +344,7 @@ function ManualExamForm({ source, onChange, onSubmit, busy, editing = false }: {
               parts={section.parts}
               onChange={(parts) => patchSection(sectionIndex, { ...section, parts })}
               keyPrefix={`s${sectionIndex}`}
+              mediaUploadsEnabled={mediaUploadsEnabled}
             />
           )}
         </fieldset>
@@ -305,7 +357,12 @@ function ManualExamForm({ source, onChange, onSubmit, busy, editing = false }: {
   )
 }
 
-function WritingEditor({ tasks, onChange, keyPrefix }: { tasks: SourceWritingTask[]; onChange: (next: SourceWritingTask[]) => void; keyPrefix: string }) {
+function WritingEditor({ tasks, onChange, keyPrefix, mediaUploadsEnabled }: {
+  tasks: SourceWritingTask[]
+  onChange: (next: SourceWritingTask[]) => void
+  keyPrefix: string
+  mediaUploadsEnabled: boolean
+}) {
   function patch(index: number, changes: Partial<SourceWritingTask>) {
     onChange(tasks.map((task, i) => i === index ? { ...task, ...changes } : task))
   }
@@ -331,7 +388,7 @@ function WritingEditor({ tasks, onChange, keyPrefix }: { tasks: SourceWritingTas
               <label htmlFor={`${id}-prompt`}>Task prompt</label>
               <textarea id={`${id}-prompt`} rows={5} value={task.prompt} onChange={(event) => patch(index, { prompt: event.target.value })} placeholder="The chart below shows..." />
             </div>
-            <ImageFields image={task.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Task 1 usually needs a chart, table or diagram." />
+            <ImageFields image={task.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Task 1 usually needs a chart, table or diagram." mediaUploadsEnabled={mediaUploadsEnabled} />
           </fieldset>
         )
       })}
@@ -344,7 +401,12 @@ function WritingEditor({ tasks, onChange, keyPrefix }: { tasks: SourceWritingTas
   )
 }
 
-function ListeningEditor({ parts, onChange, keyPrefix }: { parts: SourceListeningPart[]; onChange: (next: SourceListeningPart[]) => void; keyPrefix: string }) {
+function ListeningEditor({ parts, onChange, keyPrefix, mediaUploadsEnabled }: {
+  parts: SourceListeningPart[]
+  onChange: (next: SourceListeningPart[]) => void
+  keyPrefix: string
+  mediaUploadsEnabled: boolean
+}) {
   function patch(index: number, changes: Partial<SourceListeningPart>) {
     onChange(parts.map((part, i) => i === index ? { ...part, ...changes } : part))
   }
@@ -361,13 +423,14 @@ function ListeningEditor({ parts, onChange, keyPrefix }: { parts: SourceListenin
                 <label htmlFor={`${id}-title`}>Part title</label>
                 <input id={`${id}-title`} value={part.title} onChange={(event) => patch(index, { title: event.target.value })} />
               </div>
-              <MediaUploadField
+              <MediaUrlField
                 id={`${id}-audio`}
                 label="Audio"
                 value={part.audio.url}
                 onChange={(url) => patch(index, { audio: { ...part.audio, url } })}
                 placeholder="/media/listening-part-1.mp3"
-                hint="Upload the recording, or type a path already on the server."
+                hint={mediaUploadsEnabled ? 'Upload the recording, or type a path already on the server.' : 'Type an existing media URL. Uploads are not available in this workspace.'}
+                mediaUploadsEnabled={mediaUploadsEnabled}
               />
             </div>
             <div className="admin-row-actions">
@@ -375,7 +438,7 @@ function ListeningEditor({ parts, onChange, keyPrefix }: { parts: SourceListenin
               <label><input type="checkbox" checked={part.audio.allowSeek ?? true} onChange={(event) => patch(index, { audio: { ...part.audio, allowSeek: event.target.checked } })} /> Allow seek</label>
               <label><input type="checkbox" checked={part.audio.allowReplay ?? true} onChange={(event) => patch(index, { audio: { ...part.audio, allowReplay: event.target.checked } })} /> Allow replay</label>
             </div>
-            <ImageFields image={part.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Add a map or plan when this part has labelling questions." />
+            <ImageFields image={part.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Add a map or plan when this part has labelling questions." mediaUploadsEnabled={mediaUploadsEnabled} />
             <GroupsEditor
               groups={part.question_groups}
               onChange={(question_groups) => patch(index, { question_groups })}
@@ -392,7 +455,12 @@ function ListeningEditor({ parts, onChange, keyPrefix }: { parts: SourceListenin
   )
 }
 
-function PassagesEditor({ passages, onChange, keyPrefix }: { passages: SourcePassage[]; onChange: (next: SourcePassage[]) => void; keyPrefix: string }) {
+function PassagesEditor({ passages, onChange, keyPrefix, mediaUploadsEnabled }: {
+  passages: SourcePassage[]
+  onChange: (next: SourcePassage[]) => void
+  keyPrefix: string
+  mediaUploadsEnabled: boolean
+}) {
   function patch(index: number, changes: Partial<SourcePassage>) {
     onChange(passages.map((passage, i) => i === index ? { ...passage, ...changes } : passage))
   }
@@ -412,7 +480,7 @@ function PassagesEditor({ passages, onChange, keyPrefix }: { passages: SourcePas
               <label htmlFor={`${id}-content`}>Passage content (separate paragraphs with a blank line)</label>
               <textarea id={`${id}-content`} rows={8} value={passage.content} onChange={(event) => patch(index, { content: event.target.value })} />
             </div>
-            <ImageFields image={passage.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Optional figure shown beside the passage." />
+            <ImageFields image={passage.image} onChange={(image) => patch(index, { image })} idPrefix={id} hint="Optional figure shown beside the passage." mediaUploadsEnabled={mediaUploadsEnabled} />
             <GroupsEditor
               groups={passage.question_groups}
               onChange={(question_groups) => patch(index, { question_groups })}
@@ -563,8 +631,38 @@ function GroupsEditor({ groups, onChange, keyPrefix }: { groups: SourceGroup[]; 
   )
 }
 
+function MediaUrlField(props: {
+  value: string
+  onChange: (url: string) => void
+  id: string
+  label: string
+  placeholder?: string
+  hint?: string
+  mediaUploadsEnabled: boolean
+}) {
+  if (props.mediaUploadsEnabled) return <MediaUploadField {...props} />
+  return (
+    <div className="admin-field">
+      <label htmlFor={props.id}>{props.label}</label>
+      <input
+        id={props.id}
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+        placeholder={props.placeholder}
+      />
+      {props.hint && <p className="admin-hint">{props.hint}</p>}
+    </div>
+  )
+}
+
 /** Optional figure fields. Alt text is mandatory once a URL is entered, matching the publisher. */
-function ImageFields({ image, onChange, idPrefix, hint }: { image?: SourceImage; onChange: (next: SourceImage | undefined) => void; idPrefix: string; hint: string }) {
+function ImageFields({ image, onChange, idPrefix, hint, mediaUploadsEnabled }: {
+  image?: SourceImage
+  onChange: (next: SourceImage | undefined) => void
+  idPrefix: string
+  hint: string
+  mediaUploadsEnabled: boolean
+}) {
   if (!image) {
     return (
       <div className="admin-row-actions">
@@ -576,12 +674,13 @@ function ImageFields({ image, onChange, idPrefix, hint }: { image?: SourceImage;
 
   return (
     <div className="admin-field-row">
-      <MediaUploadField
+      <MediaUrlField
         id={`${idPrefix}-img-url`}
         label="Image"
         value={image.url}
         onChange={(url) => onChange({ ...image, url })}
         placeholder="/media/chart-task1.png"
+        mediaUploadsEnabled={mediaUploadsEnabled}
       />
       <div className="admin-field">
         <label htmlFor={`${idPrefix}-img-alt`}>Image description (alt text)</label>

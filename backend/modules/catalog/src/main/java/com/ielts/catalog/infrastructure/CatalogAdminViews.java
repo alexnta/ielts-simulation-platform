@@ -21,6 +21,9 @@ public final class CatalogAdminViews {
             UUID examVersionId,
             int versionNumber,
             String status,
+            String visibility,
+            UUID owningClassId,
+            String publicRequestState,
             String contentHash,
             OffsetDateTime publishedAt,
             int questionCount,
@@ -34,6 +37,9 @@ public final class CatalogAdminViews {
             UUID examVersionId,
             int versionNumber,
             String status,
+            String visibility,
+            UUID owningClassId,
+            String publicRequestState,
             List<AdminSectionDetails> sections) {
     }
 
@@ -82,5 +88,13 @@ public final class CatalogAdminViews {
     }
 
     public record AdminDeleteResult(String outcome, List<String> errors) {
+    }
+
+    public record PublicRequestSummary(
+            UUID examId,
+            String code,
+            String name,
+            UUID owningClassId,
+            String publicRequestState) {
     }
 }

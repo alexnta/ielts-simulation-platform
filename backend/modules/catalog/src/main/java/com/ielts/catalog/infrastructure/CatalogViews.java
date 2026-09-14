@@ -20,6 +20,9 @@ public final class CatalogViews {
             String name,
             UUID examVersionId,
             int versionNumber,
+            String visibility,
+            UUID owningClassId,
+            String publicRequestState,
             OffsetDateTime publishedAt,
             List<ExamSectionSummary> sections) {
     }
@@ -37,6 +40,9 @@ public final class CatalogViews {
             String name,
             UUID examVersionId,
             int versionNumber,
+            String visibility,
+            UUID owningClassId,
+            String publicRequestState,
             String contentHash,
             List<SectionDetails> sections) {
     }

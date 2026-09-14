@@ -2,6 +2,7 @@ package com.ielts.catalog.infrastructure;
 
 import com.ielts.catalog.domain.CatalogOrdering;
 import com.ielts.catalog.domain.ExamVersion;
+import com.ielts.catalog.domain.ExamVisibility;
 import com.ielts.catalog.domain.ExamVersionStatus;
 import com.ielts.catalog.domain.Part;
 import com.ielts.catalog.domain.Question;
@@ -20,6 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import com.ielts.contracts.ClassActor;
+import com.ielts.contracts.ClassroomAccess;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,9 +31,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class CatalogReadService {
 
     private final ExamVersionRepository examVersions;
+    private final ObjectProvider<ClassroomAccess> classroomAccess;
 
-    public CatalogReadService(ExamVersionRepository examVersions) {
+    public CatalogReadService(ExamVersionRepository examVersions, ObjectProvider<ClassroomAccess> classroomAccess) {
         this.examVersions = examVersions;
+        this.classroomAccess = classroomAccess;
     }
 
     /**
@@ -39,7 +45,8 @@ public class CatalogReadService {
      */
     @Transactional(readOnly = true)
     public List<ExamSummary> getPublishedExams() {
-        List<ExamSummary> published = examVersions.findByStatus(ExamVersionStatus.PUBLISHED).stream()
+        List<ExamSummary> published = examVersions.findByStatusAndExamVisibility(
+                        ExamVersionStatus.PUBLISHED, ExamVisibility.PUBLIC).stream()
                 .map(CatalogReadService::toSummary)
                 .toList();
 
@@ -60,10 +67,20 @@ public class CatalogReadService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<ExamVersionDetails> getPublishedVersion(UUID examId, UUID versionId) {
+    public Optional<ExamVersionDetails> getPublishedVersion(UUID examId, UUID versionId, ClassActor actor) {
         return examVersions
                 .findByIdAndExamIdAndStatus(versionId, examId, ExamVersionStatus.PUBLISHED)
+                .filter(version -> mayReadPublished(version, actor))
                 .map(CatalogReadService::toDetails);
+    }
+
+    private boolean mayReadPublished(ExamVersion version, ClassActor actor) {
+        if (version.getExam().isPublic()) {
+            return true;
+        }
+        UUID classId = version.getExam().getOwningClassId();
+        ClassroomAccess access = classroomAccess.getIfAvailable();
+        return access != null && classId != null && actor != null && access.canView(classId, actor);
     }
 
     private static ExamSummary toSummary(ExamVersion version) {
@@ -73,6 +90,9 @@ public class CatalogReadService {
                 version.getExam().getName(),
                 version.getId(),
                 version.getVersionNumber(),
+                version.getExam().getVisibility().displayName(),
+                version.getExam().getOwningClassId(),
+                version.getExam().getPublicRequestState().displayName(),
                 version.getPublishedAt(),
                 version.getSections().stream()
                         .sorted(Comparator.comparingInt(Section::getDisplayOrder))
@@ -98,6 +118,9 @@ public class CatalogReadService {
                 version.getExam().getName(),
                 version.getId(),
                 version.getVersionNumber(),
+                version.getExam().getVisibility().displayName(),
+                version.getExam().getOwningClassId(),
+                version.getExam().getPublicRequestState().displayName(),
                 version.getContentHash(),
                 version.getSections().stream()
                         .sorted(Comparator.comparingInt(Section::getDisplayOrder))

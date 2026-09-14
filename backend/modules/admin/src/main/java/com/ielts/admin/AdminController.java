@@ -82,7 +82,7 @@ public class AdminController {
                 : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(new ErrorResponse(result.error()));
     }
 
-    @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
+    @PreAuthorize("hasAnyAuthority('Admin', 'Editor', 'Teacher')")
     @PutMapping("/api/admin/auth/password")
     public ResponseEntity<?> changeOwnPassword(
             @RequestBody ChangeOwnPasswordRequest request,

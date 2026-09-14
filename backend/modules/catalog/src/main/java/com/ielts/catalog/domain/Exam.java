@@ -34,6 +34,15 @@ public class Exam implements Persistable<UUID> {
     @Column(name = "type", nullable = false, length = 32)
     private ExamType type;
 
+    @Column(name = "visibility", nullable = false, length = 32)
+    private ExamVisibility visibility = ExamVisibility.PUBLIC;
+
+    @Column(name = "owning_class_id")
+    private UUID owningClassId;
+
+    @Column(name = "public_request_state", nullable = false, length = 32)
+    private PublicRequestState publicRequestState = PublicRequestState.APPROVED;
+
     @OneToMany(mappedBy = "exam", cascade = CascadeType.ALL)
     private List<ExamVersion> versions = new ArrayList<>();
 
@@ -41,11 +50,28 @@ public class Exam implements Persistable<UUID> {
     }
 
     public Exam(UUID id, String code, String name, ExamType type) {
+        this(id, code, name, type, ExamVisibility.PUBLIC, null, PublicRequestState.APPROVED);
+    }
+
+    public Exam(
+            UUID id,
+            String code,
+            String name,
+            ExamType type,
+            ExamVisibility visibility,
+            UUID owningClassId,
+            PublicRequestState publicRequestState) {
         this.id = id;
         this.newRecord = true;
         this.code = code;
         this.name = name;
         this.type = type;
+        this.visibility = visibility == null ? ExamVisibility.PUBLIC : visibility;
+        this.owningClassId = owningClassId;
+        this.publicRequestState = publicRequestState == null ? PublicRequestState.NOT_REQUESTED : publicRequestState;
+        if (this.visibility == ExamVisibility.CLASS && this.owningClassId == null) {
+            throw new IllegalArgumentException("A class-only exam must name its owning class.");
+        }
     }
 
     /**
@@ -102,6 +128,48 @@ public class Exam implements Persistable<UUID> {
         return versions;
     }
 
+    public ExamVisibility getVisibility() {
+        return visibility;
+    }
+
+    public UUID getOwningClassId() {
+        return owningClassId;
+    }
+
+    public PublicRequestState getPublicRequestState() {
+        return publicRequestState;
+    }
+
+    public boolean isPublic() {
+        return visibility == ExamVisibility.PUBLIC;
+    }
+
+    public boolean belongsToClass(UUID classId) {
+        return owningClassId != null && owningClassId.equals(classId);
+    }
+
+    public boolean isClassOnly() {
+        return visibility == ExamVisibility.CLASS;
+    }
+
+    public void requestPublic() {
+        if (visibility == ExamVisibility.PUBLIC) {
+            publicRequestState = PublicRequestState.APPROVED;
+            return;
+        }
+        publicRequestState = PublicRequestState.PENDING;
+    }
+
+    public void approvePublicRequest() {
+        visibility = ExamVisibility.PUBLIC;
+        publicRequestState = PublicRequestState.APPROVED;
+    }
+
+    public void rejectPublicRequest() {
+        if (visibility == ExamVisibility.CLASS) {
+            publicRequestState = PublicRequestState.REJECTED;
+        }
+    }
 
     /**
      * Ids are assigned by the importer, not generated, so Spring Data cannot tell

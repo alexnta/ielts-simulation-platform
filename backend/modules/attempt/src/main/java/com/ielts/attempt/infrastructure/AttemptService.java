@@ -19,6 +19,7 @@ import com.ielts.contracts.CatalogExamSnapshot.ExamQuestionSnapshot;
 import com.ielts.contracts.CatalogExamSnapshot.ExamSectionSnapshot;
 import com.ielts.contracts.CatalogExamSnapshot.PublishedExamSnapshot;
 import com.ielts.contracts.CatalogExamSnapshotProvider;
+import com.ielts.contracts.CatalogAccess;
 import com.ielts.contracts.IntegrationEventTypes;
 import com.ielts.contracts.PlatformJson;
 import com.ielts.outbox.OutboxSignal;
@@ -63,6 +64,7 @@ public class AttemptService {
     private final AttemptRepository attempts;
     private final AttemptOutboxRepository outbox;
     private final CatalogExamSnapshotProvider catalog;
+    private final CatalogAccess catalogAccess;
     private final AttemptRedisBuffer redisBuffer;
     private final AttemptBufferFlusher bufferFlusher;
     private final OutboxSignal outboxSignal;
@@ -78,6 +80,7 @@ public class AttemptService {
             AttemptRepository attempts,
             AttemptOutboxRepository outbox,
             CatalogExamSnapshotProvider catalog,
+            CatalogAccess catalogAccess,
             AttemptRedisBuffer redisBuffer,
             AttemptBufferFlusher bufferFlusher,
             OutboxSignal outboxSignal,
@@ -85,6 +88,7 @@ public class AttemptService {
         this.attempts = attempts;
         this.outbox = outbox;
         this.catalog = catalog;
+        this.catalogAccess = catalogAccess;
         this.redisBuffer = redisBuffer;
         this.bufferFlusher = bufferFlusher;
         this.outboxSignal = outboxSignal;
@@ -93,6 +97,9 @@ public class AttemptService {
 
     @Transactional
     public Optional<AttemptView> create(CreateAttemptCommand command) {
+        if (!catalogAccess.mayStart(command.examId(), command.examVersionId(), command.candidateId())) {
+            return Optional.empty();
+        }
         Optional<PublishedExamSnapshot> found =
                 catalog.getPublishedExamSnapshot(command.examId(), command.examVersionId());
         if (found.isEmpty()) {

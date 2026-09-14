@@ -6,6 +6,8 @@ import com.ielts.contracts.AttemptAccessPolicy;
 import com.ielts.contracts.AttemptCandidateDirectory;
 import com.ielts.contracts.CandidatePrincipal;
 import com.ielts.contracts.ClassroomMembership;
+import com.ielts.contracts.ClassroomAccess;
+import com.ielts.contracts.ClassActor;
 import com.ielts.report.domain.ReportPdfJob;
 import com.ielts.report.domain.ReportPdfJobStatus;
 import com.ielts.report.infrastructure.ReportService;
@@ -48,16 +50,18 @@ public class ReportController {
     private final AttemptAccessPolicy attemptAccess;
     private final AttemptCandidateDirectory attemptCandidates;
     private final ClassroomMembership classrooms;
+    private final ClassroomAccess workspace;
 
     public ReportController(
             ReportService reports,
             AttemptAccessPolicy attemptAccess,
             AttemptCandidateDirectory attemptCandidates,
-            ClassroomMembership classrooms) {
+            ClassroomMembership classrooms, ClassroomAccess workspace) {
         this.reports = reports;
         this.attemptAccess = attemptAccess;
         this.attemptCandidates = attemptCandidates;
         this.classrooms = classrooms;
+        this.workspace = workspace;
     }
 
     /**
@@ -95,7 +99,9 @@ public class ReportController {
         }
 
         UUID caller = principal instanceof CandidatePrincipal candidate ? candidate.candidateId() : null;
-        return !attemptAccess.mayAccess(attemptId, caller);
+        if (attemptAccess.mayAccess(attemptId, caller)) return false;
+        ClassActor actor = ClassActor.fromPrincipal(principal);
+        return actor == null || !workspace.reviewableAttempts(actor).contains(attemptId);
     }
 
     @GetMapping("/api/reports/status")

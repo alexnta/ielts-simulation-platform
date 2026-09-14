@@ -40,10 +40,10 @@ export function LoginPage() {
     <section className="admin-entry" aria-labelledby="admin-entry-title">
       <div className="admin-entry-copy">
         <span className="admin-login-mark" aria-hidden="true">I</span>
-        <p className="section-eyebrow">Administration</p>
+        <p className="section-eyebrow">Staff workspace</p>
         <h2 id="admin-entry-title">Prepare practice with confidence.</h2>
         <p>Import practice papers, manage classes, and review Writing submissions.</p>
-        <ul className="admin-entry-points" aria-label="Admin workspace highlights">
+        <ul className="admin-entry-points" aria-label="Staff workspace highlights">
           <li>Prepare and publish practice papers.</li>
           <li>Manage classes and student assignments.</li>
           <li>Review Writing submissions and feedback.</li>
@@ -52,7 +52,7 @@ export function LoginPage() {
       <div className="admin-login" aria-labelledby="admin-login-title">
         <div className="admin-login-heading">
           <p className="section-eyebrow">Staff portal</p>
-          <h1 id="admin-login-title">Admin sign in</h1>
+          <h1 id="admin-login-title">Staff sign in</h1>
           <p className="admin-hint">Use your staff account to continue to exam and teaching tools.</p>
         </div>
         <form onSubmit={(event) => { event.preventDefault(); void login() }}>

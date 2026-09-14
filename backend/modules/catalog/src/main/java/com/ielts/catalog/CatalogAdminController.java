@@ -10,10 +10,13 @@ import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminExamSummary;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminPublishResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminRenameResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.PublicRequestSummary;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import com.ielts.contracts.AdminPolicies;
+import com.ielts.contracts.AdminPrincipal;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -41,6 +44,9 @@ public class CatalogAdminController {
     }
 
     public record ExamsResponse(List<AdminExamSummary> exams) {
+    }
+
+    public record PublicRequestsResponse(List<PublicRequestSummary> requests) {
     }
 
     /** The stored source, handed back verbatim as a JSON string. */
@@ -129,14 +135,17 @@ public class CatalogAdminController {
 
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
     @GetMapping("/api/admin/catalog/exams")
-    public ResponseEntity<ExamsResponse> exams() {
-        return ResponseEntity.ok(new ExamsResponse(catalog.getAllExams()));
+    public ResponseEntity<ExamsResponse> exams(org.springframework.security.core.Authentication authentication) {
+        return ResponseEntity.ok(new ExamsResponse(catalog.getAllExams(isAdmin(authentication))));
     }
 
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
     @GetMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}")
-    public ResponseEntity<?> version(@PathVariable UUID examId, @PathVariable UUID versionId) {
-        AdminVersionDetails details = catalog.getVersion(examId, versionId).orElse(null);
+    public ResponseEntity<?> version(
+            @PathVariable UUID examId,
+            @PathVariable UUID versionId,
+            org.springframework.security.core.Authentication authentication) {
+        AdminVersionDetails details = catalog.getVersion(examId, versionId, isAdmin(authentication)).orElse(null);
         if (details == null) {
             return ResponseEntity.notFound().build();
         }
@@ -154,7 +163,8 @@ public class CatalogAdminController {
     public ResponseEntity<?> updateAnswerKeys(
             @PathVariable UUID examId,
             @PathVariable UUID versionId,
-            @RequestBody JsonNode body) {
+            @RequestBody JsonNode body,
+            org.springframework.security.core.Authentication authentication) {
         JsonNode answers = body == null ? null : body.get("answers");
         if (answers == null || !answers.isArray()) {
             return ResponseEntity.badRequest().body(new ErrorResponse("Body must contain an 'answers' array."));
@@ -165,7 +175,8 @@ public class CatalogAdminController {
             updates.add(toAnswerKeyUpdate(answer));
         }
 
-        AdminAnswerKeyUpdateResult result = catalog.updateAnswerKeys(examId, versionId, updates);
+        AdminAnswerKeyUpdateResult result = catalog.updateAnswerKeys(
+                examId, versionId, updates, isAdmin(authentication));
         return switch (result.outcome()) {
             case "Updated" -> ResponseEntity.ok(result);
             case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -184,8 +195,11 @@ public class CatalogAdminController {
      */
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
     @GetMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/source")
-    public ResponseEntity<?> source(@PathVariable UUID examId, @PathVariable UUID versionId) {
-        AdminVersionDetails details = catalog.getVersion(examId, versionId).orElse(null);
+    public ResponseEntity<?> source(
+            @PathVariable UUID examId,
+            @PathVariable UUID versionId,
+            org.springframework.security.core.Authentication authentication) {
+        AdminVersionDetails details = catalog.getVersion(examId, versionId, isAdmin(authentication)).orElse(null);
         if (details == null) {
             return ResponseEntity.notFound().build();
         }
@@ -194,7 +208,7 @@ public class CatalogAdminController {
                     .body(new ErrorResponse("A published version is immutable and its source is not exposed."));
         }
 
-        String sourceJson = catalog.getDraftSource(examId, versionId).orElse(null);
+        String sourceJson = catalog.getDraftSource(examId, versionId, isAdmin(authentication)).orElse(null);
         if (sourceJson == null) {
             // Imported before sources were kept. Nothing can reconstruct one: the
             // ids in a source are hashed into the stored ids, and a hash has no
@@ -211,7 +225,10 @@ public class CatalogAdminController {
     @PreAuthorize("hasAnyAuthority('Admin', 'Editor')")
     @PutMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/source")
     public ResponseEntity<?> replaceDraft(
-            @PathVariable UUID examId, @PathVariable UUID versionId, @RequestBody JsonNode body) {
+            @PathVariable UUID examId,
+            @PathVariable UUID versionId,
+            @RequestBody JsonNode body,
+            org.springframework.security.core.Authentication authentication) {
         String sourceJson = readImportSource(body);
         if (sourceJson == null) {
             return ResponseEntity.badRequest()
@@ -219,6 +236,9 @@ public class CatalogAdminController {
         }
 
         try {
+            if (!isAdmin(authentication) && catalog.getVersion(examId, versionId, false).isEmpty()) {
+                return ResponseEntity.notFound().build();
+            }
             CatalogImportResult result = importer.replaceDraft(examId, versionId, sourceJson);
             return switch (result.outcome()) {
                 case "Replaced" -> ResponseEntity.ok(result);
@@ -235,7 +255,7 @@ public class CatalogAdminController {
     @PreAuthorize("hasAuthority('Admin')")
     @PostMapping("/api/admin/catalog/exams/{examId}/versions/{versionId}/publish")
     public ResponseEntity<?> publish(@PathVariable UUID examId, @PathVariable UUID versionId) {
-        AdminPublishResult result = catalog.publish(examId, versionId);
+        AdminPublishResult result = catalog.publish(examId, versionId, true);
         return switch (result.outcome()) {
             case "Published", "Duplicate" -> ResponseEntity.ok(result);
             case "NotFound" -> ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -243,6 +263,32 @@ public class CatalogAdminController {
             default -> ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
                     .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
         };
+    }
+
+    @PreAuthorize("hasAuthority('Admin')")
+    @GetMapping("/api/admin/catalog/publication-requests")
+    public ResponseEntity<PublicRequestsResponse> publicRequests() {
+        return ResponseEntity.ok(new PublicRequestsResponse(catalog.publicRequests()));
+    }
+
+    @PreAuthorize("hasAuthority('Admin')")
+    @PostMapping("/api/admin/catalog/publication-requests/{examId}/approve")
+    public ResponseEntity<?> approvePublicRequest(@PathVariable UUID examId) {
+        AdminRenameResult result = catalog.approvePublicRequest(examId);
+        return switch (result.outcome()) {
+            case "Approved" -> ResponseEntity.ok(result);
+            case "NotFound" -> ResponseEntity.notFound().build();
+            default -> ResponseEntity.status(HttpStatus.CONFLICT).body(new ErrorResponse(result.error()));
+        };
+    }
+
+    @PreAuthorize("hasAuthority('Admin')")
+    @PostMapping("/api/admin/catalog/publication-requests/{examId}/reject")
+    public ResponseEntity<?> rejectPublicRequest(@PathVariable UUID examId) {
+        AdminRenameResult result = catalog.rejectPublicRequest(examId);
+        return "Rejected".equals(result.outcome())
+                ? ResponseEntity.ok(result)
+                : ResponseEntity.notFound().build();
     }
 
     @PreAuthorize("hasAuthority('Admin')")
@@ -256,6 +302,12 @@ public class CatalogAdminController {
             default -> ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(new OutcomeErrorsResponse(result.outcome(), result.errors()));
         };
+    }
+
+    private static boolean isAdmin(org.springframework.security.core.Authentication authentication) {
+        return authentication != null
+                && authentication.getPrincipal() instanceof AdminPrincipal staff
+                && AdminPolicies.ADMIN.equals(staff.role());
     }
 
     private static AdminAnswerKeyUpdate toAnswerKeyUpdate(JsonNode element) {

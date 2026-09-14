@@ -28,6 +28,34 @@ public final class CatalogEnumConverters {
     }
 
     @Converter(autoApply = true)
+    public static class ExamVisibilityConverter implements AttributeConverter<ExamVisibility, String> {
+
+        @Override
+        public String convertToDatabaseColumn(ExamVisibility value) {
+            return value == null ? null : value.displayName();
+        }
+
+        @Override
+        public ExamVisibility convertToEntityAttribute(String value) {
+            return value == null ? null : ExamVisibility.fromDisplayName(value);
+        }
+    }
+
+    @Converter(autoApply = true)
+    public static class PublicRequestStateConverter implements AttributeConverter<PublicRequestState, String> {
+
+        @Override
+        public String convertToDatabaseColumn(PublicRequestState value) {
+            return value == null ? null : value.displayName();
+        }
+
+        @Override
+        public PublicRequestState convertToEntityAttribute(String value) {
+            return value == null ? null : PublicRequestState.fromDisplayName(value);
+        }
+    }
+
+    @Converter(autoApply = true)
     public static class ExamVersionStatusConverter implements AttributeConverter<ExamVersionStatus, String> {
 
         @Override

@@ -47,6 +47,7 @@ class AttemptServiceRedisDuplicateAckTests {
                 attempts,
                 mock(AttemptOutboxRepository.class),
                 mock(CatalogExamSnapshotProvider.class),
+                mock(com.ielts.contracts.CatalogAccess.class),
                 redisBuffer,
                 mock(AttemptBufferFlusher.class),
                 mock(OutboxSignal.class),

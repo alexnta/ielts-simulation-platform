@@ -82,3 +82,22 @@
 ## Open questions
 - Brand identity is assumed from academic product context; no external brand guide supplied.
 - Exam-chrome redesign and remaining admin workflow polish are deferred, not implied complete.
+
+## Class workspace update (2026-09-13)
+This section supersedes the earlier separate-teacher-console/non-API-change constraints for this
+approved feature (including database migrations and new API contracts), not the exam workspace's interaction or visual rules.
+- Primary navigation: Practice library, My classes, My results. `/classes` is the shared learner/
+  teacher workspace; `/admin` remains platform administration and legacy staff compatibility.
+- New learner accounts gain no global role. In a class show Owner / Teacher / Student from the
+  server. A Teacher is that class's editor. Do not make users switch account modes.
+- Classes: assignments are the default tab; teachers additionally see Papers, Members, Results.
+  Owner alone can invite Teacher; teachers can invite Student. One primary action per surface.
+- Public library remains public-only. Label Class only / Public separately from Draft / Published
+  and Awaiting public approval. Class authoring defaults private; public requests require Admin.
+- Invitations show class and role before explicit acceptance. Keep sign-in return intent without
+  auto-accepting or exposing invitation tokens to third-party URLs. Offer readable copyable links.
+- Authoring keeps the existing source-format tools, explicit validation/preview and truthful draft
+  save states. Never claim autosaved data before a successful server response.
+- Confirm removal/publication/permission-changing actions, not ordinary navigation or save.
+- Reuse portal tokens and existing components; English product copy, accessible labels, responsive
+  cards and wrapping tabs, empty/error/retry states. Do not change timed-exam chrome.

@@ -2,6 +2,8 @@ package com.ielts.catalog.infrastructure;
 
 import com.ielts.catalog.domain.CatalogContentHash;
 import com.ielts.catalog.domain.Exam;
+import com.ielts.catalog.domain.ExamVisibility;
+import com.ielts.catalog.domain.PublicRequestState;
 import com.ielts.catalog.domain.ExamVersion;
 import com.ielts.catalog.domain.ExamVersionStatus;
 import java.util.Comparator;
@@ -11,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -66,7 +70,12 @@ public class CatalogImportService {
 
         Optional<Exam> existing = exams.findByCode(code);
         if (existing.isPresent()) {
-            return importIntoExistingExam(existing.get(), code, name, sourceJson);
+            Exam exam = existing.get();
+            if (exam.getOwningClassId() != null) {
+                throw new IllegalStateException("Exam code '" + code
+                        + "' belongs to a class workspace and cannot be overwritten through the global importer.");
+            }
+            return importIntoExistingExam(exam, code, name, sourceJson);
         }
 
         Exam exam = CatalogDraftImport.buildDraft(
@@ -83,6 +92,68 @@ public class CatalogImportService {
         onlyVersion(exam).recordSource(sourceJson);
         exams.save(exam);
         return result("Imported", exam, onlyVersion(exam));
+    }
+
+
+    @Transactional
+    public CatalogImportResult importSourceForClass(UUID classId, String requestedName, String sourceJson) {
+        if (classId == null) {
+            throw new IllegalArgumentException("classId is required.");
+        }
+        String namespace = "class:" + classId + ":" + UUID.randomUUID();
+        String scopedSource = namespaceSource(sourceJson, namespace, false);
+        String code = Exam.requireCode("CLS-" + classId.toString().substring(0, 8) + "-"
+                + namespace.substring(namespace.length() - 8));
+        String name = requestedName == null || requestedName.isBlank() ? sourceTitle(scopedSource) : requestedName.trim();
+        Exam exam = CatalogDraftImport.buildDraft(
+                new CatalogDraftImport.DraftSource("", code, name), scopedSource);
+        Exam classExam = new Exam(
+                exam.getId(),
+                exam.getCode(),
+                exam.getName(),
+                exam.getType(),
+                ExamVisibility.CLASS,
+                classId,
+                PublicRequestState.NOT_REQUESTED);
+        classExam.getVersions().addAll(exam.getVersions());
+        classExam.getVersions().forEach(version -> version.attachTo(classExam));
+        onlyVersion(classExam).recordSource(scopedSource);
+        exams.save(classExam);
+        return result("Imported", classExam, onlyVersion(classExam));
+    }
+
+    @Transactional
+    public CatalogImportResult copyPublishedPublicToClass(UUID classId, UUID examId, UUID versionId) {
+        ExamVersion source = examVersions.findByIdAndExamIdAndStatus(versionId, examId, ExamVersionStatus.PUBLISHED)
+                .filter(version -> version.getExam().isPublic())
+                .orElse(null);
+        if (source == null) {
+            return new CatalogImportResult("NotFound", examId, versionId, null, null, 0, 0);
+        }
+        if (source.getSourceJson() == null || source.getSourceJson().isBlank()) {
+            return new CatalogImportResult("SourceUnavailable", examId, versionId,
+                    source.getExam().getCode(), source.getExam().getName(), 0, source.getVersionNumber());
+        }
+        String namespace = "class:" + classId + ":copy:" + UUID.randomUUID();
+        String draftSource = namespaceSource(source.getSourceJson(), namespace, true);
+        return importSourceForClass(classId, "Copy of " + source.getExam().getName(), draftSource);
+    }
+
+    @Transactional
+    public CatalogImportResult replaceClassDraft(UUID classId, UUID examId, UUID versionId, String sourceJson) {
+        Exam exam = exams.findById(examId).orElse(null);
+        if (exam == null || !exam.belongsToClass(classId) || !exam.isClassOnly()) {
+            return new CatalogImportResult("NotFound", examId, versionId, null, null, 0, 0);
+        }
+        ExamVersion version = exam.getVersions().stream()
+                .filter(candidate -> candidate.getId().equals(versionId))
+                .findFirst()
+                .orElse(null);
+        if (version == null || version.getSourceJson() == null || version.getSourceJson().isBlank()) {
+            return new CatalogImportResult("NotFound", examId, versionId, exam.getCode(), exam.getName(), 0, 0);
+        }
+        String namespace = sourceNamespace(version.getSourceJson());
+        return replaceDraft(examId, versionId, namespaceSource(sourceJson, namespace, false));
     }
 
     /**
@@ -190,6 +261,58 @@ public class CatalogImportService {
         saved.recordSource(sourceJson);
         exams.save(exam);
         return result("Replaced", exam, saved);
+    }
+
+    private static String sourceTitle(String sourceJson) {
+        JsonNode root = MAPPER.readTree(sourceJson);
+        JsonNode title = root.get("title");
+        return title != null && title.isString() && !title.stringValue().isBlank() ? title.stringValue() : "Class paper";
+    }
+
+    private static String namespaceSource(String sourceJson, String namespace, boolean stripAnswers) {
+        if (sourceJson == null || sourceJson.isBlank()) {
+            throw new IllegalArgumentException("sourceJson must not be null or empty");
+        }
+        JsonNode root = MAPPER.readTree(sourceJson);
+        namespaceNode(root, namespace, stripAnswers, "root");
+        return root.toString();
+    }
+
+    private static String sourceNamespace(String sourceJson) {
+        JsonNode root = MAPPER.readTree(sourceJson);
+        String id = root.get("id") != null && root.get("id").isString() ? root.get("id").stringValue() : "";
+        int index = id.lastIndexOf(':');
+        if (index <= 0) {
+            throw new IllegalStateException("Stored class source is missing its server namespace.");
+        }
+        return id.substring(0, index);
+    }
+
+    private static void namespaceNode(JsonNode node, String namespace, boolean stripAnswers, String parentProperty) {
+        if (node instanceof ObjectNode object) {
+            JsonNode id = object.get("id");
+            if (id != null && id.isString() && isPersistedSourceId(parentProperty)
+                    && !id.stringValue().startsWith(namespace + ":")) {
+                object.put("id", namespace + ":" + id.stringValue());
+            }
+            if (stripAnswers) {
+                object.remove("answer");
+                object.remove("accepted_answers");
+                object.remove("is_correct");
+            }
+            object.propertyStream().forEach(entry ->
+                    namespaceNode(entry.getValue(), namespace, stripAnswers, entry.getKey()));
+        } else if (node instanceof ArrayNode array) {
+            array.forEach(item -> namespaceNode(item, namespace, stripAnswers, parentProperty));
+        }
+    }
+
+    private static boolean isPersistedSourceId(String parentProperty) {
+        return switch (parentProperty) {
+            case "root", "sections", "passages", "parts", "tasks", "question_groups", "questions",
+                    "completion_gaps" -> true;
+            default -> false;
+        };
     }
 
     private static ExamVersion onlyVersion(Exam exam) {

@@ -42,6 +42,26 @@ describe('candidate save status and scheduling', () => {
   })
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
+  it('starts a class paper through the existing engine even when absent from the public library', async () => {
+    const baseFetch = fetch
+    const requests = vi.fn((input: string, init?: RequestInit) => input.endsWith('/api/catalog/exams')
+      ? Promise.resolve(json([])) : baseFetch(input, init))
+    vi.stubGlobal('fetch', requests)
+    await act(async () => { render(<MemoryRouter initialEntries={[{ pathname: '/', state: { classStart: { exam, skill: 'Reading' } } }]}><App /></MemoryRouter>) })
+    expect(screen.getByLabelText('Answer')).toBeTruthy()
+    expect(requests.mock.calls.filter(([path, init]) => path.endsWith('/api/attempts') && init?.method === 'POST')).toHaveLength(1)
+  })
+
+  it('resumes saved work rather than creating a parallel sitting from a class handoff', async () => {
+    localStorage.setItem('ielts-prototype-attempt-id', 'attempt')
+    const baseFetch = fetch
+    const requests = vi.fn((input: string, init?: RequestInit) => baseFetch(input, init))
+    vi.stubGlobal('fetch', requests)
+    await act(async () => { render(<MemoryRouter initialEntries={[{ pathname: '/', state: { classStart: { exam, skill: 'Reading' } } }]}><App /></MemoryRouter>) })
+    expect(screen.getByLabelText('Answer')).toBeTruthy()
+    expect(requests.mock.calls.some(([path, init]) => path.endsWith('/api/attempts') && init?.method === 'POST')).toBe(false)
+  })
+
   it('checkpoints locally before transmitting and does not mark newer edits saved from an older response', async () => {
     let acknowledge!: (response: Response) => void
     transmit.mockImplementation(() => new Promise<Response>((resolve) => { acknowledge = resolve }))

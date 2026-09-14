@@ -5,6 +5,8 @@ import com.ielts.catalog.domain.CatalogPublication;
 import com.ielts.catalog.domain.Exam;
 import com.ielts.catalog.domain.ExamVersion;
 import com.ielts.catalog.domain.ExamVersionStatus;
+import com.ielts.catalog.domain.ExamVisibility;
+import com.ielts.catalog.domain.PublicRequestState;
 import com.ielts.catalog.domain.Part;
 import com.ielts.catalog.domain.Question;
 import com.ielts.catalog.domain.QuestionGroup;
@@ -21,6 +23,7 @@ import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminRenameResult;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminQuestionDetails;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminSectionDetails;
 import com.ielts.catalog.infrastructure.CatalogAdminViews.AdminVersionDetails;
+import com.ielts.catalog.infrastructure.CatalogAdminViews.PublicRequestSummary;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -53,7 +56,13 @@ public class CatalogAdminService {
 
     @Transactional(readOnly = true)
     public List<AdminExamSummary> getAllExams() {
+        return getAllExams(true);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AdminExamSummary> getAllExams(boolean includeClassPrivate) {
         return examVersions.findAll().stream()
+                .filter(version -> includeClassPrivate || version.getExam().isPublic())
                 .sorted(Comparator.comparing((ExamVersion version) -> version.getExam().getCode())
                         .thenComparingInt(ExamVersion::getVersionNumber))
                 .map(version -> {
@@ -65,6 +74,9 @@ public class CatalogAdminService {
                             version.getId(),
                             version.getVersionNumber(),
                             version.getStatus().displayName(),
+                            version.getExam().getVisibility().displayName(),
+                            version.getExam().getOwningClassId(),
+                            version.getExam().getPublicRequestState().displayName(),
                             version.getContentHash(),
                             version.getPublishedAt(),
                             questions.size(),
@@ -75,13 +87,21 @@ public class CatalogAdminService {
 
     @Transactional(readOnly = true)
     public Optional<AdminVersionDetails> getVersion(UUID examId, UUID versionId) {
-        return examVersions.findByIdAndExamId(versionId, examId).map(CatalogAdminService::projectVersion);
+        return getVersion(examId, versionId, true);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<AdminVersionDetails> getVersion(UUID examId, UUID versionId, boolean includeClassPrivate) {
+        return examVersions.findByIdAndExamId(versionId, examId)
+                .filter(version -> includeClassPrivate || version.getExam().isPublic())
+                .map(CatalogAdminService::projectVersion);
     }
 
     /** The source a draft was built from, when it was kept. */
     @Transactional(readOnly = true)
-    public Optional<String> getDraftSource(UUID examId, UUID versionId) {
+    public Optional<String> getDraftSource(UUID examId, UUID versionId, boolean includeClassPrivate) {
         return examVersions.findByIdAndExamId(versionId, examId)
+                .filter(version -> includeClassPrivate || version.getExam().isPublic())
                 .filter(version -> version.getStatus() == ExamVersionStatus.DRAFT)
                 .map(ExamVersion::getSourceJson);
     }
@@ -91,7 +111,17 @@ public class CatalogAdminService {
             UUID examId,
             UUID versionId,
             List<AdminAnswerKeyUpdate> updates) {
-        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId);
+        return updateAnswerKeys(examId, versionId, updates, true);
+    }
+
+    @Transactional
+    public AdminAnswerKeyUpdateResult updateAnswerKeys(
+            UUID examId,
+            UUID versionId,
+            List<AdminAnswerKeyUpdate> updates,
+            boolean includeClassPrivate) {
+        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId)
+                .filter(version -> includeClassPrivate || version.getExam().isPublic());
         if (found.isEmpty()) {
             return new AdminAnswerKeyUpdateResult("NotFound", List.of("Exam version not found."), List.of());
         }
@@ -104,6 +134,8 @@ public class CatalogAdminService {
 
         List<Question> questions = allQuestions(version);
         List<String> errors = new ArrayList<>();
+        List<Question> targets = new ArrayList<>();
+        List<List<String>> normalizedAnswers = new ArrayList<>();
         for (AdminAnswerKeyUpdate update : updates) {
             Optional<Question> target = questions.stream()
                     .filter(question -> question.getId().equals(update.questionId()))
@@ -120,13 +152,19 @@ public class CatalogAdminService {
                 continue;
             }
 
-            question.updateAnswerKey(answerKeyJson(acceptedAnswers, question.getType()));
+            targets.add(question);
+            normalizedAnswers.add(acceptedAnswers);
         }
 
         // All or nothing: one bad row leaves the whole key set untouched, so a
         // half-applied correction can never be published.
         if (!errors.isEmpty()) {
             return new AdminAnswerKeyUpdateResult("Rejected", errors, List.of());
+        }
+
+        for (int index = 0; index < targets.size(); index++) {
+            Question question = targets.get(index);
+            question.updateAnswerKey(answerKeyJson(normalizedAnswers.get(index), question.getType()));
         }
 
         examVersions.save(version);
@@ -177,7 +215,13 @@ public class CatalogAdminService {
 
     @Transactional
     public AdminPublishResult publish(UUID examId, UUID versionId) {
-        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId);
+        return publish(examId, versionId, true);
+    }
+
+    @Transactional
+    public AdminPublishResult publish(UUID examId, UUID versionId, boolean includeClassPrivate) {
+        Optional<ExamVersion> found = examVersions.findByIdAndExamId(versionId, examId)
+                .filter(version -> includeClassPrivate || version.getExam().isPublic());
         if (found.isEmpty()) {
             return new AdminPublishResult("NotFound", null, List.of("Exam version not found."));
         }
@@ -195,6 +239,48 @@ public class CatalogAdminService {
         CatalogPublication.publish(version, OffsetDateTime.now(ZoneOffset.UTC));
         examVersions.save(version);
         return new AdminPublishResult("Published", version.getContentHash(), List.of());
+    }
+
+    @Transactional(readOnly = true)
+    public List<PublicRequestSummary> publicRequests() {
+        return exams.findByPublicRequestStateOrderByCode(PublicRequestState.PENDING).stream()
+                .filter(exam -> exam.getVisibility() == ExamVisibility.CLASS)
+                .map(exam -> new PublicRequestSummary(
+                        exam.getId(),
+                        exam.getCode(),
+                        exam.getName(),
+                        exam.getOwningClassId(),
+                        exam.getPublicRequestState().displayName()))
+                .toList();
+    }
+
+    @Transactional
+    public AdminRenameResult approvePublicRequest(UUID examId) {
+        Exam exam = exams.findByIdForUpdate(examId).orElse(null);
+        if (exam == null || exam.getPublicRequestState() != PublicRequestState.PENDING) {
+            return new AdminRenameResult("NotFound", null, null, "Public request not found.");
+        }
+        boolean hasPublished = exam.getVersions().stream()
+                .anyMatch(version -> version.getStatus() == ExamVersionStatus.PUBLISHED);
+        if (!hasPublished) {
+            return new AdminRenameResult("Invalid", null, null, "A draft cannot become public until it is published.");
+        }
+        // Approval makes the paper public but keeps class provenance; class authors must copy
+        // to a new private draft for later edits.
+        exam.approvePublicRequest();
+        exams.save(exam);
+        return new AdminRenameResult("Approved", exam.getCode(), exam.getName(), null);
+    }
+
+    @Transactional
+    public AdminRenameResult rejectPublicRequest(UUID examId) {
+        Exam exam = exams.findByIdForUpdate(examId).orElse(null);
+        if (exam == null || exam.getPublicRequestState() != PublicRequestState.PENDING) {
+            return new AdminRenameResult("NotFound", null, null, "Public request not found.");
+        }
+        exam.rejectPublicRequest();
+        exams.save(exam);
+        return new AdminRenameResult("Rejected", exam.getCode(), exam.getName(), null);
     }
 
     /**
@@ -273,6 +359,9 @@ public class CatalogAdminService {
                 version.getId(),
                 version.getVersionNumber(),
                 version.getStatus().displayName(),
+                version.getExam().getVisibility().displayName(),
+                version.getExam().getOwningClassId(),
+                version.getExam().getPublicRequestState().displayName(),
                 version.getSections().stream()
                         .sorted(Comparator.comparingInt(Section::getDisplayOrder))
                         .map(section -> new AdminSectionDetails(

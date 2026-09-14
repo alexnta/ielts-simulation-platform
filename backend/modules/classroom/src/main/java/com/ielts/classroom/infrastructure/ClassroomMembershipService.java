@@ -1,5 +1,6 @@
 package com.ielts.classroom.infrastructure;
 
+import com.ielts.classroom.domain.ClassMember;
 import com.ielts.contracts.ClassroomMembership;
 import java.util.Collection;
 import java.util.Set;
@@ -7,16 +8,7 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * The answer to "may this teacher see this student", for the modules that have
- * to ask it.
- *
- * <p>Kept apart from {@link ClassroomService} on purpose. This is consumed by
- * Report and by Scoring's marking queue on every request they authorise, so it
- * is three queries and nothing else — no names resolved, no papers labelled,
- * nothing that would make an authorisation check expensive enough to be tempted
- * to cache.
- */
+/** Legacy staff-teacher membership contract, now backed by typed class_members authority. */
 @Service
 public class ClassroomMembershipService implements ClassroomMembership {
 
@@ -29,26 +21,20 @@ public class ClassroomMembershipService implements ClassroomMembership {
     @Override
     @Transactional(readOnly = true)
     public boolean teaches(UUID teacherId, UUID candidateId) {
-        // A walk-in attempt belongs to no candidate, and no teacher teaches
-        // nobody: without this the null would widen into "anyone may see it".
-        if (teacherId == null || candidateId == null) {
-            return false;
-        }
-        return members.isTaughtBy(teacherId, candidateId);
+        if (teacherId == null || candidateId == null) return false;
+        return members.isTaughtByActor(ClassMember.STAFF, teacherId, candidateId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Set<UUID> studentsOf(UUID teacherId) {
-        return teacherId == null ? Set.of() : members.studentIdsOfTeacher(teacherId);
+        return teacherId == null ? Set.of() : members.studentIdsOfTeacherActor(ClassMember.STAFF, teacherId);
     }
 
     @Override
     @Transactional(readOnly = true)
     public Set<UUID> visibleStudents(UUID teacherId, Collection<UUID> candidateIds) {
-        if (teacherId == null || candidateIds == null || candidateIds.isEmpty()) {
-            return Set.of();
-        }
-        return members.visibleStudentIds(teacherId, candidateIds);
+        if (teacherId == null || candidateIds == null || candidateIds.isEmpty()) return Set.of();
+        return members.visibleStudentIdsForTeacherActor(ClassMember.STAFF, teacherId, candidateIds);
     }
 }

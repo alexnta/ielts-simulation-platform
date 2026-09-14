@@ -102,6 +102,11 @@ public class WritingMarkingService {
                         .get(submission.getAttemptId()));
     }
 
+    @Transactional(readOnly = true)
+    public Optional<UUID> attemptIdOf(UUID submissionId) {
+        return writingSubmissions.findById(submissionId).map(WritingSubmission::getAttemptId);
+    }
+
     /**
      * Legacy unpaged marking queue, grouped by attempt and labelled with who sat
      * it. Kept for compatibility; larger cohorts should use {@link
@@ -219,6 +224,16 @@ public class WritingMarkingService {
             }
         }
 
+        return getQueuePageForAttempts(status, examId, search, theirAttempts, page, size);
+    }
+
+    /** Classroom authorization supplies a bounded set of sittings, not global role claims. */
+    @Transactional(readOnly = true)
+    public WritingQueuePage getQueuePageForAttempts(
+            String status, UUID examId, String search, Set<UUID> theirAttempts, int page, int size) {
+        if (theirAttempts != null && theirAttempts.isEmpty()) {
+            return new WritingQueuePage(List.of(), page, size, 0, List.of());
+        }
         WritingMarkingStatus parsed = WritingMarkingStatus.parseOrNull(status);
         String needle = search == null || search.isBlank() ? null : search.trim().toLowerCase(Locale.ROOT);
         List<UUID> pageAttemptIds;

@@ -1,9 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MarkingPage } from './MarkingPage'
-import { adminFetch, type WritingQueueAttempt, type WritingQueuePage } from './api'
+import { adminFetch, type WritingQueueAttempt, type WritingQueuePage, type WritingSubmissionDetails } from './api'
 
 vi.mock('./api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./api')>()
@@ -64,6 +64,46 @@ function ok(body: WritingQueuePage) {
   }))
 }
 
+
+function submissionDetails(): WritingSubmissionDetails {
+  return {
+    id: 'task-1-1',
+    attemptId: 'attempt-1',
+    examId: examA,
+    examVersionId: 'version-1',
+    questionId: 'question-1',
+    taskNumber: 1,
+    wordCount: 180,
+    submittedAtUtc: '2026-09-11T08:00:00Z',
+    status: 'PendingReview',
+    overallBand: null,
+    markedAtUtc: null,
+    markedBy: null,
+    essayText: 'This is my essay.',
+    mode: null,
+    taskAchievement: null,
+    coherenceCohesion: null,
+    lexicalResource: null,
+    grammaticalRange: null,
+    feedback: null,
+    examCode: 'IELTS-001',
+    examName: 'Academic Practice',
+    candidateId: 'candidate-1',
+    candidateName: 'Candidate 1',
+    candidateEmail: 'candidate1@ielts.test',
+    attemptTasks: attempt(1).tasks,
+    criterionFeedback: null,
+    annotations: [],
+  }
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return Promise.resolve(new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  }))
+}
+
 function deferredResponse() {
   let resolve!: (value: Response) => void
   const promise = new Promise<Response>((done) => { resolve = done })
@@ -84,6 +124,7 @@ function renderPage() {
 
 afterEach(() => {
   vi.useRealTimers()
+  cleanup()
   vi.clearAllMocks()
 })
 
@@ -203,5 +244,50 @@ describe('MarkingPage queue paging', () => {
     await waitFor(() => expect(requestedUrls().at(-1)).toContain('page=0'))
     expect(screen.queryByText(/Page 2 of 1/)).toBeNull()
     expect(screen.getByText(/Page 1 of 1/)).toBeTruthy()
+  })
+})
+
+
+describe('MarkingPage shared adapter', () => {
+  it('uses the injected request for queue, submission details and private prompt loading', async () => {
+    const request = vi.fn()
+      .mockReturnValueOnce(jsonResponse(pageBody({ attempts: [attempt(1)], totalCount: 1 })))
+      .mockReturnValueOnce(jsonResponse(submissionDetails()))
+      .mockReturnValueOnce(jsonResponse({
+        sections: [{
+          parts: [{
+            questionGroups: [{
+              questions: [{ id: 'question-1', definitionJson: JSON.stringify({ prompt: 'Write about the chart.' }) }],
+            }],
+          }],
+        }],
+      }))
+
+    render(<MemoryRouter><MarkingPage request={request} backPath="/classes/class-1" classLabel="Class A" /></MemoryRouter>)
+
+    expect(await screen.findByText('Candidate 1')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Back' }).getAttribute('href')).toBe('/classes/class-1')
+    await userEvent.click(screen.getByRole('button', { name: /Task 1/ }))
+
+    expect(await screen.findByText('Write about the chart.')).toBeTruthy()
+    expect(request.mock.calls.map(([url]) => String(url))).toEqual([
+      expect.stringContaining('/api/admin/marking/writing/page?'),
+      '/api/admin/marking/writing/task-1-1',
+      `/api/catalog/exams/${examA}/versions/version-1`,
+    ])
+  })
+
+  it('locks the exam filter when a class workspace supplies a fixed exam', async () => {
+    const request = vi.fn().mockReturnValue(jsonResponse(pageBody({ attempts: [], totalCount: 0 })))
+
+    render(
+      <MemoryRouter>
+        <MarkingPage request={request} lockedExam={{ id: examB, label: 'IELTS-002 — General Training Practice' }} />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('IELTS-002 — General Training Practice')).toBeTruthy()
+    expect(screen.queryByLabelText('Exam')).toBeNull()
+    expect(String(request.mock.calls[0][0])).toContain(`examId=${examB}`)
   })
 })

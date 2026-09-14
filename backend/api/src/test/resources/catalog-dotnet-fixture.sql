@@ -102,6 +102,10 @@ CREATE TABLE catalog.exams (
     code character varying(100) NOT NULL,
     name character varying(200) NOT NULL,
     type character varying(32)  NOT NULL,
+    -- Additive workspace scope; legacy copied content and hashes remain untouched.
+    visibility character varying(32) NOT NULL DEFAULT 'Public',
+    owning_class_id uuid,
+    public_request_state character varying(32) NOT NULL DEFAULT 'Approved',
     CONSTRAINT pk_exams PRIMARY KEY (id)
 );
 

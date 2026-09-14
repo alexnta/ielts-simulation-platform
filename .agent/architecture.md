@@ -51,6 +51,26 @@ Attempt <-> Redis buffer/cache/lock
 All modules -> one PostgreSQL database with module-owned tables
 ```
 
+## Class-scoped workspace decision (2026-09-13)
+
+User approved replacing the separate Teacher/Editor experience with class-scoped collaboration.
+The implementation contract is `docs/class-workspace.md`; DESIGN.md owns the shared portal UX.
+This supersedes the earlier CLASS-006 deferral and single-staff-owner assumptions below, not
+persisted AdminRole integer values, auth audiences, module ownership or exam immutability.
+New Candidate accounts can own/teach/study different classes. Staff and Candidate IDs remain
+explicitly namespaced; legacy ownership/member relationships are preserved. New candidate-owned
+classes have null legacy teacher_id; typed Owner membership is authoritative. No automatic
+identity-store merge or email-based permission grants. Classroom owns membership/invitations,
+Catalog owns Public/Class visibility and authoring. Published content is immutable; public
+approval is separate from private publication. Public copies are content-only, without keys.
+Scoring/Report get new candidate-teacher access via a per-class intersection of students AND
+assigned exam versions, never all papers of every shared student. Existing attempt owners keep
+history access after leaving; new sittings/next full-test sections require current content access.
+Archived classes deny new starts/authoring/invites while current teachers retain historical
+results/marking via canReview. Draft revision hashes normalize JSON field order/whitespace before
+comparison; published hashes keep the .NET compatibility algorithm unchanged.
+No new dependencies, production rollout or timer/scoring changes authorized in this pass.
+
 ## Service Boundaries
 
 ### API Host
@@ -177,7 +197,7 @@ answers *this attempt, whose is it*, because a marking queue starts from submiss
 register starts from people. Asking the register's question through the queue's contract would mean
 listing every attempt in the database and discarding almost all of it.
 
-`CLASS-006` is not built: content only a teacher's own class may see needs a visibility flag on the
+Historical deferral (superseded by the 2026-09-13 workspace decision): `CLASS-006` was not built: content only a teacher's own class may see needs a visibility flag on the
 exam and a candidate library that stops being one list for everyone. Until then a class organises
 published material rather than scoping it, which is why the student's panel sits above the public
 library rather than replacing it.

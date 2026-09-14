@@ -8,6 +8,7 @@ import com.ielts.classroom.infrastructure.ClassroomViews.ErrorResponse;
 import com.ielts.classroom.infrastructure.ClassroomViews.RenameClassRequest;
 import com.ielts.contracts.AdminPolicies;
 import com.ielts.contracts.AdminPrincipal;
+import com.ielts.contracts.ClassActor;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -146,7 +147,7 @@ public class ClassroomAdminController {
             return ResponseEntity.badRequest()
                     .body(new ErrorResponse("An exam and the version to set are both required."));
         }
-        return classrooms.assign(classId, request.examId(), request.examVersionId(), staff.get().userId())
+        return classrooms.assign(classId, request.examId(), request.examVersionId(), actor(staff.get()))
                 ? ResponseEntity.noContent().build()
                 : ResponseEntity.notFound().build();
     }
@@ -175,15 +176,11 @@ public class ClassroomAdminController {
 
     private boolean mayNotManage(UUID classId, Authentication authentication) {
         Optional<AdminPrincipal> staff = principal(authentication);
-        if (staff.isEmpty()) {
-            return true;
-        }
-        if (isAdmin(staff.get())) {
-            return false;
-        }
-        return !classrooms.ownerOf(classId)
-                .map(owner -> owner.equals(staff.get().userId()))
-                .orElse(false);
+        return staff.isEmpty() || !classrooms.canManageExisting(classId, actor(staff.get()));
+    }
+
+    private static ClassActor actor(AdminPrincipal staff) {
+        return new ClassActor("Staff", staff.userId(), isAdmin(staff));
     }
 
     private static boolean isAdmin(AdminPrincipal staff) {

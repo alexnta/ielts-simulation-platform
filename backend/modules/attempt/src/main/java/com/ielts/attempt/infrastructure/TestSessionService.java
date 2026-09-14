@@ -9,6 +9,7 @@ import com.ielts.attempt.infrastructure.AttemptViews.TestSessionView;
 import com.ielts.contracts.CatalogExamSnapshot.ExamSectionSnapshot;
 import com.ielts.contracts.CatalogExamSnapshot.PublishedExamSnapshot;
 import com.ielts.contracts.CatalogExamSnapshotProvider;
+import com.ielts.contracts.CatalogAccess;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -32,18 +33,23 @@ public class TestSessionService {
     private final TestSessionRepository sessions;
     private final AttemptRepository attempts;
     private final CatalogExamSnapshotProvider snapshots;
+    private final CatalogAccess catalogAccess;
 
     public TestSessionService(
             TestSessionRepository sessions,
             AttemptRepository attempts,
-            CatalogExamSnapshotProvider snapshots) {
+            CatalogExamSnapshotProvider snapshots, CatalogAccess catalogAccess) {
         this.sessions = sessions;
         this.attempts = attempts;
         this.snapshots = snapshots;
+        this.catalogAccess = catalogAccess;
     }
 
     @Transactional
     public Optional<TestSessionView> create(CreateTestSessionCommand command, UUID candidateId) {
+        if (!catalogAccess.mayStart(command.examId(), command.examVersionId(), candidateId)) {
+            return Optional.empty();
+        }
         Optional<PublishedExamSnapshot> found =
                 snapshots.getPublishedExamSnapshot(command.examId(), command.examVersionId());
         if (found.isEmpty()) {
@@ -107,6 +113,10 @@ public class TestSessionService {
         TestSession session = found.get();
         if (session.getStatus() == TestSessionStatus.COMPLETED) {
             return Optional.of(project(session, null));
+        }
+
+        if (!catalogAccess.mayStart(session.getExamId(), session.getExamVersionId(), callerCandidateId)) {
+            return Optional.empty();
         }
 
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);

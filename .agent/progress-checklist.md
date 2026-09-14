@@ -296,7 +296,7 @@ before `CLASS-004` may be built on the staff-sees-everything shortcut in
   Writing marking queue narrowed from "any staff" to "the attempt's owner, an administrator, or a
   teacher of a class this student is in". Touches Report and Scoring.
 - [x] `CLASS-005` `DONE` `TEACHER(3)` in `AdminRole`, and the console policies that go with it.
-- [ ] `CLASS-006` `TODO` Teacher-authored content, scoped: the existing import flow plus a visibility
+- [x] `CLASS-006` `DONE` Teacher-authored content, scoped (2026-09-13; local): the existing import flow plus a visibility
   flag on the exam, at which point the candidate library stops being one list for everyone.
 
 ### What building it turned up (2026-08-30)
@@ -517,3 +517,26 @@ counts and deployment evidence above remain historical; they are not evidence fo
   user-requested GitHub handoff. Authenticated fetch confirms no divergence; exclude
   local screenshot/runtime artifacts/secrets. Verify publication by comparing HEAD
   with `git ls-remote origin refs/heads/main`; CI outcome is separate from local checks.
+
+## Shared class workspace (2026-09-13; local implementation)
+
+- [x] `CLASS-WORKSPACE-PLAN` Approved scope/role matrix and compatibility decisions recorded in
+  `docs/class-workspace.md`, `.agent/architecture.md`, `DESIGN.md`; no production deployment.
+- [x] `CLASS-WORKSPACE-MEMBERS` Typed Owner/Teacher/Student roles; hashed single-use invitations,
+  preview/explicit acceptance/revocation, concurrent acceptance protection, per-class results.
+  V702 preserves prior namespaces/assignments and nullable legacy staff-owner compatibility.
+  Current archived-class teachers retain review access, while starts/mutations stay blocked.
+- [x] `CLASS-WORKSPACE-CATALOG` V103 Class/Public visibility, private import/edit/publication,
+  Admin-only public moderation, content-only copy, public/other-class overwrite protection,
+  private read/start/advance gates, immutable published versions. Canonical JSON revisions pass
+  consecutive-save/read tests; rejected mixed answer-key updates have no partial persistence.
+- [x] `CLASS-WORKSPACE-UI` `/classes` with task-first tabs and explicit roles/session context,
+  invitation flow, available-skill starts, editor, scoped reports/marking/annotations and separate
+  Admin moderation. Mobile/keyboard/focus/contrast/long invitation links verified with Chromium.
+- [x] `CLASS-WORKSPACE-UI-SHARED-TOOLS` Existing ImportPage/MarkingPage/EssayAnnotator reused through
+  injected adapters; legacy admin defaults preserved. No dependencies or replacement exam engine.
+- [x] `CLASS-WORKSPACE-VERIFY` 243 fresh backend tests across final reactor results + targeted
+  repaired-fixture/migration rerun, 0 failures/errors; `./mvnw -DskipTests package` succeeds.
+  Frontend `npm test -- --maxWorkers=1`: 204 tests; lint/build pass. E2E typecheck and 5 preview
+  Chromium tests pass (mocked API, actual backend separately tested with PostgreSQL). Read-only
+  reviewer accepted fixes. See `docs/class-workspace.md` for command/evidence details.

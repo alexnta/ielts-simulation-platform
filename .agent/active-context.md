@@ -2,6 +2,31 @@
 
 ## Current State
 
+- Release requested (2026-09-14): user authorized push to origin/main and production API+web
+  deployment. Preflight/backups/rollback details: `docs/runbooks/deploy-class-workspace-20260914.md`.
+  Completion evidence will be recorded after rollout verification.
+
+
+- Class workspace implemented locally (2026-09-13): `/classes` now provides class-scoped
+  Owner/Teacher (= class Editor)/Student roles, explicit Candidate vs Staff sessions, creation,
+  join/invitation preview/accept, assignments, private authoring, results and Writing marking/
+  annotations. `/admin/publication-requests` is the separate Admin public-approval surface.
+  Existing anonymous Public practice and legacy staff roles are retained. Backend owns access;
+  no cross-class access through guessed paper IDs, new attempts or report/marking lookups.
+  Additive migrations: Catalog V103, Classroom V702. Existing Staff owners/Student rows and
+  archived assignments are retained; Candidate-owned classes leave legacy teacher_id null.
+  Archived classes stop new activity but current teachers retain historical review access.
+  Draft Save uses canonical-JSON revision tokens and row locks; stale edits preserve local input.
+  Published versions/keys and .NET hashes are unchanged. Public copies are content-only and
+  require new objective keys. Private media uploads and authoring autosave are not introduced.
+  Verification: 243 fresh backend test results pass (full reactor suites plus corrected-fixture
+  and migration reruns), backend package passes, 204 frontend tests pass, lint/build and E2E
+  typecheck pass, 5 Chromium preview tests pass (mocked API; desktop/mobile/axe/invites/roles).
+  Reviewer accepted the backend fix slice. Exact commands and prior test-fixture repairs are
+  recorded in `docs/class-workspace.md`. No commit, push, production restart or deployment.
+  Next action, only if explicitly requested: deploy API and frontend together so V103/V702 and
+  the new routes arrive together. Local source is ready; production still runs the older build.
+
 - GitHub handoff (2026-09-12): user requested publishing the deployed Reading and entry
   UI changes to `origin/main` (`alexnta/ielts-simulation-platform`). Authenticated fetch
   confirmed no divergence before commit. Delivery includes source, regressions and design/
@@ -53,7 +78,7 @@
 - Memory layer: initialized and current.
 - Application source: Catalog, Attempt (with Redis write-behind), Scoring, Report, Admin, Candidate and Classroom modules are implemented; SPA covers Listening, Reading, Writing, Speaking, post-submit results, classes, and the admin console.
 - Workspace baseline: Git repository, `backend/` Maven multi-module backend, React SPA, full-stack Docker compose, and CI workflow. The ASP.NET Core host it was ported from has been removed.
-- Current phase: Phase 6 (full skill coverage) complete. Of Phase 5 hardening, REL-007 is closed and REL-005/008 remain open; REL-003 has a k6 harness and is IN_PROGRESS rather than TODO. Classroom is `CLASS-001` to `CLASS-005` done; `CLASS-006` is designed and deliberately not started.
+- Current phase: Phase 6 (full skill coverage) complete. Of Phase 5 hardening, REL-007 is closed and REL-005/008 remain open; REL-003 has a k6 harness and is IN_PROGRESS rather than TODO. Classroom is `CLASS-001` through `CLASS-006` done locally, including the 2026-09-13 class workspace.
 - Latest (2026-08-30, second pass): password reset by email, a second Listening test from the CC BY 4.0 dataset, Speaking as a practice section with two published sets, and a generated `infra/compose/.env.prod` awaiting three operator values. The Cambridge licensing question is settled as personal, non-commercial use.
 - Latest (2026-08-30, first pass): five pieces of work in one go — the marking queue's context, the score on its own page, Google sign-in, the marking screen itself (descriptors, per-criterion comments, notes on the essay), and exam editing with media upload. See the 2026-08-30 sections of the checklist.
 - Latest (2026-08-30, third pass): a hardening pass, then Classroom. Hardening: `/actuator/health`
